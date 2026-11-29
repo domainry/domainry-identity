@@ -271,6 +271,10 @@ func TestHTTPControlsApplyIndependentRateLimitsAndTimeout(t *testing.T) {
 	assertStatus(http.MethodGet, "/health", http.StatusTooManyRequests)
 	assertStatus(http.MethodGet, "/identity/users", http.StatusNoContent)
 	assertStatus(http.MethodPost, "/identity/portability/write-fences", http.StatusNoContent)
+	snapshot := support.controls.monitoringSnapshot(now)
+	if !snapshot.Available || snapshot.Public.Used != 1 || snapshot.Public.Limit != 1 || snapshot.Public.RejectedTotal != 1 || snapshot.Management.Used != 1 || snapshot.Operations.Used != 1 {
+		t.Fatalf("monitoring snapshot=%+v", snapshot)
+	}
 }
 
 func TestHTTPControlsApplySurfaceBodyLimitsAndListenerIsolation(t *testing.T) {

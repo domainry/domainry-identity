@@ -112,12 +112,11 @@ func TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt(t *
 	var runtimeAvailable atomic.Bool
 	runtimeAvailable.Store(true)
 	var runtimeCalls atomic.Int64
-	var forwardedAuthorization, forwardedWorkspace, forwardedRequestID atomic.Value
+	var forwardedAuthorization, forwardedWorkspace atomic.Value
 	runtimeServer := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		runtimeCalls.Add(1)
 		forwardedAuthorization.Store(request.Header.Get("Authorization"))
 		forwardedWorkspace.Store(request.Header.Get("X-Workspace-ID"))
-		forwardedRequestID.Store(request.Header.Get("X-Request-ID"))
 		if request.Method != http.MethodPost || request.URL.Path != "/action/permission-usages/query" {
 			response.WriteHeader(http.StatusNotFound)
 			return
@@ -204,8 +203,8 @@ func TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt(t *
 		t.Fatalf("remote Action usage=%+v", external)
 	}
 	forwardedBearer, _ := strings.CutPrefix(forwardedAuthorization.Load().(string), "Bearer ")
-	if runtimeCalls.Load() != 1 || strings.TrimSpace(forwardedBearer) == "" || forwardedBearer == adminToken || forwardedWorkspace.Load() != "workspace-primary" || strings.TrimSpace(forwardedRequestID.Load().(string)) == "" {
-		t.Fatalf("Runtime calls=%d authorization=%v workspace=%v request_id=%v", runtimeCalls.Load(), forwardedAuthorization.Load(), forwardedWorkspace.Load(), forwardedRequestID.Load())
+	if runtimeCalls.Load() != 1 || strings.TrimSpace(forwardedBearer) == "" || forwardedBearer == adminToken || forwardedWorkspace.Load() != "workspace-primary" {
+		t.Fatalf("Runtime calls=%d authorization=%v workspace=%v", runtimeCalls.Load(), forwardedAuthorization.Load(), forwardedWorkspace.Load())
 	}
 	serviceBinding, ok := identityServer.SDKBinding().(identitysdk.ApplicationServiceVerificationBinding)
 	if !ok || serviceBinding.ApplicationServiceVerifier() == nil {

@@ -349,6 +349,40 @@ func (s *IdentityStore) DatabaseReadiness() DatabaseReadiness {
 	return databaseHealthFor(s.engine).Readiness(s)
 }
 
+// DatabaseMonitoringSnapshot is the bounded, secret-free database pool view
+// exported to Identity's Monitoring Provider. It deliberately contains no
+// DSN, schema name, server address, SQL text, or raw error.
+type DatabaseMonitoringSnapshot struct {
+	Ready               bool
+	ReadReady           bool
+	WriteReady          bool
+	MigrationCompatible bool
+	PoolDegraded        bool
+	OpenConnections     int
+	InUse               int
+	Idle                int
+	MaxOpenConnections  int
+	WaitCount           int64
+	WaitDuration        time.Duration
+}
+
+// MonitoringDatabaseSnapshot reads database/sql's authoritative pool counters
+// from the same pool used by Identity requests. A false result means the pool
+// does not exist; callers must report unknown rather than a fabricated zero.
+func (s *IdentityStore) MonitoringDatabaseSnapshot() (DatabaseMonitoringSnapshot, bool) {
+	if s == nil || s.db == nil {
+		return DatabaseMonitoringSnapshot{}, false
+	}
+	readiness := s.DatabaseReadiness()
+	stats := s.db.Stats()
+	return DatabaseMonitoringSnapshot{
+		Ready: readiness.Ready, ReadReady: readiness.ReadReady, WriteReady: readiness.WriteReady,
+		MigrationCompatible: readiness.MigrationCompatible, PoolDegraded: readiness.PoolDegraded,
+		OpenConnections: stats.OpenConnections, InUse: stats.InUse, Idle: stats.Idle,
+		MaxOpenConnections: stats.MaxOpenConnections, WaitCount: stats.WaitCount, WaitDuration: stats.WaitDuration,
+	}, true
+}
+
 func (s *IdentityStore) ObserveIdempotency(_ context.Context, workspaceID, scope string, outcome idempotency.Outcome) {
 	if s != nil && s.idempotencyMetrics != nil {
 		s.idempotencyMetrics.Observe(workspaceID, scope, outcome)

@@ -55,7 +55,10 @@ func TestProviderQueriesMultipleOwnersInOneAuthenticatedRequest(t *testing.T) {
 		if request.Method != http.MethodPost || request.URL.Path != queryPath {
 			t.Errorf("request=%s %s", request.Method, request.URL.Path)
 		}
-		if request.Header.Get("Authorization") != "Bearer runtime-service-token" || request.Header.Get("X-Workspace-ID") != "workspace-a" || request.Header.Get("X-Request-ID") != "4bf92f3577b34da6a3ce929d0e0e4736" {
+		traceParts := strings.Split(request.Header.Get("traceparent"), "-")
+		requestID := request.Header.Get("X-Request-ID")
+		if request.Header.Get("Authorization") != "Bearer runtime-service-token" || request.Header.Get("X-Workspace-ID") != "workspace-a" ||
+			len(traceParts) != 4 || requestID == "4bf92f3577b34da6a3ce929d0e0e4736" || len(requestID) != 32 || traceParts[1] != requestID {
 			t.Errorf("headers=%v", request.Header)
 		}
 		var query actioncontract.PermissionUsageRequest

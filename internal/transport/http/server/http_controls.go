@@ -94,7 +94,17 @@ type fixedWindowLimiter struct {
 	mu        sync.Mutex
 	limit     int
 	used      int
+	rejected  uint64
 	windowEnd time.Time
+}
+
+// RateLimitMonitoringSnapshot is the bounded view of the exact limiter that
+// enforces request admission. It contains no route, caller, or tenant labels.
+type RateLimitMonitoringSnapshot struct {
+	Used          int
+	Limit         int
+	RejectedTotal uint64
+	WindowEnd     time.Time
 }
 
 func newFixedWindowLimiter(limit int) *fixedWindowLimiter {
@@ -113,10 +123,49 @@ func (limiter *fixedWindowLimiter) Allow(now time.Time) (bool, int, time.Time) {
 		limiter.windowEnd = now.Truncate(time.Minute).Add(time.Minute)
 	}
 	if limiter.used >= limiter.limit {
+		limiter.rejected++
 		return false, 0, limiter.windowEnd
 	}
 	limiter.used++
 	return true, limiter.limit - limiter.used, limiter.windowEnd
+}
+
+func (limiter *fixedWindowLimiter) monitoringSnapshot(now time.Time) (RateLimitMonitoringSnapshot, bool) {
+	if limiter == nil || limiter.limit <= 0 {
+		return RateLimitMonitoringSnapshot{}, false
+	}
+	now = now.UTC()
+	limiter.mu.Lock()
+	defer limiter.mu.Unlock()
+	used := limiter.used
+	windowEnd := limiter.windowEnd
+	if windowEnd.IsZero() || !now.Before(windowEnd) || now.Before(windowEnd.Add(-time.Minute)) {
+		used = 0
+		windowEnd = now.Truncate(time.Minute).Add(time.Minute)
+	}
+	return RateLimitMonitoringSnapshot{Used: used, Limit: limiter.limit, RejectedTotal: limiter.rejected, WindowEnd: windowEnd}, true
+}
+
+// HTTPRateMonitoringSnapshot preserves the three listener admission domains;
+// aggregating them would hide exhaustion on the public authentication surface.
+type HTTPRateMonitoringSnapshot struct {
+	Public     RateLimitMonitoringSnapshot
+	Management RateLimitMonitoringSnapshot
+	Operations RateLimitMonitoringSnapshot
+	Available  bool
+}
+
+func (controls *httpListenerControls) monitoringSnapshot(now time.Time) HTTPRateMonitoringSnapshot {
+	if controls == nil {
+		return HTTPRateMonitoringSnapshot{}
+	}
+	public, publicAvailable := controls.public.monitoringSnapshot(now)
+	management, managementAvailable := controls.management.monitoringSnapshot(now)
+	operations, operationsAvailable := controls.operations.monitoringSnapshot(now)
+	return HTTPRateMonitoringSnapshot{
+		Public: public, Management: management, Operations: operations,
+		Available: publicAvailable && managementAvailable && operationsAvailable,
+	}
 }
 
 // routeExposureResolver derives the listener class of a request from the

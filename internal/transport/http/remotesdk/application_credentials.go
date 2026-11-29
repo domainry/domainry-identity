@@ -19,6 +19,7 @@ import (
 type ApplicationCredentialRegistry struct {
 	credentials       []applicationCredential
 	globalCredentials []globalApplicationCredential
+	staticLimiters    []*applicationRateLimiter
 	globalLimiters    map[string]*applicationRateLimiter
 	globalMu          sync.Mutex
 	requestsPerMinute int
@@ -152,6 +153,10 @@ func NewApplicationCredentialRegistry(values map[string]string, permissionOwners
 		if len(policy) == 0 {
 			return nil, fmt.Errorf("Identity application service policy scope %q is empty", configuredScope)
 		}
+	}
+	registry.staticLimiters = make([]*applicationRateLimiter, 0, len(limiters))
+	for _, limiter := range limiters {
+		registry.staticLimiters = append(registry.staticLimiters, limiter)
 	}
 	return registry, nil
 }
@@ -464,7 +469,19 @@ type applicationRateLimiter struct {
 	mu        sync.Mutex
 	limit     int
 	used      int
+	rejected  uint64
 	windowEnd time.Time
+}
+
+// ApplicationRateMonitoringSnapshot reports the hottest application scope,
+// not a misleading sum of independent per-scope budgets. ScopeCount is
+// installation-level and never identifies a workspace or application.
+type ApplicationRateMonitoringSnapshot struct {
+	Configured    bool
+	PeakUsed      int
+	PerScopeLimit int
+	ScopeCount    int
+	RejectedTotal uint64
 }
 
 func newApplicationRateLimiter(limit int) *applicationRateLimiter {
@@ -480,10 +497,50 @@ func (limiter *applicationRateLimiter) Allow(now time.Time) (bool, int, time.Tim
 		limiter.windowEnd = now.Truncate(time.Minute).Add(time.Minute)
 	}
 	if limiter.used >= limiter.limit {
+		limiter.rejected++
 		return false, 0, limiter.windowEnd
 	}
 	limiter.used++
 	return true, limiter.limit - limiter.used, limiter.windowEnd
+}
+
+func (limiter *applicationRateLimiter) monitoringSnapshot(now time.Time) (used int, rejected uint64) {
+	if limiter == nil {
+		return 0, 0
+	}
+	now = now.UTC()
+	limiter.mu.Lock()
+	defer limiter.mu.Unlock()
+	used = limiter.used
+	if limiter.windowEnd.IsZero() || !now.Before(limiter.windowEnd) || now.Before(limiter.windowEnd.Add(-time.Minute)) {
+		used = 0
+	}
+	return used, limiter.rejected
+}
+
+func (registry *ApplicationCredentialRegistry) MonitoringSnapshot(now time.Time) ApplicationRateMonitoringSnapshot {
+	if registry == nil || registry.requestsPerMinute <= 0 {
+		return ApplicationRateMonitoringSnapshot{}
+	}
+	registry.globalMu.Lock()
+	limiters := make([]*applicationRateLimiter, 0, len(registry.staticLimiters)+len(registry.globalLimiters))
+	limiters = append(limiters, registry.staticLimiters...)
+	for _, limiter := range registry.globalLimiters {
+		limiters = append(limiters, limiter)
+	}
+	configured := len(registry.credentials) > 0 || len(registry.globalCredentials) > 0
+	registry.globalMu.Unlock()
+	snapshot := ApplicationRateMonitoringSnapshot{
+		Configured: configured, PerScopeLimit: registry.requestsPerMinute, ScopeCount: len(limiters),
+	}
+	for _, limiter := range limiters {
+		used, rejected := limiter.monitoringSnapshot(now)
+		if used > snapshot.PeakUsed {
+			snapshot.PeakUsed = used
+		}
+		snapshot.RejectedTotal += rejected
+	}
+	return snapshot
 }
 
 // parseApplicationCredentialScope accepts workspace/application#credential-id.

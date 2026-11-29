@@ -16,6 +16,7 @@ import (
 	"github.com/domainry/domainry-foundation/processhost"
 	saasassembly "github.com/domainry/domainry-identity/internal/assembly/saas"
 	"github.com/domainry/domainry-identity/internal/platform/config"
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
 )
 
 var identityVersion = "dev"
@@ -85,6 +86,10 @@ func serve() (runErr error) {
 	if err != nil {
 		return fmt.Errorf("initialize Identity backend: %w", err)
 	}
+	if err := observability.RegisterMetricsProvider(identityServer.MetricsProvider()); err != nil {
+		_ = identityServer.Close(context.Background())
+		return fmt.Errorf("register Identity metrics: %w", err)
+	}
 
 	listeners := identityHTTPListeners(cfg, identityServer, observability)
 	startupFailure = logging.Failure{Stage: "listener_bind", Dependency: "http_listener"}
@@ -149,7 +154,20 @@ func identityHTTPListeners(cfg config.Config, identityServer *saasassembly.Servi
 			{group: "ops", server: newIdentityHTTPServer(cfg.HTTPOpsAddr, wrap("ops", identityServer.OperationsRoutes()), cfg)},
 		}
 	}
-	return []identityHTTPListener{{group: "development", server: newIdentityHTTPServer(cfg.HTTPAddr(), wrap("public", identityServer.DevelopmentRoutes()), cfg)}}
+	development := identityServer.DevelopmentRoutes()
+	if observability != nil {
+		publicHandler := observability.Handler("public", development)
+		opsHandler := observability.Handler("ops", development)
+		development = http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+			switch request.URL.Path {
+			case "/metrics", monitoringsdk.InternalDescriptorPath, monitoringsdk.InternalSnapshotPath:
+				opsHandler.ServeHTTP(response, request)
+			default:
+				publicHandler.ServeHTTP(response, request)
+			}
+		})
+	}
+	return []identityHTTPListener{{group: "development", server: newIdentityHTTPServer(cfg.HTTPAddr(), development, cfg)}}
 }
 
 func newIdentityHTTPServer(address string, handler http.Handler, cfg config.Config) *http.Server {

@@ -278,6 +278,10 @@ func TestApplicationCredentialRateLimitsAreIndependentPerApplication(t *testing.
 	if decision := registry.Authorize("Bearer notify-service-secret", notify); !decision.Authenticated || decision.RateLimited {
 		t.Fatalf("notify request shared the orders rate bucket: %+v", decision)
 	}
+	snapshot := registry.MonitoringSnapshot(registry.clock())
+	if !snapshot.Configured || snapshot.PeakUsed != 1 || snapshot.PerScopeLimit != 1 || snapshot.ScopeCount != 2 || snapshot.RejectedTotal != 1 {
+		t.Fatalf("monitoring snapshot=%+v", snapshot)
+	}
 }
 
 func TestApplicationCredentialHTTPBoundaryReturnsRateLimitResponse(t *testing.T) {

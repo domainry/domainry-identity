@@ -26,8 +26,10 @@ import (
 	authpersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/auth"
 	identitypersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity"
 	portabilitypersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/portability"
+	identitymonitoring "github.com/domainry/domainry-identity/internal/monitoring"
 	modulehttptransport "github.com/domainry/domainry-identity/internal/transport/http/module"
 	httpserver "github.com/domainry/domainry-identity/internal/transport/http/server"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 )
 
 // Factory opens Identity as a true in-process SDK module. The Runtime talks to
@@ -253,6 +255,11 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 		_ = identityRuntime.CloseContext(ctx)
 		return nil, fmt.Errorf("assemble Identity module management adapter: %w", err)
 	}
+	monitoringProvider, err := identitymonitoring.NewProvider(managementServer, "module")
+	if err != nil {
+		_ = identityRuntime.CloseContext(ctx)
+		return nil, fmt.Errorf("assemble Identity monitoring provider: %w", err)
+	}
 	actionRoutes, err := identityModuleActionRoutes()
 	if err != nil {
 		_ = identityRuntime.CloseContext(ctx)
@@ -370,7 +377,8 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 	return &moduleBinding{
 		Binding: scopedBinding, runtime: identityRuntime, application: application, adapters: adapters,
 		portability: &identityPortabilityDataExchangeProvider{service: portabilityService}, workspaceUsage: workspaceUsage,
-		workflowWorkloads: workflowWorkloads, initialCredentialRotation: initialCredentialRotationPolicyFromConfig(cfg.AuthInitialCredentialRotationRequired),
+		workflowWorkloads: workflowWorkloads, monitoring: monitoringProvider,
+		initialCredentialRotation: initialCredentialRotationPolicyFromConfig(cfg.AuthInitialCredentialRotationRequired),
 	}, nil
 }
 
@@ -458,10 +466,18 @@ type moduleBinding struct {
 	portability               *identityPortabilityDataExchangeProvider
 	workspaceUsage            *identityapplicationinternal.IdentityWorkspaceUsageApplicationService
 	workflowWorkloads         identitysdk.WorkflowWorkloadIdentity
+	monitoring                monitoringmodulehost.Provider
 	bootstrapMu               sync.Mutex
 	bootstrapCredentials      map[string]*workspaceBootstrapPendingCredential
 	bootstrapRoleCatalog      workspaceBootstrapRoleCatalog
 	initialCredentialRotation initialCredentialRotationPolicy
+}
+
+func (binding *moduleBinding) MonitoringProvider() monitoringmodulehost.Provider {
+	if binding == nil {
+		return nil
+	}
+	return binding.monitoring
 }
 
 func (binding *moduleBinding) IdentityDataExchangeProviders() (string, dataexchangemodulehost.ImportProvider, dataexchangemodulehost.ExportProvider) {

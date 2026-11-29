@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/domainry/domainry-foundation/processhost"
 	saasassembly "github.com/domainry/domainry-identity/internal/assembly/saas"
 	"github.com/domainry/domainry-identity/internal/platform/config"
 )
@@ -27,5 +32,25 @@ func TestIdentityHTTPListenersSeparateProductionSurfaces(t *testing.T) {
 	listeners = identityHTTPListeners(development, &saasassembly.Service{}, nil)
 	if len(listeners) != 1 || listeners[0].group != "development" || listeners[0].server.Addr != ":9091" {
 		t.Fatalf("development listeners=%+v", listeners)
+	}
+}
+
+func TestIdentityDevelopmentListenerKeepsMetricsOnOpsDispatch(t *testing.T) {
+	host, err := processhost.Open(t.Context(), processhost.Config{ServiceName: "identity-listener-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Close(context.Background(), nil) })
+	if err := host.RegisterMetricsProvider(processhost.MetricsProviderFunc(func(_ context.Context, writer io.Writer) error {
+		_, err := io.WriteString(writer, "domainry_identity_test 1\n")
+		return err
+	})); err != nil {
+		t.Fatal(err)
+	}
+	listeners := identityHTTPListeners(config.Config{Environment: "development", Port: "9091"}, &saasassembly.Service{}, host)
+	response := httptest.NewRecorder()
+	listeners[0].server.Handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if response.Code != http.StatusOK || response.Body.String() != "domainry_identity_test 1\n" {
+		t.Fatalf("status=%d body=%q", response.Code, response.Body.String())
 	}
 }

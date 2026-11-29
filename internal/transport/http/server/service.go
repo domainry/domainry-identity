@@ -30,6 +30,7 @@ import (
 	metadatamodel "github.com/domainry/domainry-identity/internal/domain/metadata/model"
 	identityprovider "github.com/domainry/domainry-identity/internal/infrastructure/identityprovider"
 	database "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database"
+	authpersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/auth"
 	identitypersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity"
 	portabilitypersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/portability"
 	scimpersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/scim"
@@ -46,6 +47,9 @@ import (
 type Server struct {
 	core                         *identitycomposition.Core
 	routes                       http.Handler
+	controls                     *httpListenerControls
+	applicationCredentials       *remotesdkhttp.ApplicationCredentialRegistry
+	runtimeActionUsageConfigured bool
 	actions                      *identityapplication.IdentityActionRegistry
 	exposures                    *routeExposureResolver
 	routeInventory               []string
@@ -484,7 +488,9 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		standaloneBrowserRoutes,
 	)
 	return &Server{
-		core: core, routes: httpSupport.middleware(mux), actions: standaloneActions, exposures: httpSupport.exposures,
+		core: core, routes: httpSupport.middleware(mux), controls: httpSupport.controls, applicationCredentials: applicationCredentials,
+		runtimeActionUsageConfigured: strings.TrimSpace(cfg.IdentityActionUsageRuntimeURL) != "",
+		actions:                      standaloneActions, exposures: httpSupport.exposures,
 		routeInventory:               routeInventory,
 		identityManagementRoutes:     managementRoutes,
 		embeddedPublicAuthRoutes:     embeddedPublicAuthRoutes,
@@ -492,6 +498,61 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		remoteSDKRoutes:              append([]string(nil), remoteSDKRoutes.patterns...),
 		embeddedSCIMRoutes:           append([]string(nil), scimRoutes.patterns...),
 	}, nil
+}
+
+// MonitoringSnapshot is the low-cardinality HTTP admission view exported to
+// Identity's source-owned Monitoring Provider.
+type MonitoringSnapshot struct {
+	HTTP            HTTPRateMonitoringSnapshot
+	ApplicationRate remotesdkhttp.ApplicationRateMonitoringSnapshot
+}
+
+func (s *Server) MonitoringSnapshot(now time.Time) (MonitoringSnapshot, bool) {
+	if s == nil || s.controls == nil || s.applicationCredentials == nil {
+		return MonitoringSnapshot{}, false
+	}
+	return MonitoringSnapshot{
+		HTTP:            s.controls.monitoringSnapshot(now),
+		ApplicationRate: s.applicationCredentials.MonitoringSnapshot(now),
+	}, true
+}
+
+func (s *Server) MonitoringDatabaseSnapshot() (database.DatabaseMonitoringSnapshot, bool) {
+	if s == nil || s.core == nil || s.core.Store == nil {
+		return database.DatabaseMonitoringSnapshot{}, false
+	}
+	return s.core.Store.MonitoringDatabaseSnapshot()
+}
+
+func (s *Server) MonitoringAuthSnapshot(ctx context.Context, now time.Time) (authpersistence.MonitoringSnapshot, error) {
+	if s == nil || s.core == nil {
+		return authpersistence.MonitoringSnapshot{}, errors.New("Identity Auth monitoring source is unavailable")
+	}
+	return s.core.AuthStore.MonitoringSnapshot(ctx, now)
+}
+
+func (s *Server) MonitoringPermissionPublicationSnapshot(now time.Time) identityapplication.PermissionPublicationMonitoringSnapshot {
+	if s == nil || s.core == nil || s.core.PermissionCatalog == nil {
+		return identityapplication.PermissionPublicationMonitoringSnapshot{}
+	}
+	return s.core.PermissionCatalog.PermissionPublicationMonitoringSnapshot(now)
+}
+
+type DependencyMonitoringSnapshot struct {
+	AuditAvailable               bool
+	MetadataAvailable            bool
+	RuntimeActionUsageConfigured bool
+}
+
+func (s *Server) MonitoringDependenciesSnapshot() DependencyMonitoringSnapshot {
+	if s == nil || s.core == nil {
+		return DependencyMonitoringSnapshot{}
+	}
+	return DependencyMonitoringSnapshot{
+		AuditAvailable:               s.core.AuditBinding != nil && s.core.Audit != nil,
+		MetadataAvailable:            s.core.MetadataBinding != nil && s.core.Metadata != nil,
+		RuntimeActionUsageConfigured: s.runtimeActionUsageConfigured,
+	}
 }
 
 func mergeRoutePatterns(groups ...[]string) []string {

@@ -24,6 +24,7 @@ import (
 	organizationunit "github.com/domainry/domainry-identity-sdk/organizationunit"
 	identitypersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity"
 	identitymodule "github.com/domainry/domainry-identity/module"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	ormsqlite "github.com/domainry/domainry-orm/sqlite"
 )
 
@@ -804,6 +805,41 @@ func TestFactoryBorrowsProjectPoolWithoutClosingOrColliding(t *testing.T) {
 	}
 	if len(registrar.calls) != 1 || registrar.calls[0] != (testEmbeddedMigrationCall{owner: "identity", version: 1, name: "create_identity_schema"}) {
 		t.Fatalf("host migration calls=%#v", registrar.calls)
+	}
+}
+
+func TestFactoryExposesSourceOwnedMonitoringProvider(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "monitoring-project.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(4)
+	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite", DatabasePath: dbPath}).OpenWithDatabase(
+		t.Context(),
+		identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime"},
+		identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", FilePath: dbPath, Migrations: &testEmbeddedMigrationRegistrar{}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = binding.Close(t.Context()) })
+	providerBinding, ok := binding.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+	})
+	if !ok || providerBinding.MonitoringProvider() == nil {
+		t.Fatal("Identity module binding omitted its Monitoring provider bridge")
+	}
+	observation, err := providerBinding.MonitoringProvider().Observe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := observation.Validate(); err != nil {
+		t.Fatalf("invalid monitoring observation: %v", err)
+	}
+	if observation.Descriptor.Owner != "identity" || observation.Descriptor.Topology != "module" || len(observation.Capacities) != 7 || len(observation.Queues) != 1 || len(observation.Dependencies) != 6 {
+		t.Fatalf("observation=%+v", observation)
 	}
 }
 

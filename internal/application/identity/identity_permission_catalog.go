@@ -25,6 +25,7 @@ type IdentityPermissionCatalogApplicationService struct {
 	hostWorkspaceScopes bool
 	snapshot            atomic.Pointer[identityPermissionRuntimeSnapshot]
 	usage               atomic.Pointer[identityActionUsageProvider]
+	publication         *permissionPublicationMonitor
 }
 
 type identityActionUsageProvider struct {
@@ -59,7 +60,10 @@ func NewIdentityPermissionCatalogApplicationService(repository identityrepositor
 	if err != nil {
 		return nil, err
 	}
-	return &IdentityPermissionCatalogApplicationService{repository: repository, registry: registry, workspace: workspace.String()}, nil
+	return &IdentityPermissionCatalogApplicationService{
+		repository: repository, registry: registry, workspace: workspace.String(),
+		publication: newPermissionPublicationMonitor(),
+	}, nil
 }
 
 // ForWorkspace validates the caller's tenant scope. Permission definitions are
@@ -130,7 +134,9 @@ func (service *IdentityPermissionCatalogApplicationService) ReconcileOwner(ctx c
 // ReconcileDefinitions applies one canonical owner's complete Permission
 // snapshot. Runtime and module owners use this boundary directly; RoleSchema
 // references are never accepted as definition input.
-func (service *IdentityPermissionCatalogApplicationService) ReconcileDefinitions(ctx context.Context, sourceOwner, previousSnapshotHash, snapshotHash string, definitions []identitymodel.IdentityPermissionDefinitionRecord) (identitymodel.IdentityPermissionReconcileReceipt, error) {
+func (service *IdentityPermissionCatalogApplicationService) ReconcileDefinitions(ctx context.Context, sourceOwner, previousSnapshotHash, snapshotHash string, definitions []identitymodel.IdentityPermissionDefinitionRecord) (receipt identitymodel.IdentityPermissionReconcileReceipt, resultErr error) {
+	publication := service.beginPermissionPublication()
+	defer func() { publication.finish(resultErr) }()
 	sourceOwner = strings.TrimSpace(sourceOwner)
 	if sourceOwner == "" {
 		return identitymodel.IdentityPermissionReconcileReceipt{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "identity.permission_source_owner_invalid"}
@@ -190,7 +196,7 @@ func (service *IdentityPermissionCatalogApplicationService) ReconcileDefinitions
 	for index := range definitions {
 		definitions[index].SourceSnapshotHash = snapshotHash
 	}
-	receipt, err := service.repository.ReconcileIdentityPermissionDefinitions(ctx, identitymodel.IdentityPermissionReconcileRequest{
+	receipt, err = service.repository.ReconcileIdentityPermissionDefinitions(ctx, identitymodel.IdentityPermissionReconcileRequest{
 		SourceOwner: sourceOwner, PreviousSnapshotHash: previousSnapshotHash,
 		SnapshotHash: snapshotHash, Definitions: definitions,
 	})
