@@ -84,7 +84,7 @@ func TestIdentityMonitoringProviderPublishesAuthoritativeCapacity(t *testing.T) 
 			ApplicationRate: remotesdkhttp.ApplicationRateMonitoringSnapshot{Configured: true, PeakUsed: 900, PerScopeLimit: 1200, ScopeCount: 3},
 		},
 		databaseAvailable: true,
-		database:          database.DatabaseMonitoringSnapshot{Ready: true, ReadReady: true, WriteReady: true, MigrationCompatible: true, InUse: 7, MaxOpenConnections: 10},
+		database:          database.DatabaseMonitoringSnapshot{Ready: true, ReadReady: true, WriteReady: true, MigrationCompatible: true, InUse: 7, MaxOpenConnections: 10, WaitCount: 4, WaitDuration: 500 * time.Millisecond},
 		auth:              authpersistence.MonitoringSnapshot{ActiveSessions: 24, LockedCredentials: 1, CredentialCount: 50},
 		publication:       identityapplication.PermissionPublicationMonitoringSnapshot{Total: 8, LastSucceededAt: now.Add(-time.Minute)},
 		dependencies:      httpserver.DependencyMonitoringSnapshot{AuditAvailable: true, MetadataAvailable: true},
@@ -125,6 +125,11 @@ func TestIdentityMonitoringProviderPublishesAuthoritativeCapacity(t *testing.T) 
 	}
 	assertCapacity(capacitySessions, 24, 0, false)
 	assertCapacity(capacityDatabasePool, 7, 10, true)
+	for _, capacity := range observation.Capacities {
+		if capacity.Key == capacityDatabasePool && (capacity.WaitCountTotal == nil || *capacity.WaitCountTotal != 4 || capacity.WaitDurationTotal == nil || *capacity.WaitDurationTotal != .5) {
+			t.Fatalf("database wait evidence=%#v", capacity)
+		}
+	}
 	assertCapacity(capacityApplicationRate, 900, 1200, true)
 	if len(observation.Queues) != 1 || observation.Queues[0].Depth == nil || *observation.Queues[0].Depth != 0 {
 		t.Fatalf("publication queue=%+v", observation.Queues)

@@ -13,7 +13,7 @@ require (
 	github.com/domainry/domainry-identity-sdk v0.1.48
 	github.com/domainry/domainry-metadata v0.1.41
 	github.com/domainry/domainry-metadata-sdk v0.1.21
-	github.com/domainry/domainry-monitoring-sdk v0.2.3
+	github.com/domainry/domainry-monitoring-sdk v0.2.5
 	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0

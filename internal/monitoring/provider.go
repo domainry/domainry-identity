@@ -164,6 +164,8 @@ func (provider *Provider) capacities(observedAt time.Time, auth authpersistence.
 	databasePool := unknownCapacity(capacityDatabasePool, "connections", "connections", "identity.db_pool", "identity_database_snapshot_unavailable")
 	if snapshot, available := provider.source.MonitoringDatabaseSnapshot(); available && snapshot.MaxOpenConnections > 0 && snapshot.InUse >= 0 {
 		databasePool = boundedCapacity(capacityDatabasePool, "connections", "identity_database", "connections", "identity.db_pool", observedAt, float64(snapshot.InUse), float64(snapshot.MaxOpenConnections), .70, .85)
+		databasePool.WaitCountTotal = monitoringcontract.Number(float64(snapshot.WaitCount))
+		databasePool.WaitDurationTotal = monitoringcontract.Number(snapshot.WaitDuration.Seconds())
 		if snapshot.PoolDegraded && databasePool.State != monitoringcontract.CapacityStateExhausted {
 			databasePool.State = monitoringcontract.CapacityStateCritical
 		}
