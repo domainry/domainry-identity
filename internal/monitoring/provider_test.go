@@ -3,6 +3,8 @@ package monitoring
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -26,6 +28,16 @@ type monitoringSourceFixture struct {
 	authErr           error
 	publication       identityapplication.PermissionPublicationMonitoringSnapshot
 	dependencies      httpserver.DependencyMonitoringSnapshot
+}
+
+type traceMonitoringSourceFixture struct {
+	monitoringSourceFixture
+	detail monitoringcontract.TraceDetail
+	err    error
+}
+
+func (fixture traceMonitoringSourceFixture) IdentityTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	return fixture.detail, fixture.err
 }
 
 func (fixture monitoringSourceFixture) MonitoringSnapshot(time.Time) (httpserver.MonitoringSnapshot, bool) {
@@ -149,5 +161,37 @@ func TestIdentityMonitoringProviderDoesNotTurnCollectionFailureIntoZero(t *testi
 		if capacity.Meta.Availability == monitoringcontract.AvailabilityUnknown && capacity.Current != nil {
 			t.Fatalf("unknown capacity %s masqueraded as zero", capacity.Key)
 		}
+	}
+}
+
+func TestIdentityMonitoringProviderDelegatesValidatedTraceDetail(t *testing.T) {
+	payload := json.RawMessage(`{"state":"committed"}`)
+	digest := sha256.Sum256(payload)
+	request := monitoringcontract.TraceDetailRequest{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: ownerIdentity,
+		OwnerExecutionID: "identitypermission_" + strings.Repeat("a", 64), ContentReference: "permission_snapshot:" + strings.Repeat("b", 64),
+		SpanKind: "identity", OperationKey: "identity.permission.reconcile",
+	}
+	detail := monitoringcontract.TraceDetail{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: request.Owner,
+		OwnerExecutionID: request.OwnerExecutionID, ContentReference: request.ContentReference, SpanKind: request.SpanKind,
+		Title: "Identity permission snapshot", Redacted: true, RetrievedAt: time.Now().UTC(),
+		Sections: []monitoringcontract.TraceDetailSection{{
+			Key: "snapshot_state", Label: "Snapshot state", MediaType: monitoringcontract.TraceDetailMediaTypeJSON,
+			Content: payload, PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(payload)),
+		}},
+	}
+	provider, err := NewProvider(traceMonitoringSourceFixture{detail: detail}, "module")
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	resolved, err := provider.ResolveTraceDetail(t.Context(), request, principal)
+	if err != nil || resolved.OwnerExecutionID != request.OwnerExecutionID {
+		t.Fatalf("detail=%+v err=%v", resolved, err)
+	}
+	request.Owner = "audit"
+	if _, err = provider.ResolveTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorInvalid {
+		t.Fatalf("foreign owner err=%v", err)
 	}
 }

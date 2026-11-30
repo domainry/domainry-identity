@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/domainry/domainry-foundation/processhost"
@@ -50,7 +51,8 @@ func TestIdentityDevelopmentListenerKeepsMetricsOnOpsDispatch(t *testing.T) {
 	listeners := identityHTTPListeners(config.Config{Environment: "development", Port: "9091"}, &saasassembly.Service{}, host)
 	response := httptest.NewRecorder()
 	listeners[0].server.Handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if response.Code != http.StatusOK || response.Body.String() != "domainry_identity_test 1\n" {
+	body := response.Body.String()
+	if response.Code != http.StatusOK || !strings.Contains(body, "domainry_identity_test 1\n") || !strings.Contains(body, "domainry_library_telemetry_dropped_series_total") {
 		t.Fatalf("status=%d body=%q", response.Code, response.Body.String())
 	}
 }

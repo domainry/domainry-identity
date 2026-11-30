@@ -42,6 +42,7 @@ import (
 	remotesdkhttp "github.com/domainry/domainry-identity/internal/transport/http/remotesdk"
 	scimhttp "github.com/domainry/domainry-identity/internal/transport/http/scim"
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
 )
 
 type Server struct {
@@ -553,6 +554,13 @@ func (s *Server) MonitoringDependenciesSnapshot() DependencyMonitoringSnapshot {
 		MetadataAvailable:            s.core.MetadataBinding != nil && s.core.Metadata != nil,
 		RuntimeActionUsageConfigured: s.runtimeActionUsageConfigured,
 	}
+}
+
+func (s *Server) IdentityTraceDetail(ctx context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	if s == nil || s.core == nil || s.core.IdentityStore == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+	}
+	return s.core.IdentityStore.IdentityTraceDetail(ctx, request, principal)
 }
 
 func mergeRoutePatterns(groups ...[]string) []string {

@@ -13,6 +13,7 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/timevalue"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/transaction"
+	"github.com/domainry/domainry-identity/internal/monitoringmodel"
 	"github.com/domainry/domainry-orm/batch"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 	"github.com/domainry/domainry-orm/query"
@@ -132,7 +133,7 @@ func permissionEnablementBuilder(renderer ormdialect.Renderer, permissionKey str
 		))
 }
 
-func (store *Store) Reconcile(ctx context.Context, request identitymodel.IdentityPermissionReconcileRequest) (identitymodel.IdentityPermissionReconcileReceipt, error) {
+func (store *Store) Reconcile(ctx context.Context, request identitymodel.IdentityPermissionReconcileRequest) (receipt identitymodel.IdentityPermissionReconcileReceipt, resultErr error) {
 	request.SourceOwner = strings.TrimSpace(request.SourceOwner)
 	request.PreviousSnapshotHash = strings.TrimSpace(request.PreviousSnapshotHash)
 	request.SnapshotHash = strings.TrimSpace(request.SnapshotHash)
@@ -152,7 +153,22 @@ func (store *Store) Reconcile(ctx context.Context, request identitymodel.Identit
 		}
 		incoming[definition.PermissionKey] = definition
 	}
-	if executor := transaction.ExecutorFromContext(ctx); executor != nil {
+	executor := transaction.ExecutorFromContext(ctx)
+	operation := monitoringmodel.IdentityPermissionReconcileOperation
+	if executor != nil {
+		operation = monitoringmodel.IdentityPermissionStageOperation
+	}
+	ctx, span := monitoringmodel.StartIdentityPermissionSpan(ctx, operation, request.SnapshotHash)
+	defer func() {
+		outcome := "reconciled"
+		if receipt.SnapshotHash != "" && receipt.SnapshotHash == receipt.PreviousSnapshotHash {
+			outcome = "unchanged"
+		} else if executor != nil {
+			outcome = "staged"
+		}
+		monitoringmodel.FinishIdentityPermissionSpan(span, outcome, resultErr)
+	}()
+	if executor != nil {
 		return store.reconcileWithExecutor(ctx, executor, request, incoming)
 	}
 	tx, err := store.backend.DB().BeginTx(ctx, nil)
@@ -160,7 +176,7 @@ func (store *Store) Reconcile(ctx context.Context, request identitymodel.Identit
 		return identitymodel.IdentityPermissionReconcileReceipt{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	receipt, err := store.reconcileWithExecutor(ctx, tx, request, incoming)
+	receipt, err = store.reconcileWithExecutor(ctx, tx, request, incoming)
 	if err != nil {
 		return identitymodel.IdentityPermissionReconcileReceipt{}, err
 	}

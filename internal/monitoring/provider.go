@@ -49,6 +49,10 @@ type Source interface {
 	MonitoringDependenciesSnapshot() httpserver.DependencyMonitoringSnapshot
 }
 
+type TraceDetailSource interface {
+	IdentityTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error)
+}
+
 type Provider struct {
 	source     Source
 	descriptor monitoringcontract.OwnerDescriptor
@@ -88,6 +92,27 @@ func (provider *Provider) Descriptor() monitoringcontract.OwnerDescriptor {
 		return monitoringcontract.OwnerDescriptor{}
 	}
 	return provider.descriptor
+}
+
+func (provider *Provider) ResolveTraceDetail(ctx context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	if err := request.Validate(); err != nil || request.Owner != ownerIdentity {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorDenied, err)
+	}
+	source, ok := provider.source.(TraceDetailSource)
+	if !ok || source == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+	}
+	detail, err := source.IdentityTraceDetail(ctx, request, principal)
+	if err != nil {
+		return monitoringcontract.TraceDetail{}, err
+	}
+	if err := detail.ValidateFor(request); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, err)
+	}
+	return detail, nil
 }
 
 func (provider *Provider) Observe(ctx context.Context) (monitoringcontract.OwnerObservation, error) {
@@ -399,3 +424,4 @@ func (provider *Provider) WritePrometheus(ctx context.Context, writer io.Writer)
 }
 
 var _ modulehost.Provider = (*Provider)(nil)
+var _ modulehost.TraceDetailResolver = (*Provider)(nil)
