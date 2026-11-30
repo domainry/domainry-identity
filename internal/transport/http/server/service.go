@@ -15,6 +15,7 @@ import (
 	actioncontract "github.com/domainry/domainry-foundation/action"
 	"github.com/domainry/domainry-foundation/modulehttp"
 	"github.com/domainry/domainry-foundation/requestcontext"
+	"github.com/domainry/domainry-foundation/telemetry"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	"github.com/domainry/domainry-identity-sdk/browsergateway"
 	auditapplication "github.com/domainry/domainry-identity/internal/application/auditbinding"
@@ -73,7 +74,7 @@ func (registrar *recordingRouteRegistrar) HandleFunc(pattern string, handler fun
 		return
 	}
 	registrar.patterns = append(registrar.patterns, pattern)
-	registrar.mux.HandleFunc(pattern, handler)
+	registrar.mux.Handle(pattern, telemetry.HTTPRoute(pattern, http.HandlerFunc(handler)))
 }
 
 func (registrar *recordingRouteRegistrar) Handle(pattern string, handler http.Handler) {
@@ -81,7 +82,7 @@ func (registrar *recordingRouteRegistrar) Handle(pattern string, handler http.Ha
 		return
 	}
 	registrar.patterns = append(registrar.patterns, pattern)
-	registrar.mux.Handle(pattern, handler)
+	registrar.mux.Handle(pattern, telemetry.HTTPRoute(pattern, handler))
 }
 
 func (registrar *recordingRouteRegistrar) validate(pattern string) bool {

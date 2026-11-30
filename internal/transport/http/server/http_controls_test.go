@@ -13,11 +13,35 @@ import (
 	"time"
 
 	actioncontract "github.com/domainry/domainry-foundation/action"
+	"github.com/domainry/domainry-foundation/telemetry"
 	"github.com/domainry/domainry-identity-sdk/browsergateway"
 	identityapplication "github.com/domainry/domainry-identity/internal/application/identity"
 	"github.com/domainry/domainry-identity/internal/platform/config"
 	authhttp "github.com/domainry/domainry-identity/internal/transport/http/auth"
 )
+
+func TestRecordingRouteRegistrarPublishesMatchedRouteToOuterTelemetry(t *testing.T) {
+	mux := http.NewServeMux()
+	registrar := newRecordingRouteRegistrar(mux, nil)
+	registrar.HandleFunc("GET /identity/discovery", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	var observed telemetry.HTTPServerObservation
+	handler := telemetry.HTTPServerMiddleware(telemetry.HTTPServerConfig{
+		ListenerGroup: "public",
+		Observe: func(value telemetry.HTTPServerObservation) {
+			observed = value
+		},
+	}, mux)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/identity/discovery", nil))
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("discovery status=%d", response.Code)
+	}
+	if observed.Route != "/identity/discovery" {
+		t.Fatalf("observed route=%q", observed.Route)
+	}
+}
 
 func TestStandaloneRouteInventoryBaseline(t *testing.T) {
 	_, sourceFile, _, ok := runtime.Caller(0)
