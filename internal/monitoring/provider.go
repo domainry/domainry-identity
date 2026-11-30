@@ -3,8 +3,6 @@ package monitoring
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -349,78 +347,6 @@ func identityStatus(capacities []monitoringcontract.CapacityObservation, queue m
 		status = monitoringcontract.OwnerStatusDegraded
 	}
 	return status
-}
-
-// WritePrometheus lets standalone Identity register this provider once behind
-// processhost's ops-only /metrics route. Embedded mode is collected through
-// Runtime's provider registry and does not open another listener.
-func (provider *Provider) WritePrometheus(ctx context.Context, writer io.Writer) error {
-	observation, err := provider.Observe(ctx)
-	if err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintln(writer, "# HELP domainry_identity_owner_status Identity owner status (healthy=0, degraded=1, unavailable=2, unknown=3).\n# TYPE domainry_identity_owner_status gauge"); err != nil {
-		return err
-	}
-	status := map[monitoringcontract.OwnerStatus]int{
-		monitoringcontract.OwnerStatusHealthy: 0, monitoringcontract.OwnerStatusDegraded: 1,
-		monitoringcontract.OwnerStatusUnavailable: 2, monitoringcontract.OwnerStatusUnknown: 3,
-	}[observation.Status]
-	if _, err := fmt.Fprintf(writer, "domainry_identity_owner_status %d\n", status); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintln(writer, "# HELP domainry_identity_capacity_current Current Identity capacity usage.\n# TYPE domainry_identity_capacity_current gauge"); err != nil {
-		return err
-	}
-	for _, capacity := range observation.Capacities {
-		dimension := strings.TrimPrefix(capacity.Key, "identity.")
-		if capacity.Current != nil {
-			if _, err := fmt.Fprintf(writer, "domainry_identity_capacity_current{dimension=%q} %g\n", dimension, *capacity.Current); err != nil {
-				return err
-			}
-		}
-		if capacity.ConfiguredLimit != nil {
-			if _, err := fmt.Fprintf(writer, "domainry_identity_capacity_limit{dimension=%q} %g\n", dimension, *capacity.ConfiguredLimit); err != nil {
-				return err
-			}
-		}
-		if capacity.Headroom != nil {
-			if _, err := fmt.Fprintf(writer, "domainry_identity_capacity_headroom{dimension=%q} %g\n", dimension, *capacity.Headroom); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := fmt.Fprintln(writer, "# HELP domainry_identity_permission_publication_depth Synchronous permission publications currently in flight.\n# TYPE domainry_identity_permission_publication_depth gauge"); err != nil {
-		return err
-	}
-	if len(observation.Queues) == 1 {
-		queue := observation.Queues[0]
-		if queue.Depth != nil {
-			if _, err := fmt.Fprintf(writer, "domainry_identity_permission_publication_depth %g\n", *queue.Depth); err != nil {
-				return err
-			}
-		}
-		if queue.OldestAgeSeconds != nil {
-			if _, err := fmt.Fprintf(writer, "domainry_identity_permission_publication_oldest_age_seconds %g\n", *queue.OldestAgeSeconds); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := fmt.Fprintln(writer, "# HELP domainry_identity_dependency_status Identity dependency state (available=0, degraded=1, unavailable=2, unknown=3, not_configured=4).\n# TYPE domainry_identity_dependency_status gauge"); err != nil {
-		return err
-	}
-	dependencyValues := map[monitoringcontract.DependencyState]int{
-		monitoringcontract.DependencyAvailable: 0, monitoringcontract.DependencyDegraded: 1,
-		monitoringcontract.DependencyUnavailable: 2, monitoringcontract.DependencyUnknown: 3,
-		monitoringcontract.DependencyNotConfigured: 4,
-	}
-	for _, dependency := range observation.Dependencies {
-		name := strings.TrimPrefix(dependency.Key, "identity.")
-		if _, err := fmt.Fprintf(writer, "domainry_identity_dependency_status{dependency=%q} %d\n", name, dependencyValues[dependency.State]); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 var _ modulehost.Provider = (*Provider)(nil)

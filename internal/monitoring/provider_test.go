@@ -17,6 +17,8 @@ import (
 	remotesdkhttp "github.com/domainry/domainry-identity/internal/transport/http/remotesdk"
 	httpserver "github.com/domainry/domainry-identity/internal/transport/http/server"
 	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
+	monitoringopenmetrics "github.com/domainry/domainry-monitoring-sdk/openmetrics"
 )
 
 type monitoringSourceFixture struct {
@@ -34,6 +36,18 @@ type traceMonitoringSourceFixture struct {
 	monitoringSourceFixture
 	detail monitoringcontract.TraceDetail
 	err    error
+}
+
+type monitoringHostFixture struct {
+	provider monitoringmodulehost.Provider
+}
+
+func (host monitoringHostFixture) Identity() monitoringcontract.Identity {
+	return monitoringcontract.Identity{ServiceName: "domainry-identity", ServiceVersion: "test"}
+}
+
+func (host monitoringHostFixture) Providers() []monitoringmodulehost.Provider {
+	return []monitoringmodulehost.Provider{host.provider}
 }
 
 func (fixture traceMonitoringSourceFixture) IdentityTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
@@ -115,16 +129,15 @@ func TestIdentityMonitoringProviderPublishesAuthoritativeCapacity(t *testing.T) 
 	if len(observation.Queues) != 1 || observation.Queues[0].Depth == nil || *observation.Queues[0].Depth != 0 {
 		t.Fatalf("publication queue=%+v", observation.Queues)
 	}
-
 	var metrics bytes.Buffer
-	if err := provider.WritePrometheus(t.Context(), &metrics); err != nil {
+	if err := monitoringopenmetrics.WriteHost(t.Context(), &metrics, "identity", monitoringHostFixture{provider: provider}); err != nil {
 		t.Fatal(err)
 	}
 	text := metrics.String()
 	for _, fragment := range []string{
-		`domainry_identity_capacity_current{dimension="sessions"} 24`,
-		`domainry_identity_capacity_limit{dimension="db_pool"} 10`,
-		`domainry_identity_permission_publication_depth 0`,
+		`domainry_owner_capacity_current{owner="identity",key="sessions",unit="sessions"} 24`,
+		`domainry_owner_capacity_limit{owner="identity",key="db_pool",unit="connections"} 10`,
+		`domainry_owner_queue_depth{owner="identity",key="permission_publication"} 0`,
 	} {
 		if !strings.Contains(text, fragment) {
 			t.Fatalf("metrics missing %q:\n%s", fragment, text)

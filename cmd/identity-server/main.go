@@ -17,6 +17,9 @@ import (
 	saasassembly "github.com/domainry/domainry-identity/internal/assembly/saas"
 	"github.com/domainry/domainry-identity/internal/platform/config"
 	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
+	monitoringopenmetrics "github.com/domainry/domainry-monitoring-sdk/openmetrics"
 )
 
 var identityVersion = "dev"
@@ -86,7 +89,18 @@ func serve() (runErr error) {
 	if err != nil {
 		return fmt.Errorf("initialize Identity backend: %w", err)
 	}
-	if err := observability.RegisterMetricsProvider(identityServer.MetricsProvider()); err != nil {
+	monitoringProvider := identityServer.MetricsProvider()
+	if monitoringProvider == nil {
+		_ = identityServer.Close(context.Background())
+		return fmt.Errorf("Identity standalone monitoring provider is required")
+	}
+	monitoringHost := standaloneIdentityMonitoringHost{
+		identity: monitoringcontract.Identity{ServiceName: "domainry-identity", ServiceVersion: identityVersion},
+		provider: monitoringProvider,
+	}
+	if err := observability.RegisterMetricsProvider(processhost.MetricsProviderFunc(func(metricsCtx context.Context, writer io.Writer) error {
+		return monitoringopenmetrics.WriteHost(metricsCtx, writer, "identity", monitoringHost)
+	})); err != nil {
 		_ = identityServer.Close(context.Background())
 		return fmt.Errorf("register Identity metrics: %w", err)
 	}
@@ -131,6 +145,20 @@ type identityHTTPListener struct {
 	server   *http.Server
 	listener net.Listener
 }
+
+type standaloneIdentityMonitoringHost struct {
+	identity monitoringcontract.Identity
+	provider monitoringmodulehost.Provider
+}
+
+func (host standaloneIdentityMonitoringHost) Identity() monitoringcontract.Identity {
+	return host.identity
+}
+func (host standaloneIdentityMonitoringHost) Providers() []monitoringmodulehost.Provider {
+	return []monitoringmodulehost.Provider{host.provider}
+}
+
+var _ monitoringmodulehost.Host = standaloneIdentityMonitoringHost{}
 
 func closeIdentityListenerSockets(listeners []identityHTTPListener) {
 	for _, listener := range listeners {
