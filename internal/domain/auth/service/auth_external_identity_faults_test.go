@@ -166,7 +166,7 @@ func newFaultAuthDomainService() (*AuthDomainService, *faultExternalIdentityRepo
 			"admin": {Key: "admin", Name: "Admin", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskPrivileged},
 		},
 	}
-	authRepository := &faultExternalAuthRepository{}
+	authRepository := &faultExternalAuthRepository{loginWorkspaces: map[string]string{}}
 	return NewAuthDomainService(identityRepository, authRepository, "test-secret", "Password@2026", 0, 0, 0, 0, 0, 0, authpolicy.AuthPasswordPolicy{}), identityRepository, authRepository
 }
 
@@ -350,6 +350,7 @@ func (r *faultExternalIdentityRepository) ListIdentityUserRoleAssignments(_ cont
 type faultExternalAuthRepository struct {
 	authrepository.AuthRepository
 	accounts              []identitymodel.IdentityExternalAccount
+	loginWorkspaces       map[string]string
 	credentials           map[string]identitymodel.IdentityCredential
 	refreshTokens         []identitymodel.AuthRefreshToken
 	listAccountsErr       error
@@ -443,6 +444,11 @@ func (r *faultExternalAuthRepository) GlobalExternalAccountWorkspace(_ context.C
 		}
 	}
 	return "", false, nil
+}
+
+func (r *faultExternalAuthRepository) GlobalLoginWorkspace(_ context.Context, login string) (string, bool, error) {
+	workspaceID, found := r.loginWorkspaces[strings.ToLower(strings.TrimSpace(login))]
+	return workspaceID, found, nil
 }
 
 func (r *faultExternalAuthRepository) UpsertIdentityExternalAccount(_ context.Context, _ string, account identitymodel.IdentityExternalAccount) error {

@@ -520,6 +520,12 @@ func (s *AuthProviderFlowDomainService) ExchangeAndCompleteCallbackWithChallenge
 		return authmodel.AuthSession{}, challenge, err
 	}
 	if !found {
+		resolvedWorkspaceID, found, err = s.auth.ExternalLoginWorkspace(ctx, assertion.Email)
+		if err != nil {
+			return authmodel.AuthSession{}, challenge, err
+		}
+	}
+	if !found {
 		policy := s.providers.AuthExternalLoginPolicy(ctx, config)
 		if !policy.AutoCreateUsers {
 			return authmodel.AuthSession{}, challenge, forbidden("auth.external_account_unlinked")

@@ -139,14 +139,16 @@ func TestFederatedCallbackAutoCreatesAndBindsUnlinkedIdentityInChallengeWorkspac
 	}
 }
 
-func TestFederatedCallbackAutoBindsExistingUserByEmail(t *testing.T) {
+func TestFederatedCallbackBindsPreProvisionedUserByEmailWithoutAutoCreate(t *testing.T) {
 	auth, identityRepository, authRepository := newFaultAuthDomainService()
 	identityRepository.users = []identitymodel.IdentityUser{activeExternalIdentityUser("existing-user", "existing@example.test")}
+	authRepository.loginWorkspaces["existing@example.test"] = "workspace-invited"
 	providers := NewAuthProviderDomainService([]map[string]any{{
 		"key": "feishu", "type": "oidc", "enabled": true,
 		"auth_url": "https://accounts.feishu.cn/open-apis/authen/v1/authorize", "client_id": "client", "redirect_url": "https://app.example/callback",
 		"scope":             "openid contact:user.email:readonly",
-		"auto_create_users": true,
+		"auto_create_users": false,
+		"default_role_key":  "sales",
 	}}, true)
 	flows := NewAuthProviderFlowDomainService(auth, providers)
 	started, err := flows.Start(t.Context(), "workspace-application", "feishu", "GET", "")
@@ -158,11 +160,14 @@ func TestFederatedCallbackAutoBindsExistingUserByEmail(t *testing.T) {
 	}
 	assertion := authmodel.AuthExternalIdentityAssertion{Provider: "feishu", Subject: "feishu-subject", Email: "existing@example.test", ProviderSubjectVerified: true}
 	session, err := flows.ExchangeAndCompleteCallback(t.Context(), "workspace-application", "feishu", started.State, authmodel.AuthProviderCallbackInput{}, assertionAdapter{assertion: assertion})
-	if err != nil || session.User.UserID != "existing-user" {
+	if err != nil || session.User.UserID != "existing-user" || session.WorkspaceID != "workspace-invited" {
 		t.Fatalf("session=%#v err=%v", session, err)
 	}
 	if len(identityRepository.users) != 1 || len(authRepository.accounts) != 1 || authRepository.accounts[0].UserID != "existing-user" || authRepository.accounts[0].ProviderSubject != assertion.Subject {
 		t.Fatalf("users=%#v accounts=%#v", identityRepository.users, authRepository.accounts)
+	}
+	if len(identityRepository.roleAssignments) != 1 || identityRepository.roleAssignments[0].UserID != "existing-user" || identityRepository.roleAssignments[0].RoleID != "role-sales" {
+		t.Fatalf("role assignments=%#v", identityRepository.roleAssignments)
 	}
 }
 

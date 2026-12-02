@@ -27,6 +27,18 @@ func (s *AuthDomainService) ExternalIdentityWorkspace(ctx context.Context, provi
 	return repository.GlobalExternalAccountWorkspace(ctx, provider, subject)
 }
 
+func (s *AuthDomainService) ExternalLoginWorkspace(ctx context.Context, login string) (string, bool, error) {
+	login = strings.TrimSpace(login)
+	if login == "" {
+		return "", false, nil
+	}
+	repository, ok := s.identityStore.(authrepository.AuthLoginWorkspaceRepository)
+	if !ok {
+		return "", false, internalError("external login workspace resolver unavailable", nil)
+	}
+	return repository.GlobalLoginWorkspace(ctx, login)
+}
+
 func (s *AuthDomainService) ExternalLogin(ctx context.Context, workspaceID string, assertion authmodel.AuthExternalIdentityAssertion, autoCreateUser bool) (authmodel.AuthSession, error) {
 	return s.ExternalLoginWithPolicy(ctx, workspaceID, assertion, authmodel.AuthExternalLoginPolicy{AutoCreateUsers: autoCreateUser})
 }
@@ -67,9 +79,6 @@ func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthenticati
 		}
 		return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, applicationKey, authentication)
 	}
-	if !policy.AutoCreateUsers {
-		return authmodel.AuthSession{}, forbidden("auth.external_account_unlinked")
-	}
 	if user, ok, err := s.externalLoginUserByVerifiedEmail(ctx, assertion); err != nil {
 		return authmodel.AuthSession{}, err
 	} else if ok {
@@ -92,7 +101,13 @@ func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthenticati
 		if err := s.identityStore.UpsertIdentityExternalAccount(ctx, workspaceID, account); err != nil {
 			return authmodel.AuthSession{}, err
 		}
+		if err := s.ensureExternalDefaultRole(ctx, user.UserID, policy.DefaultRoleKey); err != nil {
+			return authmodel.AuthSession{}, err
+		}
 		return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, applicationKey, authentication)
+	}
+	if !policy.AutoCreateUsers {
+		return authmodel.AuthSession{}, forbidden("auth.external_account_unlinked")
 	}
 	user, err := s.createExternalIdentityUser(ctx, assertion, policy)
 	if err != nil {

@@ -730,6 +730,52 @@ func (s AuthStore) GlobalExternalAccountWorkspace(ctx context.Context, provider,
 	return workspaceID, true, nil
 }
 
+func (s AuthStore) GlobalLoginWorkspace(ctx context.Context, login string) (string, bool, error) {
+	loginKey := identitymodel.IdentityLoginNameKey(login)
+	if loginKey == nil {
+		return "", false, nil
+	}
+	statement, arguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_users").
+		Columns("workspace_id").
+		Where(query.Or(
+			query.Equal("login_name_key", loginKey),
+			query.Equal("user_id", strings.TrimSpace(login)),
+		)).
+		OrderBy(query.Ascending("workspace_id")).
+		Limit(2).
+		Build()
+	if err != nil {
+		return "", false, fmt.Errorf("build global login workspace query: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, statement, arguments...)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	workspaceID := ""
+	for rows.Next() {
+		var candidate string
+		if err := rows.Scan(&candidate); err != nil {
+			return "", false, err
+		}
+		candidate = strings.TrimSpace(candidate)
+		if workspaceID != "" && workspaceID != candidate {
+			return "", false, nil
+		}
+		workspaceID = candidate
+	}
+	if err := rows.Err(); err != nil {
+		return "", false, err
+	}
+	if workspaceID == "" {
+		return "", false, nil
+	}
+	if _, err := authWorkspaceID(workspaceID); err != nil {
+		return "", false, err
+	}
+	return workspaceID, true, nil
+}
+
 func (s AuthStore) UpsertIdentityExternalAccount(ctx context.Context, workspaceID string, account identitymodel.IdentityExternalAccount) error {
 	if err := ctx.Err(); err != nil {
 		return err

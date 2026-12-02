@@ -74,6 +74,13 @@ type AuthExternalAccountWorkspaceRepository interface {
 	GlobalExternalAccountWorkspace(context.Context, string, string) (string, bool, error)
 }
 
+// AuthLoginWorkspaceRepository resolves a globally unique login name to the
+// one Workspace that owns its pre-provisioned Identity user. Federated login
+// uses this only after a trusted provider has returned a verified identity.
+type AuthLoginWorkspaceRepository interface {
+	GlobalLoginWorkspace(context.Context, string) (string, bool, error)
+}
+
 // AuthOTPTransactionRepository owns both delivery throttling and verification
 // attempts across replicas while keeping the phone and code encrypted at rest.
 // Create returns false when the subject is still inside its delivery cooldown.

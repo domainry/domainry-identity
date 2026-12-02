@@ -274,6 +274,17 @@ func TestAuthStoreWorkspaceIsolationContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := NewAuthStore(identity)
+	if err := identity.UpsertIdentityUser(t.Context(), "workspace-a", identitymodel.IdentityUser{
+		UserID: "invited-user", Name: "Invited User", Email: "invited@example.test", Status: identitymodel.IdentityStatusActive,
+	}); err != nil {
+		t.Fatalf("upsert invited identity user: %v", err)
+	}
+	if workspaceID, found, err := repository.GlobalLoginWorkspace(t.Context(), " INVITED@EXAMPLE.TEST "); err != nil || !found || workspaceID != "workspace-a" {
+		t.Fatalf("global login workspace=%q found=%v err=%v", workspaceID, found, err)
+	}
+	if workspaceID, found, err := repository.GlobalLoginWorkspace(t.Context(), "missing@example.test"); err != nil || found || workspaceID != "" {
+		t.Fatalf("missing global login workspace=%q found=%v err=%v", workspaceID, found, err)
+	}
 
 	credentialA := identitymodel.IdentityCredential{UserID: "auth-user-a", PasswordHash: "hash-a", PasswordUpdatedAt: "2026-07-19T00:00:00Z"}
 	credentialB := identitymodel.IdentityCredential{UserID: "auth-user-b", PasswordHash: "hash-b", PasswordUpdatedAt: "2026-07-19T00:00:00Z"}
