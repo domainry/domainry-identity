@@ -206,13 +206,14 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 		}
 	}
 	identityRuntime, err := identitycomposition.NewWithManifest(ctx, cfg, store, manifest, identitycomposition.Options{
-		WorkspaceResolver:  workspaceResolver,
-		Clock:              factory.Options.Clock,
-		CredentialEmail:    factory.Options.CredentialEmail,
-		CredentialSetupURL: factory.Options.CredentialSetupURL,
-		WorkspaceID:        string(application.WorkspaceID),
-		AuditFactory:       factory.Options.AuditFactory,
-		MetadataFactory:    factory.Options.MetadataFactory,
+		WorkspaceResolver:          workspaceResolver,
+		Clock:                      factory.Options.Clock,
+		CredentialEmail:            factory.Options.CredentialEmail,
+		CredentialSetupURL:         factory.Options.CredentialSetupURL,
+		AuthProviderConfigurations: factory.Options.AuthProviderConfigurations,
+		WorkspaceID:                string(application.WorkspaceID),
+		AuditFactory:               factory.Options.AuditFactory,
+		MetadataFactory:            factory.Options.MetadataFactory,
 	})
 	if err != nil {
 		_ = store.CloseContext(context.Background())

@@ -38,6 +38,10 @@ type Options struct {
 	Clock              identitysdk.Clock
 	CredentialEmail    credentialemail.Delivery
 	CredentialSetupURL string
+	// AuthProviderConfigurations adds source-owned, non-secret authentication
+	// providers to the module's built-in catalog. Provider credentials remain
+	// operator-owned and must not be placed in this value.
+	AuthProviderConfigurations []map[string]any
 }
 
 // OptionsFromEnvironment supplies standalone defaults. A Runtime host using

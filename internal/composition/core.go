@@ -37,14 +37,15 @@ import (
 )
 
 type Options struct {
-	WorkspaceResolver  identitysdk.WorkspaceResolver
-	Clock              identitysdk.Clock
-	WorkspaceID        string
-	AuditFactory       auditsdk.Factory
-	MetadataFactory    metadatasdk.Factory
-	ModuleProviders    []actioncontract.Provider
-	CredentialEmail    credentialemail.Delivery
-	CredentialSetupURL string
+	WorkspaceResolver          identitysdk.WorkspaceResolver
+	Clock                      identitysdk.Clock
+	WorkspaceID                string
+	AuditFactory               auditsdk.Factory
+	MetadataFactory            metadatasdk.Factory
+	ModuleProviders            []actioncontract.Provider
+	CredentialEmail            credentialemail.Delivery
+	CredentialSetupURL         string
+	AuthProviderConfigurations []map[string]any
 }
 
 // Core is the deployment-neutral Identity application graph shared by the
@@ -276,7 +277,8 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	if err != nil {
 		return fail(fmt.Errorf("load authentication provider credentials: %w", err))
 	}
-	providerConfiguration := authapplication.NewAuthProviderApplicationService(authapplication.MergeTypedAuthProviderCredentials(cfg.AuthProviders(), providerCredentials), cfg.AuthExternalAutoCreateUsers, authStore)
+	providerConfigurations := appendAuthProviderConfigurations(cfg.AuthProviders(), options.AuthProviderConfigurations)
+	providerConfiguration := authapplication.NewAuthProviderApplicationService(authapplication.MergeTypedAuthProviderCredentials(providerConfigurations, providerCredentials), cfg.AuthExternalAutoCreateUsers, authStore)
 	providerFlows := authapplication.NewAuthProviderFlowApplicationService(authApp, providerConfiguration)
 	providerFlows.RequireTOTPLoginMFAWhenEnrolled(cfg.AuthTOTPLoginMFAWhenEnrolled)
 	providerFlows.ConfigureAuthenticationAudit(func(ctx context.Context, request authapplication.AuthenticationAuditRequest) error {
