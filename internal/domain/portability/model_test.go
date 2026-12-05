@@ -9,7 +9,7 @@ import (
 
 func TestBundleRejectsNestedProviderSecretsAndDuplicateRecords(t *testing.T) {
 	base := Bundle{
-		WorkspaceID:          "workspace-a",
+		TenantID:             "tenant-a",
 		SchemaVersion:        "schema-v1",
 		MetadataSchemaSHA256: strings.Repeat("a", 64),
 		SourceMode:           "module",

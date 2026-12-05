@@ -17,10 +17,10 @@ import (
 	"github.com/domainry/domainry-identity/internal/platform/config"
 )
 
-func TestEmbeddedWorkspaceExportImportIsDeterministicAndSecretFree(t *testing.T) {
+func TestEmbeddedTenantExportImportIsDeterministicAndSecretFree(t *testing.T) {
 	now := time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)
 	source := openIdentityStore(t, "source.db")
-	seedPortableWorkspace(t, source, now)
+	seedPortableTenant(t, source, now)
 	sourceRepository, err := portabilitypersistence.NewSQLRepository(source)
 	if err != nil {
 		t.Fatal(err)
@@ -31,42 +31,42 @@ func TestEmbeddedWorkspaceExportImportIsDeterministicAndSecretFree(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sourceService.FreezeWrites(t.Context(), "workspace-a", "freeze-ticket-42", "migration-operator"); err == nil || !strings.Contains(err.Error(), "not bound") {
-		t.Fatalf("unbound shared workspace operation control error=%v", err)
+	if _, err := sourceService.FreezeWrites(t.Context(), "tenant-a", "freeze-ticket-42", "migration-operator"); err == nil || !strings.Contains(err.Error(), "not bound") {
+		t.Fatalf("unbound shared tenant operation control error=%v", err)
 	}
-	bindSharedWorkspaceOperationControls(t, source)
+	bindSharedTenantOperationControls(t, source)
 
-	dryRun, err := sourceService.Export(t.Context(), portabilityapplication.ExportRequest{WorkspaceID: "workspace-a", SourceMode: "module", DryRun: true})
+	dryRun, err := sourceService.Export(t.Context(), portabilityapplication.ExportRequest{TenantID: "tenant-a", SourceMode: "module", DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if dryRun.Bundle != nil || dryRun.Inventory.DatasetCounts["users"] != 1 || dryRun.Inventory.DatasetCounts["applications"] != 2 || dryRun.Inventory.DatasetCounts["workflow_workload_bindings"] != 1 || dryRun.Inventory.ExcludedCounts["credentials"] != 1 || dryRun.Inventory.ExcludedCounts["provider_secrets"] != 1 {
 		t.Fatalf("unexpected dry-run inventory: %+v", dryRun)
 	}
-	if _, err := sourceService.Export(t.Context(), portabilityapplication.ExportRequest{WorkspaceID: "workspace-a", SourceMode: "module"}); err == nil || !strings.Contains(err.Error(), "write_freeze_not_active") {
+	if _, err := sourceService.Export(t.Context(), portabilityapplication.ExportRequest{TenantID: "tenant-a", SourceMode: "module"}); err == nil || !strings.Contains(err.Error(), "write_freeze_not_active") {
 		t.Fatalf("unfrozen export was accepted: %v", err)
 	}
-	if fence, err := sourceService.FreezeWrites(t.Context(), "workspace-a", "freeze-ticket-42", "migration-operator"); err != nil || fence.State != "frozen" {
+	if fence, err := sourceService.FreezeWrites(t.Context(), "tenant-a", "freeze-ticket-42", "migration-operator"); err != nil || fence.State != "frozen" {
 		t.Fatalf("write fence=%+v err=%v", fence, err)
 	}
-	if fence, err := sourceService.FreezeWrites(t.Context(), "workspace-a", "freeze-ticket-42", "another-operator"); err != nil || fence.State != "frozen" || fence.FrozenBy != "migration-operator" {
+	if fence, err := sourceService.FreezeWrites(t.Context(), "tenant-a", "freeze-ticket-42", "another-operator"); err != nil || fence.State != "frozen" || fence.FrozenBy != "migration-operator" {
 		t.Fatalf("idempotent write fence=%+v err=%v", fence, err)
 	}
-	if _, err := sourceService.FreezeWrites(t.Context(), "workspace-a", "different-ticket", "migration-operator"); err == nil || !strings.Contains(err.Error(), "write_fence_already_active") {
+	if _, err := sourceService.FreezeWrites(t.Context(), "tenant-a", "different-ticket", "migration-operator"); err == nil || !strings.Contains(err.Error(), "write_fence_already_active") {
 		t.Fatalf("active fence was overwritten: %v", err)
 	}
 	var activeControls int
-	if err := source.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operation_controls WHERE system_purpose='workspace_control' AND control_kind='write_fence' AND owner='workspace-a' AND state='active'`).Scan(&activeControls); err != nil || activeControls != 1 {
-		t.Fatalf("shared active workspace control count=%d err=%v", activeControls, err)
+	if err := source.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operation_controls WHERE system_purpose='tenant_control' AND control_kind='write_fence' AND owner='tenant-a' AND state='active'`).Scan(&activeControls); err != nil || activeControls != 1 {
+		t.Fatalf("shared active tenant control count=%d err=%v", activeControls, err)
 	}
 	var legacyTables int
-	if err := source.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_identity_workspace_write_fences'`).Scan(&legacyTables); err != nil || legacyTables != 0 {
-		t.Fatalf("legacy Identity workspace write-fence table count=%d err=%v", legacyTables, err)
+	if err := source.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_identity_tenant_write_fences'`).Scan(&legacyTables); err != nil || legacyTables != 0 {
+		t.Fatalf("legacy Identity tenant write-fence table count=%d err=%v", legacyTables, err)
 	}
 	assertWriteFenceEvents(t, source, 1, "frozen")
 
 	exported, err := sourceService.Export(t.Context(), portabilityapplication.ExportRequest{
-		WorkspaceID: "workspace-a", SourceMode: "module",
+		TenantID: "tenant-a", SourceMode: "module",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestEmbeddedWorkspaceExportImportIsDeterministicAndSecretFree(t *testing.T)
 	}
 
 	repeated, err := sourceService.Export(t.Context(), portabilityapplication.ExportRequest{
-		WorkspaceID: "workspace-a", SourceMode: "module",
+		TenantID: "tenant-a", SourceMode: "module",
 	})
 	if err != nil || repeated.Bundle.ContentSHA256 != exported.Bundle.ContentSHA256 || repeated.Bundle.ExportID != exported.Bundle.ExportID {
 		t.Fatalf("repeated export=%+v err=%v", repeated.Bundle, err)
@@ -121,13 +121,13 @@ func TestEmbeddedWorkspaceExportImportIsDeterministicAndSecretFree(t *testing.T)
 	}
 	var users, applications, permissions, workloads, credentials, sessions, providerCredentials int
 	for query, countDestination := range map[string]*int{
-		`SELECT COUNT(*) FROM _identity_users WHERE workspace_id='workspace-a'`:                      &users,
-		`SELECT COUNT(*) FROM _identity_applications WHERE workspace_id='workspace-a'`:               &applications,
-		`SELECT COUNT(*) FROM _identity_permissions`:                                                 &permissions,
-		`SELECT COUNT(*) FROM _identity_workflow_workload_bindings WHERE workspace_id='workspace-a'`: &workloads,
-		`SELECT COUNT(*) FROM _identity_credentials WHERE workspace_id='workspace-a'`:                &credentials,
-		`SELECT COUNT(*) FROM _identity_auth_refresh_tokens WHERE workspace_id='workspace-a'`:        &sessions,
-		`SELECT COUNT(*) FROM _identity_auth_provider_credentials WHERE workspace_id='workspace-a'`:  &providerCredentials,
+		`SELECT COUNT(*) FROM _identity_users WHERE tenant_id='tenant-a'`:                      &users,
+		`SELECT COUNT(*) FROM _identity_applications WHERE tenant_id='tenant-a'`:               &applications,
+		`SELECT COUNT(*) FROM _identity_permissions`:                                           &permissions,
+		`SELECT COUNT(*) FROM _identity_workflow_workload_bindings WHERE tenant_id='tenant-a'`: &workloads,
+		`SELECT COUNT(*) FROM _identity_credentials WHERE tenant_id='tenant-a'`:                &credentials,
+		`SELECT COUNT(*) FROM _identity_auth_refresh_tokens WHERE tenant_id='tenant-a'`:        &sessions,
+		`SELECT COUNT(*) FROM _identity_auth_provider_credentials WHERE tenant_id='tenant-a'`:  &providerCredentials,
 	} {
 		if err := target.DB().QueryRowContext(t.Context(), query).Scan(countDestination); err != nil {
 			t.Fatal(err)
@@ -146,13 +146,13 @@ func TestEmbeddedWorkspaceExportImportIsDeterministicAndSecretFree(t *testing.T)
 	if err != nil || replay.Receipt == nil || !replay.Receipt.Replayed {
 		t.Fatalf("replay=%+v err=%v", replay.Receipt, err)
 	}
-	if _, err := target.DB().ExecContext(t.Context(), `UPDATE _identity_roles SET label='Tampered' WHERE workspace_id='workspace-a' AND role_id='role-1'`); err != nil {
+	if _, err := target.DB().ExecContext(t.Context(), `UPDATE _identity_roles SET label='Tampered' WHERE tenant_id='tenant-a' AND role_id='role-1'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := targetService.Import(t.Context(), request); err == nil || !strings.Contains(err.Error(), "authorization_parity_failed") {
 		t.Fatalf("tampered target replay accepted: %v", err)
 	}
-	if fence, err := sourceService.ReleaseWriteFence(t.Context(), "workspace-a", "rollback-operator"); err != nil || fence.State != "released" || fence.ReleasedBy != "rollback-operator" {
+	if fence, err := sourceService.ReleaseWriteFence(t.Context(), "tenant-a", "rollback-operator"); err != nil || fence.State != "released" || fence.ReleasedBy != "rollback-operator" {
 		t.Fatalf("released fence=%+v err=%v", fence, err)
 	}
 	assertWriteFenceEvents(t, source, 2, "released")
@@ -161,14 +161,14 @@ func TestEmbeddedWorkspaceExportImportIsDeterministicAndSecretFree(t *testing.T)
 func assertWriteFenceEvents(t *testing.T, store *database.IdentityStore, wantCount int, wantEvent string) {
 	t.Helper()
 	var count int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id='workspace-a' AND object_key='_operation_controls'`).Scan(&count); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id='tenant-a' AND object_key='_operation_controls'`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != wantCount {
 		t.Fatalf("write-fence event count=%d want=%d", count, wantCount)
 	}
 	var matching int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id='workspace-a' AND object_key='_operation_controls' AND event=?`, "identity.portability_write_fence."+wantEvent).Scan(&matching); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id='tenant-a' AND object_key='_operation_controls' AND event=?`, "identity.portability_write_fence."+wantEvent).Scan(&matching); err != nil {
 		t.Fatal(err)
 	}
 	if matching != 1 {
@@ -209,7 +209,7 @@ func openIdentityStore(t *testing.T, name string) *database.IdentityStore {
 	return store
 }
 
-func bindSharedWorkspaceOperationControls(t *testing.T, store *database.IdentityStore) {
+func bindSharedTenantOperationControls(t *testing.T, store *database.IdentityStore) {
 	t.Helper()
 	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE IF NOT EXISTS _operation_controls (
 		system_purpose TEXT NOT NULL,
@@ -228,7 +228,7 @@ func bindSharedWorkspaceOperationControls(t *testing.T, store *database.Identity
 	store.BindOperationsPersistence()
 }
 
-func seedPortableWorkspace(t *testing.T, store *database.IdentityStore, now time.Time) {
+func seedPortableTenant(t *testing.T, store *database.IdentityStore, now time.Time) {
 	t.Helper()
 	timestamp := now.UnixMilli()
 	for _, application := range []struct{ id, key, redirects string }{
@@ -236,14 +236,14 @@ func seedPortableWorkspace(t *testing.T, store *database.IdentityStore, now time
 		{id: "application-runtime", key: "orders-runtime", redirects: `[]`},
 	} {
 		if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_applications
-			(application_id, workspace_id, application_key, redirect_urls_json, status, created_at, updated_at)
-			VALUES (?, 'workspace-a', ?, ?, 'active', ?, ?)`, application.id, application.key, application.redirects, timestamp, timestamp); err != nil {
+			(application_id, tenant_id, application_key, redirect_urls_json, status, created_at, updated_at)
+			VALUES (?, 'tenant-a', ?, ?, 'active', ?, ?)`, application.id, application.key, application.redirects, timestamp, timestamp); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_workflow_workload_bindings
-		(workspace_id, application_key, subject_id, workflow_key, definition_version_id, definition_version, role_key, action_keys_json, release_id, release_digest, source_kind, source_id, status, created_at, updated_at)
-		VALUES ('workspace-a', 'orders-runtime', 'workflow:customer_sync', 'customer_sync', 'workflow-version-1', 1, 'project_viewer', '["customer.read"]', 'workflow-release:release-1', 'release-1', 'deployment_control_plane', 'orders-runtime', 'active', ?, ?)`, timestamp, timestamp); err != nil {
+		(tenant_id, application_key, subject_id, workflow_key, definition_version_id, definition_version, role_key, action_keys_json, release_id, release_digest, source_kind, source_id, status, created_at, updated_at)
+		VALUES ('tenant-a', 'orders-runtime', 'workflow:customer_sync', 'customer_sync', 'workflow-version-1', 1, 'project_viewer', '["customer.read"]', 'workflow-release:release-1', 'release-1', 'deployment_control_plane', 'orders-runtime', 'active', ?, ?)`, timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
 	for _, permission := range []struct {
@@ -261,37 +261,37 @@ func seedPortableWorkspace(t *testing.T, store *database.IdentityStore, now time
 		}
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_users
-		(user_id, workspace_id, name, given_name, middle_name, family_name, name_prefix, name_suffix, native_name, name_locale, email, phone, account_type, locale, timezone, status, version, created_at, updated_at)
+		(user_id, tenant_id, name, given_name, middle_name, family_name, name_prefix, name_suffix, native_name, name_locale, email, phone, account_type, locale, timezone, status, version, created_at, updated_at)
         VALUES (?, ?, ?, '', '', '', '', '', '', '', ?, '', 'human', '', '', 'active', 1, ?, ?)`,
-		"user-1", "workspace-a", "User One", "user@example.com", timestamp, timestamp); err != nil {
+		"user-1", "tenant-a", "User One", "user@example.com", timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_roles
-		(role_id, workspace_id, scope_type, source_owner, role_key, label, description, definition_json, status, created_at, updated_at)
-		VALUES (?, ?, 'tenant', ?, ?, ?, '', ?, 'active', ?, ?)`, "role-1", "workspace-a", "tenant:workspace-a", "reader", "Reader", `{"key":"reader","name":"Reader"}`, timestamp, timestamp); err != nil {
+		(role_id, tenant_id, scope_type, source_owner, role_key, label, description, definition_json, status, created_at, updated_at)
+		VALUES (?, ?, 'tenant', ?, ?, ?, '', ?, 'active', ?, ?)`, "role-1", "tenant-a", "tenant:tenant-a", "reader", "Reader", `{"key":"reader","name":"Reader"}`, timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_user_role_assignments
-		(workspace_id, user_id, role_id, binding_key, profile_id, source, status, valid_from, valid_until, granted_by, grant_reason, revoked_by, revoked_at, revoke_reason, expires_at, created_at, updated_at)
+		(tenant_id, user_id, role_id, binding_key, profile_id, source, status, valid_from, valid_until, granted_by, grant_reason, revoked_by, revoked_at, revoke_reason, expires_at, created_at, updated_at)
 		VALUES (?, ?, ?, NULL, NULL, 'manual', 'active', 0, 0, 'admin', '', NULL, 0, NULL, 0, ?, ?)`,
-		"workspace-a", "user-1", "role-1", timestamp, timestamp); err != nil {
+		"tenant-a", "user-1", "role-1", timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_credentials
-        (user_id, workspace_id, password_hash, password_updated_at, failed_login_count, locked_until, last_login_at, must_change_password, created_at, updated_at)
-		VALUES (?, ?, ?, ?, 0, 0, 0, 0, ?, ?)`, "user-1", "workspace-a", "password_hash", timestamp, timestamp, timestamp); err != nil {
+        (user_id, tenant_id, password_hash, password_updated_at, failed_login_count, locked_until, last_login_at, must_change_password, created_at, updated_at)
+		VALUES (?, ?, ?, ?, 0, 0, 0, 0, ?, ?)`, "user-1", "tenant-a", "password_hash", timestamp, timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_auth_refresh_tokens
-		(workspace_id, user_id, session_id, audience, token_hash, expires_at, revoked_at, replaced_by_hash, last_used_at, created_at, updated_at)
+		(tenant_id, user_id, session_id, audience, token_hash, expires_at, revoked_at, replaced_by_hash, last_used_at, created_at, updated_at)
 		VALUES (?, ?, ?, 'runtime', ?, ?, 0, NULL, 0, ?, ?)`,
-		"workspace-a", "user-1", "session-1", "refresh-token-secret", now.Add(time.Hour).UnixMilli(), timestamp, timestamp); err != nil {
+		"tenant-a", "user-1", "session-1", "refresh-token-secret", now.Add(time.Hour).UnixMilli(), timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
-	providerConfiguration := `{"provider_key":"oidc","workspace_id":"workspace-a","type":"oidc","issuer":"https://issuer.example","client_id":"client-a","auto_create_users":false}`
+	providerConfiguration := `{"provider_key":"oidc","tenant_id":"tenant-a","type":"oidc","issuer":"https://issuer.example","client_id":"client-a","auto_create_users":false}`
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_auth_provider_credentials
-        (workspace_id, provider_key, configuration_json, secret_envelope, updated_by, created_at, updated_at)
-        VALUES (?, 'oidc', ?, 'provider-secret-envelope', 'admin', ?, ?)`, "workspace-a", providerConfiguration, timestamp, timestamp); err != nil {
+        (tenant_id, provider_key, configuration_json, secret_envelope, updated_by, created_at, updated_at)
+        VALUES (?, 'oidc', ?, 'provider-secret-envelope', 'admin', ?, ?)`, "tenant-a", providerConfiguration, timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -299,10 +299,10 @@ func seedPortableWorkspace(t *testing.T, store *database.IdentityStore, now time
 func seedTargetProvider(t *testing.T, store *database.IdentityStore, now time.Time) {
 	t.Helper()
 	timestamp := now.UnixMilli()
-	providerConfiguration := `{"provider_key":"oidc","workspace_id":"workspace-a","type":"oidc","issuer":"https://issuer.example","client_id":"saas-client","auto_create_users":false}`
+	providerConfiguration := `{"provider_key":"oidc","tenant_id":"tenant-a","type":"oidc","issuer":"https://issuer.example","client_id":"saas-client","auto_create_users":false}`
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_auth_provider_credentials
-        (workspace_id, provider_key, configuration_json, secret_envelope, updated_by, created_at, updated_at)
-        VALUES (?, 'oidc', ?, 'target-provider-secret-envelope', 'operator', ?, ?)`, "workspace-a", providerConfiguration, timestamp, timestamp); err != nil {
+        (tenant_id, provider_key, configuration_json, secret_envelope, updated_by, created_at, updated_at)
+        VALUES (?, 'oidc', ?, 'target-provider-secret-envelope', 'operator', ?, ?)`, "tenant-a", providerConfiguration, timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}
 }

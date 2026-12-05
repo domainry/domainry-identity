@@ -275,7 +275,7 @@ func (s *MetadataApplicationService) upsertMetadataDefinition(ctx context.Contex
 }
 
 func metadataPublicationForPrincipal(principal identitymodel.Principal) *metadatamodel.MetadataDefinitionPublication {
-	return &metadatamodel.MetadataDefinitionPublication{WorkspaceID: strings.TrimSpace(principal.WorkspaceID)}
+	return &metadatamodel.MetadataDefinitionPublication{TenantID: strings.TrimSpace(principal.TenantID)}
 }
 
 func metadataBuilderIdempotencyConflict(before metadatamodel.MetadataDefinition, found bool, request metadatamodel.MetadataDefinitionUpsertRequest) error {

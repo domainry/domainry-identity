@@ -64,11 +64,11 @@ func (s MetadataStore) syncBusinessMetadataDefinitions(ctx context.Context, mani
 	if sourceID == "" {
 		sourceID = "generated-template"
 	}
-	localizedSeeds := manifestLocalizedTextSeeds(manifest, s.tenantWorkspaceID(ctx))
+	localizedSeeds := manifestLocalizedTextSeeds(manifest, s.tenantTenantID(ctx))
 	localizedTexts := make([]metadatasdk.LocalizedText, 0, len(localizedSeeds))
 	for _, value := range localizedSeeds {
 		localizedTexts = append(localizedTexts, metadatasdk.LocalizedText{
-			WorkspaceID: value.WorkspaceID, EntityType: value.EntityType, EntityKey: value.EntityKey,
+			TenantID: value.TenantID, EntityType: value.EntityType, EntityKey: value.EntityKey,
 			Property: value.Property, Locale: value.Locale, Text: value.Text,
 			SourceKind: value.SourceKind, SourceID: value.SourceID,
 		})

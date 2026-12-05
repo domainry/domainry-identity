@@ -74,7 +74,7 @@ func TestEffectiveMenusRejectsUnknownPrincipalAndPropagatesServiceError(t *testi
 
 	handler, response = newIdentityHTTPHandler(&identityHTTPRepository{})
 	request := httptest.NewRequest(http.MethodGet, "/identity/effective-menus", nil)
-	request = request.WithContext(requestcontext.WithWorkspaceID(request.Context(), "workspace-1"))
+	request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 	handler.EffectiveMenus(httptest.NewRecorder(), request)
 	if response.status != http.StatusOK {
 		t.Fatalf("effective menus status=%d", response.status)
@@ -102,7 +102,7 @@ func TestEffectiveMenusRejectsUnknownPrincipalAndPropagatesServiceError(t *testi
 		}
 	}
 	successRequest := httptest.NewRequest(http.MethodGet, "/identity/effective-menus", nil)
-	successRequest = successRequest.WithContext(requestcontext.WithWorkspaceID(successRequest.Context(), "workspace-1"))
+	successRequest = successRequest.WithContext(requestcontext.WithTenantID(successRequest.Context(), "tenant-1"))
 	handler.EffectiveMenus(httptest.NewRecorder(), successRequest)
 	if response.status != http.StatusOK || response.err != nil {
 		t.Fatalf("success status=%d error=%v", response.status, response.err)
@@ -250,7 +250,7 @@ func TestIdentityOrganizationUnitOwnerControlledAuthoringCurrentResource(t *test
 			}
 			handler.principal = func(*http.Request) identitymodel.Principal {
 				return identitymodel.Principal{
-					Known: true, WorkspaceID: "workspace-1", UserID: "builder",
+					Known: true, TenantID: "tenant-1", UserID: "builder",
 					Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, actionKey)},
 				}
 			}

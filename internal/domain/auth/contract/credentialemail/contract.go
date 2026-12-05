@@ -5,7 +5,7 @@ package credentialemail
 import "context"
 
 type Message struct {
-	ID, WorkspaceID, To, Subject, Text, ExpiresAt string
+	ID, TenantID, To, Subject, Text, ExpiresAt string
 }
 
 type Delivery interface {

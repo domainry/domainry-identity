@@ -30,7 +30,7 @@ func TestIdentityActionGateUsesRegisteredPermissionForAllowAndDeny(t *testing.T)
 	if !ok {
 		t.Fatal("permission list action is not registered")
 	}
-	principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
 	permissionCatalog, _ := newIdentityHTTPPermissionCatalog()
 	handler := &IdentityHandler{
 		principal:           func(*http.Request) identitymodel.Principal { return principal },

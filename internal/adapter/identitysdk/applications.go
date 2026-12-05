@@ -20,7 +20,7 @@ func (adapter sdkApplications) Register(ctx context.Context, request identitysdk
 	if err != nil {
 		return identitysdk.ApplicationRegistrationReceipt{}, err
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, request.Application.WorkspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, request.Application.TenantID); err != nil {
 		return identitysdk.ApplicationRegistrationReceipt{}, err
 	}
 	registration, err := applications.Register(ctx, string(request.Application.ApplicationKey), request.CanonicalRedirectURLs())

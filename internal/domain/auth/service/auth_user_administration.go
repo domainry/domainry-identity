@@ -57,7 +57,7 @@ type MFAFactorSecuritySummary struct {
 	CreatedAt  string `json:"created_at,omitempty"`
 }
 
-func (s *AuthDomainService) UserSecurityProfile(ctx context.Context, workspaceID, userID string) (UserSecurityProfile, error) {
+func (s *AuthDomainService) UserSecurityProfile(ctx context.Context, tenantID, userID string) (UserSecurityProfile, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return UserSecurityProfile{}, badRequest("auth.user_required")
@@ -67,10 +67,10 @@ func (s *AuthDomainService) UserSecurityProfile(ctx context.Context, workspaceID
 	} else if !ok {
 		return UserSecurityProfile{}, badRequest("backend.identity.user_not_found", "user", userID)
 	}
-	return s.userSecurityProfile(ctx, workspaceID, userID)
+	return s.userSecurityProfile(ctx, tenantID, userID)
 }
 
-func (s *AuthDomainService) UserSecurityProfileWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (UserSecurityProfile, error) {
+func (s *AuthDomainService) UserSecurityProfileWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (UserSecurityProfile, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return UserSecurityProfile{}, badRequest("auth.user_required")
@@ -79,23 +79,23 @@ func (s *AuthDomainService) UserSecurityProfileWithinDataScope(ctx context.Conte
 	if !ok {
 		return UserSecurityProfile{}, internalError("scoped user security repository unavailable", nil)
 	}
-	visible, err := repository.IdentityUserExistsWithinDataScope(ctx, workspaceID, userID, scope)
+	visible, err := repository.IdentityUserExistsWithinDataScope(ctx, tenantID, userID, scope)
 	if err != nil {
 		return UserSecurityProfile{}, err
 	}
 	if !visible {
 		return UserSecurityProfile{}, badRequest("backend.identity.user_not_found", "user", userID)
 	}
-	return s.userSecurityProfile(ctx, workspaceID, userID)
+	return s.userSecurityProfile(ctx, tenantID, userID)
 }
 
-func (s *AuthDomainService) userSecurityProfile(ctx context.Context, workspaceID, userID string) (UserSecurityProfile, error) {
+func (s *AuthDomainService) userSecurityProfile(ctx context.Context, tenantID, userID string) (UserSecurityProfile, error) {
 	profile := UserSecurityProfile{
 		Sessions:         []UserSessionSecuritySummary{},
 		ExternalAccounts: []ExternalAccountSecuritySummary{},
 		MFAFactors:       []MFAFactorSecuritySummary{},
 	}
-	if credential, ok, err := s.identityStore.GetIdentityCredential(ctx, workspaceID, userID); err != nil {
+	if credential, ok, err := s.identityStore.GetIdentityCredential(ctx, tenantID, userID); err != nil {
 		return profile, err
 	} else if ok {
 		profile.Credential = &UserCredentialSecuritySummary{
@@ -105,7 +105,7 @@ func (s *AuthDomainService) userSecurityProfile(ctx context.Context, workspaceID
 		}
 		profile.Locked = credentialLocked(credential, time.Now())
 	}
-	sessions, err := s.identityStore.ListAuthRefreshTokensForUser(ctx, workspaceID, userID)
+	sessions, err := s.identityStore.ListAuthRefreshTokensForUser(ctx, tenantID, userID)
 	if err != nil {
 		return profile, err
 	}
@@ -119,7 +119,7 @@ func (s *AuthDomainService) userSecurityProfile(ctx context.Context, workspaceID
 			profile.ActiveSessions++
 		}
 	}
-	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, workspaceID, userID)
+	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, tenantID, userID)
 	if err != nil {
 		return profile, err
 	}
@@ -130,7 +130,7 @@ func (s *AuthDomainService) userSecurityProfile(ctx context.Context, workspaceID
 		})
 	}
 	if repository, ok := s.identityStore.(authrepository.AuthMFARepository); ok {
-		factors, err := repository.ListIdentityMFAFactors(ctx, workspaceID, userID)
+		factors, err := repository.ListIdentityMFAFactors(ctx, tenantID, userID)
 		if err != nil {
 			return profile, err
 		}
@@ -151,7 +151,7 @@ func (s *AuthDomainService) userSecurityProfile(ctx context.Context, workspaceID
 // RegisterVerifiedMFAFactor accepts only provider-verified factor metadata.
 // External TOTP/WebAuthn verification remains with its configured provider.
 // Identity-owned TOTP keys use ManageTOTP and its encrypted enrollment store.
-func (s *AuthDomainService) RegisterVerifiedMFAFactor(ctx context.Context, workspaceID, userID string, factor identitymodel.IdentityMFAFactor) error {
+func (s *AuthDomainService) RegisterVerifiedMFAFactor(ctx context.Context, tenantID, userID string, factor identitymodel.IdentityMFAFactor) error {
 	userID = strings.TrimSpace(userID)
 	factor.MFAFactorID, factor.Type = strings.TrimSpace(factor.MFAFactorID), strings.TrimSpace(factor.Type)
 	factor.VerifiedAt = strings.TrimSpace(factor.VerifiedAt)
@@ -187,10 +187,10 @@ func (s *AuthDomainService) RegisterVerifiedMFAFactor(ctx context.Context, works
 		return badRequest("auth.mfa_unavailable")
 	}
 	factor.UserID, factor.Status = userID, "active"
-	return repository.UpsertIdentityMFAFactor(ctx, workspaceID, factor)
+	return repository.UpsertIdentityMFAFactor(ctx, tenantID, factor)
 }
 
-func (s *AuthDomainService) RevokeMFAFactor(ctx context.Context, workspaceID, userID, factorID string) error {
+func (s *AuthDomainService) RevokeMFAFactor(ctx context.Context, tenantID, userID, factorID string) error {
 	userID, factorID = strings.TrimSpace(userID), strings.TrimSpace(factorID)
 	if userID == "" {
 		return badRequest("auth.user_required")
@@ -207,10 +207,10 @@ func (s *AuthDomainService) RevokeMFAFactor(ctx context.Context, workspaceID, us
 	if !ok {
 		return badRequest("auth.mfa_unavailable")
 	}
-	return repository.RevokeIdentityMFAFactor(ctx, workspaceID, userID, factorID)
+	return repository.RevokeIdentityMFAFactor(ctx, tenantID, userID, factorID)
 }
 
-func (s *AuthDomainService) RevokeMFAFactorWithinDataScope(ctx context.Context, workspaceID, userID, factorID string, scope identitymodel.IdentityDataScopeFilter) error {
+func (s *AuthDomainService) RevokeMFAFactorWithinDataScope(ctx context.Context, tenantID, userID, factorID string, scope identitymodel.IdentityDataScopeFilter) error {
 	userID, factorID = strings.TrimSpace(userID), strings.TrimSpace(factorID)
 	if userID == "" {
 		return badRequest("auth.user_required")
@@ -222,7 +222,7 @@ func (s *AuthDomainService) RevokeMFAFactorWithinDataScope(ctx context.Context, 
 	if !ok {
 		return internalError("scoped user security repository unavailable", nil)
 	}
-	visible, found, err := repository.RevokeIdentityMFAFactorWithinDataScope(ctx, workspaceID, userID, factorID, scope)
+	visible, found, err := repository.RevokeIdentityMFAFactorWithinDataScope(ctx, tenantID, userID, factorID, scope)
 	if err != nil {
 		return err
 	}
@@ -235,12 +235,12 @@ func (s *AuthDomainService) RevokeMFAFactorWithinDataScope(ctx context.Context, 
 	return nil
 }
 
-func (s *AuthDomainService) UnlockUser(ctx context.Context, workspaceID, userID string) error {
+func (s *AuthDomainService) UnlockUser(ctx context.Context, tenantID, userID string) error {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return badRequest("auth.user_required")
 	}
-	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, workspaceID, userID)
+	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, tenantID, userID)
 	if err != nil {
 		return err
 	}
@@ -249,10 +249,10 @@ func (s *AuthDomainService) UnlockUser(ctx context.Context, workspaceID, userID 
 	}
 	credential.FailedLoginCount = 0
 	credential.LockedUntil = ""
-	return s.identityStore.UpsertIdentityCredential(ctx, workspaceID, credential)
+	return s.identityStore.UpsertIdentityCredential(ctx, tenantID, credential)
 }
 
-func (s *AuthDomainService) UnlockUserWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) error {
+func (s *AuthDomainService) UnlockUserWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) error {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return badRequest("auth.user_required")
@@ -261,7 +261,7 @@ func (s *AuthDomainService) UnlockUserWithinDataScope(ctx context.Context, works
 	if !ok {
 		return internalError("scoped user security repository unavailable", nil)
 	}
-	visible, credentialFound, err := repository.UnlockIdentityCredentialWithinDataScope(ctx, workspaceID, userID, scope)
+	visible, credentialFound, err := repository.UnlockIdentityCredentialWithinDataScope(ctx, tenantID, userID, scope)
 	if err != nil {
 		return err
 	}
@@ -274,7 +274,7 @@ func (s *AuthDomainService) UnlockUserWithinDataScope(ctx context.Context, works
 	return nil
 }
 
-func (s *AuthDomainService) ForceLogoutUser(ctx context.Context, workspaceID, userID string) (int, error) {
+func (s *AuthDomainService) ForceLogoutUser(ctx context.Context, tenantID, userID string) (int, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return 0, badRequest("auth.user_required")
@@ -284,10 +284,10 @@ func (s *AuthDomainService) ForceLogoutUser(ctx context.Context, workspaceID, us
 	} else if !ok {
 		return 0, badRequest("backend.identity.user_not_found", "user", userID)
 	}
-	return s.identityStore.RevokeAuthRefreshTokensForUser(ctx, workspaceID, userID, time.Now().UTC().Format(time.RFC3339))
+	return s.identityStore.RevokeAuthRefreshTokensForUser(ctx, tenantID, userID, time.Now().UTC().Format(time.RFC3339))
 }
 
-func (s *AuthDomainService) ForceLogoutUserWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (int, error) {
+func (s *AuthDomainService) ForceLogoutUserWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (int, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return 0, badRequest("auth.user_required")
@@ -296,7 +296,7 @@ func (s *AuthDomainService) ForceLogoutUserWithinDataScope(ctx context.Context, 
 	if !ok {
 		return 0, internalError("scoped user security repository unavailable", nil)
 	}
-	count, visible, err := repository.RevokeAuthRefreshTokensForUserWithinDataScope(ctx, workspaceID, userID, time.Now().UTC().Format(time.RFC3339), scope)
+	count, visible, err := repository.RevokeAuthRefreshTokensForUserWithinDataScope(ctx, tenantID, userID, time.Now().UTC().Format(time.RFC3339), scope)
 	if err != nil {
 		return 0, err
 	}
@@ -320,7 +320,7 @@ func (s *AuthDomainService) RevokeOtherSessions(ctx context.Context, accessToken
 	if !ok {
 		return RevokeOtherSessionsResult{}, forbidden("auth.session_expired")
 	}
-	count, err := sessions.RevokeOtherAuthSessions(ctx, claims.WorkspaceID, claims.Subject, claims.SessionID, time.Now().UTC().Format(time.RFC3339))
+	count, err := sessions.RevokeOtherAuthSessions(ctx, claims.TenantID, claims.Subject, claims.SessionID, time.Now().UTC().Format(time.RFC3339))
 	if err != nil {
 		return RevokeOtherSessionsResult{}, err
 	}

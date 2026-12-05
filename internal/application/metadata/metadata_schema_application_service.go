@@ -133,15 +133,15 @@ func (s *MetadataApplicationService) MetadataObjectRecordCount(ctx context.Conte
 	return 0, nil
 }
 
-func (s *MetadataApplicationService) LocalizedTextsForLocale(ctx context.Context, workspaceID, locale string) ([]metadatamodel.LocalizedText, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
-	if err := metadataAuthorizeWorkspaceQuery(workspaceID); err != nil {
+func (s *MetadataApplicationService) LocalizedTextsForLocale(ctx context.Context, tenantID, locale string) ([]metadatamodel.LocalizedText, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if err := metadataAuthorizeTenantQuery(tenantID); err != nil {
 		return nil, err
 	}
 	locale = strings.TrimSpace(locale)
 	if locale == "" {
 		return nil, nil
 	}
-	values, err := s.repository.ListLocalizedTexts(ctx, workspaceID, metadatamodel.LocalizedTextQuery{WorkspaceID: workspaceID, Locale: locale})
+	values, err := s.repository.ListLocalizedTexts(ctx, tenantID, metadatamodel.LocalizedTextQuery{TenantID: tenantID, Locale: locale})
 	return values, wrapMetadataError(err)
 }

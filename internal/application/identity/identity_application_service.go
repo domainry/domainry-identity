@@ -62,8 +62,8 @@ func (identityLocalDeletionInspector) InspectIdentityUserDeletion(context.Contex
 	return IdentityUserDeletionInspection{}, nil
 }
 
-func (s *IdentityApplicationService) ForWorkspace(workspaceID string) (*IdentityApplicationService, error) {
-	scoped, err := s.IdentityDomainService.ForWorkspace(workspaceID)
+func (s *IdentityApplicationService) ForTenant(tenantID string) (*IdentityApplicationService, error) {
+	scoped, err := s.IdentityDomainService.ForTenant(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +72,8 @@ func (s *IdentityApplicationService) ForWorkspace(workspaceID string) (*Identity
 }
 
 func identityAuthorizeQuery(principal identitymodel.Principal) error {
-	if _, err := identitymodel.NewWorkspaceQueryScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := identitymodel.NewTenantQueryScope(principal.TenantID); !principal.Known || err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }

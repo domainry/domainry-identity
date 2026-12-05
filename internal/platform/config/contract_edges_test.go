@@ -61,9 +61,9 @@ func TestConfigContractTypedSettersAndCollectionParsers(t *testing.T) {
 				t.Fatalf("csv=%#v", cfg.CORSAllowedOrigins)
 			}
 		}},
-		{Definition{Field: "TelemetryHeaders", Type: TypeKeyMap}, " authorization=token, invalid, tenant = workspace-a ", func(t *testing.T, cfg Config) {
+		{Definition{Field: "TelemetryHeaders", Type: TypeKeyMap}, " authorization=token, invalid, tenant = tenant-a ", func(t *testing.T, cfg Config) {
 			t.Helper()
-			if len(cfg.TelemetryHeaders) != 2 || cfg.TelemetryHeaders["tenant"] != "workspace-a" {
+			if len(cfg.TelemetryHeaders) != 2 || cfg.TelemetryHeaders["tenant"] != "tenant-a" {
 				t.Fatalf("key map=%#v", cfg.TelemetryHeaders)
 			}
 		}},
@@ -97,12 +97,12 @@ func TestConfigContractTypedSettersAndCollectionParsers(t *testing.T) {
 
 func TestConfigContractProvenanceReportAndImplicitVersions(t *testing.T) {
 	cfg, snapshot, err := LoadContract(Source{Name: "runtime-source", Priority: 10, Values: map[string]string{
-		"PORT": "9091", "AUTH_JWT_SECRET": "runtime-secret", "TELEMETRY_HEADERS": "tenant=workspace-a",
+		"PORT": "9091", "AUTH_JWT_SECRET": "runtime-secret", "TELEMETRY_HEADERS": "tenant=tenant-a",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Port != "9091" || cfg.AuthJWTSecret != "runtime-secret" || cfg.TelemetryHeaders["tenant"] != "workspace-a" {
+	if cfg.Port != "9091" || cfg.AuthJWTSecret != "runtime-secret" || cfg.TelemetryHeaders["tenant"] != "tenant-a" {
 		t.Fatalf("cfg=%+v", cfg)
 	}
 	if snapshot.Entries["AUTH_JWT_SECRET"].Version != "unversioned" || !snapshot.Entries["AUTH_JWT_SECRET"].Redacted || snapshot.Entries["PORT"].Version != valueVersion("9091") {

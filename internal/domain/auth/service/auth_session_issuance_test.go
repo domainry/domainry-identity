@@ -14,14 +14,14 @@ func TestSessionIssuance(t *testing.T) {
 	t.Run("role lookup failure", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.listAssignmentsErr = fault
-		_, err := auth.issueSession(t.Context(), "workspace-primary", user)
+		_, err := auth.issueSession(t.Context(), "tenant-primary", user)
 		assertExternalAuthFault(t, err, fault)
 	})
 
 	t.Run("reconciles profile roles before role lookup", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.reconcileErr = fault
-		_, err := auth.issueSession(t.Context(), "workspace-primary", user)
+		_, err := auth.issueSession(t.Context(), "tenant-primary", user)
 		assertExternalAuthFault(t, err, fault)
 		if identityRepository.reconcileCalls.Load() != 1 {
 			t.Fatalf("reconcile calls=%d", identityRepository.reconcileCalls.Load())
@@ -31,14 +31,14 @@ func TestSessionIssuance(t *testing.T) {
 	t.Run("refresh token write failure", func(t *testing.T) {
 		auth, _, authRepository := newFaultAuthDomainService()
 		authRepository.createRefreshTokenErr = fault
-		_, err := auth.issueSession(t.Context(), "workspace-primary", user)
+		_, err := auth.issueSession(t.Context(), "tenant-primary", user)
 		assertExternalAuthFault(t, err, fault)
 	})
 
 	t.Run("permission lookup failure", func(t *testing.T) {
 		auth, _, _ := newFaultAuthDomainService()
 		auth.authorization = &faultSessionAuthorization{permissionsErr: fault}
-		_, err := auth.issueSession(t.Context(), "workspace-primary", user)
+		_, err := auth.issueSession(t.Context(), "tenant-primary", user)
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -51,7 +51,7 @@ func TestSessionIssuance(t *testing.T) {
 		authRepository.credentials = map[string]identitymodel.IdentityCredential{
 			user.UserID: {UserID: user.UserID, MustChangePassword: true},
 		}
-		session, err := auth.issueSession(t.Context(), "workspace-primary", user)
+		session, err := auth.issueSession(t.Context(), "tenant-primary", user)
 		if err != nil {
 			t.Fatalf("issue session: %v", err)
 		}

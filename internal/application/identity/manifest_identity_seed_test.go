@@ -90,10 +90,10 @@ func TestManifestIdentitySeedMaterializesOneDefaultUserForEveryDeclaredRole(t *t
 	}
 }
 
-func TestManifestIdentitySeedDoesNotExpandWorkspaceCapabilityIntoPlatformMenus(t *testing.T) {
+func TestManifestIdentitySeedDoesNotExpandTenantCapabilityIntoPlatformMenus(t *testing.T) {
 	manifest := manifestmodel.ManifestSchema{
 		Roles: []identitymodel.RoleSchema{
-			{Key: "runtime_admin", Name: "Runtime Administrator", Permissions: identityTestRolePermissions(" workspace.ADMIN ")},
+			{Key: "runtime_admin", Name: "Runtime Administrator", Permissions: identityTestRolePermissions(" tenant.ADMIN ")},
 			{Key: "business_manager", Name: "Business Manager", Permissions: identityTestRolePermissions("identity.users.list")},
 		},
 	}
@@ -104,7 +104,7 @@ func TestManifestIdentitySeedDoesNotExpandWorkspaceCapabilityIntoPlatformMenus(t
 		assignments[assignment.RoleID+":"+assignment.MenuID] = true
 	}
 	if assignments["runtime_admin:org_users"] || assignments["runtime_admin:system_metadata"] {
-		t.Fatalf("workspace capability expanded into platform menus: %#v", seed.RoleMenus)
+		t.Fatalf("tenant capability expanded into platform menus: %#v", seed.RoleMenus)
 	}
 	if assignments["business_manager:org_users"] {
 		t.Fatalf("ordinary business permission expanded platform menu ownership: %#v", seed.RoleMenus)
@@ -122,7 +122,7 @@ func TestGeneratedIdentityMenusDoNotPublishBusinessDataOperationsInManagement(t 
 func TestGeneratedIdentityMenusDeclareValidParentChains(t *testing.T) {
 	menus := generatedIdentityMenus()
 	if len(menus) != 31 {
-		t.Fatalf("platform Admin menu count=%d want=31 (6 groups + 25 workspaces)", len(menus))
+		t.Fatalf("platform Admin menu count=%d want=31 (6 groups + 25 tenants)", len(menus))
 	}
 	byID := make(map[string]identitymodel.IdentityMenu, len(menus))
 	routes := map[string]bool{}
@@ -176,8 +176,8 @@ type loginSeedStore struct {
 	occupied map[string]bool
 }
 
-func (s loginSeedStore) GetIdentityUser(_ context.Context, workspace, id string) (identitymodel.IdentityUser, bool, error) {
-	u, ok := s.existing[workspace+"/"+id]
+func (s loginSeedStore) GetIdentityUser(_ context.Context, tenant, id string) (identitymodel.IdentityUser, bool, error) {
+	u, ok := s.existing[tenant+"/"+id]
 	return u, ok, nil
 }
 func (s loginSeedStore) GlobalLoginNameAvailable(_ context.Context, _, _, login string) (bool, error) {
@@ -185,9 +185,9 @@ func (s loginSeedStore) GlobalLoginNameAvailable(_ context.Context, _, _, login 
 }
 
 func TestManifestResyncDoesNotResurrectDeletedUsersOrRoles(t *testing.T) {
-	workspace := "workspace-primary"
-	ctx := requestcontext.WithWorkspaceID(t.Context(), workspace)
-	store := loginSeedStore{existing: map[string]identitymodel.IdentityUser{workspace + "/implicit": {UserID: "implicit", Status: identitymodel.IdentityStatusDeleted}, workspace + "/declared": {UserID: "declared", Status: identitymodel.IdentityStatusDeleted}}}
+	tenant := "tenant-primary"
+	ctx := requestcontext.WithTenantID(t.Context(), tenant)
+	store := loginSeedStore{existing: map[string]identitymodel.IdentityUser{tenant + "/implicit": {UserID: "implicit", Status: identitymodel.IdentityStatusDeleted}, tenant + "/declared": {UserID: "declared", Status: identitymodel.IdentityStatusDeleted}}}
 	manifest := manifestmodel.ManifestSchema{IdentityBootstrap: &identitymodel.ManifestIdentityBootstrapSchema{Users: []identitymodel.ManifestIdentityUserSchema{{ID: "declared"}}}}
 	seed := Seed{Users: []identitymodel.IdentityUser{{UserID: "implicit"}, {UserID: "declared"}, {UserID: "active"}}, UserRoles: []identitymodel.IdentityUserRoleAssignment{{UserID: "implicit", RoleID: "admin"}, {UserID: "declared", RoleID: "admin"}, {UserID: "active", RoleID: "sales"}}}
 	got, err := preserveExistingImplicitSeedUsers(ctx, store, manifest, seed)

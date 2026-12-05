@@ -9,12 +9,12 @@ import (
 func TestMemoryArchiveRetainsTombstoneAndCannotResurrect(t *testing.T) {
 	store := NewMemoryIdentityStore()
 	ctx := t.Context()
-	ws := "workspace-primary"
+	ws := "tenant-primary"
 	scope := identitymodel.IdentityDataScopeFilter{Unrestricted: true}
 	if err := store.UpsertIdentityUser(ctx, ws, identitymodel.IdentityUser{UserID: "user", Email: "user@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	prefix, _ := identityWorkspacePrefix(ws)
+	prefix, _ := identityTenantPrefix(ws)
 	store.credentials[prefix+"user"] = identitymodel.IdentityCredential{UserID: "user"}
 	store.externalAccounts[prefix+"external"] = identitymodel.IdentityExternalAccount{UserID: "user", Provider: "feishu", ProviderSubject: "union"}
 	store.userRoles[prefix+"role"] = identitymodel.IdentityUserRoleAssignment{UserID: "user", RoleID: "role", Status: "active"}

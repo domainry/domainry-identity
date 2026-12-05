@@ -34,7 +34,7 @@ func (r *profileBindingHTTPRepository) ExecuteIdentityProfileBindingMutation(_ c
 		return identitymodel.IdentityProfileBindingReceipt{}, r.err
 	}
 	r.binding = identitymodel.IdentityProfileBinding{
-		WorkspaceID: mutation.WorkspaceID, BindingKey: mutation.BindingKey, ObjectKey: mutation.ObjectKey,
+		TenantID: mutation.TenantID, BindingKey: mutation.BindingKey, ObjectKey: mutation.ObjectKey,
 		ProfileID: mutation.ProfileID, IdentityUserID: mutation.IdentityUserID, Status: identitymodel.IdentityProfileBindingActive, Version: mutation.ExpectedVersion + 1,
 	}
 	r.found = true
@@ -64,11 +64,11 @@ type profileBindingHTTPResponse struct {
 
 func TestIdentityProfileBindingHTTPHandlers(t *testing.T) {
 	repository := &profileBindingHTTPRepository{
-		binding: identitymodel.IdentityProfileBinding{WorkspaceID: "workspace", BindingKey: "member", ObjectKey: "member_profile", ProfileID: "profile-1", IdentityUserID: "admin", Version: 1},
+		binding: identitymodel.IdentityProfileBinding{TenantID: "tenant", BindingKey: "member", ObjectKey: "member_profile", ProfileID: "profile-1", IdentityUserID: "admin", Version: 1},
 		found:   true,
 	}
 	response := &profileBindingHTTPResponse{}
-	principal := identitymodel.Principal{Known: true, UserID: "admin", WorkspaceID: "workspace", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(
+	principal := identitymodel.Principal{Known: true, UserID: "admin", TenantID: "tenant", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(
 		identitymodel.IdentityDataScopeAll, "identity.profile_bindings.get", "identity.profile_bindings.command",
 	)}}
 	service := identityapplication.NewIdentityProfileBindingApplicationService(identityapplication.IdentityProfileBindingDependencies{
@@ -151,7 +151,7 @@ func TestIdentityProfileBindingHTTPUnavailableAndDecodeFailure(t *testing.T) {
 	response := &profileBindingHTTPResponse{}
 	handler := NewIdentityHandler(IdentityDependencies{
 		Principal: func(*http.Request) identitymodel.Principal {
-			return identitymodel.Principal{Known: true, WorkspaceID: "workspace"}
+			return identitymodel.Principal{Known: true, TenantID: "tenant"}
 		},
 		WriteError: func(_ http.ResponseWriter, _ *http.Request, status int, _ string, _ ...string) {
 			response.status = status

@@ -7,8 +7,8 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func TestWorkspaceAdminShapedPermissionDoesNotGrantFieldAuthority(t *testing.T) {
-	role := identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "workspace.admin")}
+func TestTenantAdminShapedPermissionDoesNotGrantFieldAuthority(t *testing.T) {
+	role := identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "tenant.admin")}
 	object := definitionmodel.ObjectSchema{
 		Key:    "payment",
 		Config: map[string]any{"field_access_mode": "default_deny"},
@@ -18,7 +18,7 @@ func TestWorkspaceAdminShapedPermissionDoesNotGrantFieldAuthority(t *testing.T) 
 	if IdentityCanReadObjectField(role, object, field) ||
 		IdentityCanWriteObjectField(role, object, field) ||
 		IdentityCanExportObjectField(role, object, field) {
-		t.Fatal("workspace.admin must not bypass explicit field authorization")
+		t.Fatal("tenant.admin must not bypass explicit field authorization")
 	}
 
 	role.FieldPermissions = []identitymodel.FieldPermission{{
@@ -28,6 +28,6 @@ func TestWorkspaceAdminShapedPermissionDoesNotGrantFieldAuthority(t *testing.T) 
 		t.Fatal("field authority must come only from the explicit field policy")
 	}
 	if !IdentityFieldReadMasked(role, object.Key, field.Key) {
-		t.Fatal("workspace.admin must not bypass the explicit field mask")
+		t.Fatal("tenant.admin must not bypass the explicit field mask")
 	}
 }

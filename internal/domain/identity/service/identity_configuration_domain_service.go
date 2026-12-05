@@ -14,11 +14,11 @@ import (
 
 type IdentityConfigurationDomainService struct {
 	repository identityrepository.IdentityRepository
-	workspace  string
+	tenant     string
 }
 
-func (s *IdentityConfigurationDomainService) ForWorkspace(workspaceID string) *IdentityConfigurationDomainService {
-	return &IdentityConfigurationDomainService{repository: s.repository, workspace: workspaceID}
+func (s *IdentityConfigurationDomainService) ForTenant(tenantID string) *IdentityConfigurationDomainService {
+	return &IdentityConfigurationDomainService{repository: s.repository, tenant: tenantID}
 }
 
 func NewIdentityConfigurationDomainService(repository identityrepository.IdentityRepository) *IdentityConfigurationDomainService {
@@ -67,7 +67,7 @@ func (s *IdentityConfigurationDomainService) ValidateUserConfiguration(ctx conte
 	organizationUnitID := strings.TrimSpace(user.OrgID)
 	supportOrganizationUnitID := strings.TrimSpace(user.SupportOrgID)
 	if organizationUnitID != "" || supportOrganizationUnitID != "" {
-		units, err := s.repository.ListIdentityOrganizationUnits(ctx, s.workspace)
+		units, err := s.repository.ListIdentityOrganizationUnits(ctx, s.tenant)
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +87,7 @@ func (s *IdentityConfigurationDomainService) ValidateUserConfiguration(ctx conte
 			issues = append(issues, identityConfigurationIssue("user.timezone", "backend.identity.user_timezone_invalid", "identity.user", map[string]string{"actual": timezone, "expected": "IANA timezone"}))
 		}
 	}
-	users, err := s.repository.ListIdentityUsers(ctx, s.workspace)
+	users, err := s.repository.ListIdentityUsers(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func (s *IdentityConfigurationDomainService) ValidateOrganizationUnitConfigurati
 	if organizationUnit.Status != "" && organizationUnit.Status != identitymodel.IdentityStatusActive && organizationUnit.Status != identitymodel.IdentityStatusDisabled {
 		issues = append(issues, identityConfigurationIssue("organization_unit.status", "backend.identity.organization_unit_status_invalid", "identity.organization_unit", map[string]string{"actual": string(organizationUnit.Status), "allowed": "active,disabled"}))
 	}
-	organizationUnits, err := s.repository.ListIdentityOrganizationUnits(ctx, s.workspace)
+	organizationUnits, err := s.repository.ListIdentityOrganizationUnits(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +215,7 @@ func validOrganizationUnitType(value identitymodel.IdentityOrganizationUnitType)
 
 func (s *IdentityConfigurationDomainService) ValidateRoleAssignmentConfiguration(ctx context.Context, assignment identitymodel.IdentityUserRoleAssignment) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
 	issues := []identitycontract.IdentityGovernanceValidationIssue{}
-	if _, exists, err := s.repository.GetIdentityUser(ctx, s.workspace, strings.TrimSpace(assignment.UserID)); err != nil {
+	if _, exists, err := s.repository.GetIdentityUser(ctx, s.tenant, strings.TrimSpace(assignment.UserID)); err != nil {
 		return nil, err
 	} else if !exists {
 		issues = append(issues, identityConfigurationIssue("role_assignment.user_id", "backend.identity.user_not_found", "identity.user_role_assignment", map[string]string{"actual": assignment.UserID}))
@@ -251,7 +251,7 @@ func (s *IdentityConfigurationDomainService) ValidateRoleAssignmentConfiguration
 }
 
 func (s *IdentityConfigurationDomainService) identityRoleByID(ctx context.Context, roleID string) (identitymodel.IdentityRole, bool, error) {
-	roles, err := s.repository.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repository.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityRole{}, false, err
 	}

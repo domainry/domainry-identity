@@ -15,7 +15,7 @@ import (
 
 const InsertBatchSize = 40
 
-var columns = []string{"workspace_id", "user_id", "role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "expires_at", "created_at", "updated_at"}
+var columns = []string{"tenant_id", "user_id", "role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "expires_at", "created_at", "updated_at"}
 
 type Backend interface {
 	DB() *sql.DB
@@ -35,8 +35,8 @@ type Store struct {
 
 func New(backend Backend, now func() string) Store { return Store{backend: backend, now: now} }
 
-func (s Store) Upsert(ctx context.Context, execer Execer, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment) error {
-	workspaceID, err := workspaceIdentifier(workspaceID)
+func (s Store) Upsert(ctx context.Context, execer Execer, tenantID string, assignment identitymodel.IdentityUserRoleAssignment) error {
+	tenantID, err := tenantIdentifier(tenantID)
 	if err != nil {
 		return err
 	}
@@ -44,14 +44,14 @@ func (s Store) Upsert(ctx context.Context, execer Execer, workspaceID string, as
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, execer, workspaceID, []identitymodel.IdentityUserRoleAssignment{assignment})
+	return s.write(ctx, execer, tenantID, []identitymodel.IdentityUserRoleAssignment{assignment})
 }
 
 // UpsertWithinDataScope validates the persisted target user and repeats the
-// same workspace+scope predicate in the INSERT ... SELECT that performs the
+// same tenant+scope predicate in the INSERT ... SELECT that performs the
 // final upsert. The caller receives false when the target is outside scope.
-func (s Store) UpsertWithinDataScope(ctx context.Context, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspaceIdentifier(workspaceID)
+func (s Store) UpsertWithinDataScope(ctx context.Context, tenantID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenantIdentifier(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -64,7 +64,7 @@ func (s Store) UpsertWithinDataScope(ctx context.Context, workspaceID string, as
 		return false, err
 	}
 	defer tx.Rollback()
-	allowed, err := s.UpsertWithExecutorWithinDataScope(ctx, tx, workspaceID, assignment, scope)
+	allowed, err := s.UpsertWithExecutorWithinDataScope(ctx, tx, tenantID, assignment, scope)
 	if err != nil || !allowed {
 		return false, err
 	}
@@ -74,8 +74,8 @@ func (s Store) UpsertWithinDataScope(ctx context.Context, workspaceID string, as
 	return true, nil
 }
 
-func (s Store) UpsertWithExecutorWithinDataScope(ctx context.Context, execer Execer, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspaceIdentifier(workspaceID)
+func (s Store) UpsertWithExecutorWithinDataScope(ctx context.Context, execer Execer, tenantID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenantIdentifier(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -87,7 +87,7 @@ func (s Store) UpsertWithExecutorWithinDataScope(ctx context.Context, execer Exe
 	if !scope.Unrestricted {
 		predicates = append(predicates, identitydatascope.UserPredicate(scope, query.Column("user_id"), query.Column("org_id")))
 	}
-	candidate, candidateArguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+	candidate, candidateArguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 		Columns("user_id").Where(query.And(predicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped identity user-role assignment candidate: %w", err)
@@ -98,15 +98,15 @@ func (s Store) UpsertWithExecutorWithinDataScope(ctx context.Context, execer Exe
 	} else if err != nil {
 		return false, err
 	}
-	allValues := values(workspaceID, assignment, s.now())
+	allValues := values(tenantID, assignment, s.now())
 	projections := make([]query.Projection, len(allValues))
 	for index := range allValues {
 		projections[index] = query.Project(query.Value(allValues[index]))
 	}
-	source := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+	source := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 		Projections(projections...).Where(query.And(predicates...)).Limit(1)
 	insert := query.NewInsertBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments").Columns(columns...).FromSelect(source)
-	s.backend.ApplyUpsert(insert, []string{"workspace_id", "user_id", "role_id"}, columns[3:]...)
+	s.backend.ApplyUpsert(insert, []string{"tenant_id", "user_id", "role_id"}, columns[3:]...)
 	statement, arguments, err := insert.Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped identity user-role assignment upsert: %w", err)
@@ -125,8 +125,8 @@ func (s Store) UpsertWithExecutorWithinDataScope(ctx context.Context, execer Exe
 	return true, nil
 }
 
-func (s Store) UpsertBatch(ctx context.Context, execer Execer, workspaceID string, assignments []identitymodel.IdentityUserRoleAssignment) error {
-	workspaceID, err := workspaceIdentifier(workspaceID)
+func (s Store) UpsertBatch(ctx context.Context, execer Execer, tenantID string, assignments []identitymodel.IdentityUserRoleAssignment) error {
+	tenantID, err := tenantIdentifier(tenantID)
 	if err != nil {
 		return err
 	}
@@ -147,22 +147,22 @@ func (s Store) UpsertBatch(ctx context.Context, execer Execer, workspaceID strin
 	}
 	for start := 0; start < len(normalized); start += InsertBatchSize {
 		end := min(start+InsertBatchSize, len(normalized))
-		if err := s.write(ctx, execer, workspaceID, normalized[start:end]); err != nil {
+		if err := s.write(ctx, execer, tenantID, normalized[start:end]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s Store) write(ctx context.Context, execer Execer, workspaceID string, assignments []identitymodel.IdentityUserRoleAssignment) error {
+func (s Store) write(ctx context.Context, execer Execer, tenantID string, assignments []identitymodel.IdentityUserRoleAssignment) error {
 	insertColumns := columns[1:]
-	insert := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).Columns(insertColumns...)
+	insert := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).Columns(insertColumns...)
 	now := s.now()
 	for _, assignment := range assignments {
-		allValues := values(workspaceID, assignment, now)
+		allValues := values(tenantID, assignment, now)
 		insert.Values(allValues[1:]...)
 	}
-	s.backend.ApplyUpsert(insert, []string{"workspace_id", "user_id", "role_id"}, insertColumns[2:]...)
+	s.backend.ApplyUpsert(insert, []string{"tenant_id", "user_id", "role_id"}, insertColumns[2:]...)
 	statement, arguments, err := insert.Build()
 	if err != nil {
 		return fmt.Errorf("build identity user-role assignment upsert: %w", err)
@@ -189,23 +189,23 @@ func normalize(assignment identitymodel.IdentityUserRoleAssignment) (identitymod
 	return assignment, nil
 }
 
-func values(workspaceID string, assignment identitymodel.IdentityUserRoleAssignment, now string) []any {
+func values(tenantID string, assignment identitymodel.IdentityUserRoleAssignment, now string) []any {
 	createdAt := strings.TrimSpace(assignment.CreatedAt)
 	if createdAt == "" {
 		createdAt = now
 	}
-	return []any{workspaceID, assignment.UserID, assignment.RoleID,
+	return []any{tenantID, assignment.UserID, assignment.RoleID,
 		nullIfBlank(assignment.BindingKey), nullIfBlank(assignment.ProfileID), assignment.Source, assignment.Status,
 		timevalue.Millis(assignment.ValidFrom), timevalue.Millis(assignment.ValidUntil), nullIfBlank(assignment.GrantedBy), nullIfBlank(assignment.GrantReason),
 		nullIfBlank(assignment.RevokedBy), timevalue.Millis(assignment.RevokedAt), nullIfBlank(assignment.RevokeReason), timevalue.Millis(nullableString(assignment.ExpiresAt)), timevalue.Millis(createdAt), timevalue.Millis(now)}
 }
 
-func workspaceIdentifier(value string) (string, error) {
-	workspace, err := identitymodel.NewWorkspaceID(value)
+func tenantIdentifier(value string) (string, error) {
+	tenant, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String(), nil
+	return tenant.String(), nil
 }
 
 func nullIfBlank(value string) any {

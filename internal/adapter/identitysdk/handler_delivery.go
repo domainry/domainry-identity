@@ -85,26 +85,26 @@ func (adapter sdkHandlerDelivery) authorize(ctx context.Context, accessToken str
 			if err != nil {
 				return nil, nil, "", sdkBoundaryError(err)
 			}
-			if err := scoped.requireMutableWorkspace(ctx, identitysdk.WorkspaceID(claims.WorkspaceID)); err != nil {
+			if err := scoped.requireMutableTenant(ctx, identitysdk.TenantID(claims.TenantID)); err != nil {
 				return nil, nil, "", err
 			}
 		}
 		return scoped, nil, "", nil
 	}
 	scope, ok := identityscope.ScopeFromContext(ctx)
-	if !ok || workload.WorkspaceID != scope.WorkspaceID || !scope.WorkspaceID.Valid() || !scope.ApplicationKey.Valid() || strings.TrimSpace(adapter.binding.descriptor.Audience) != string(scope.ApplicationKey) {
+	if !ok || workload.TenantID != scope.TenantID || !scope.TenantID.Valid() || !scope.ApplicationKey.Valid() || strings.TrimSpace(adapter.binding.descriptor.Audience) != string(scope.ApplicationKey) {
 		return nil, nil, "", &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.handler_delivery_application_scope_mismatch"}
 	}
-	scoped, err := adapter.binding.forApplication(ctx, identitysdk.ApplicationRef{WorkspaceID: scope.WorkspaceID, ApplicationKey: scope.ApplicationKey})
+	scoped, err := adapter.binding.forApplication(ctx, identitysdk.ApplicationRef{TenantID: scope.TenantID, ApplicationKey: scope.ApplicationKey})
 	if err != nil {
 		return nil, nil, "", err
 	}
 	if mutable {
-		if err := scoped.requireMutableWorkspace(ctx, scope.WorkspaceID); err != nil {
+		if err := scoped.requireMutableTenant(ctx, scope.TenantID); err != nil {
 			return nil, nil, "", err
 		}
 	}
-	identity, workspaceContext, err := (sdkProjection{binding: scoped}).scoped(ctx)
+	identity, tenantContext, err := (sdkProjection{binding: scoped}).scoped(ctx)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -117,7 +117,7 @@ func (adapter sdkHandlerDelivery) authorize(ctx context.Context, accessToken str
 			SourceEventID: strings.TrimSpace(workload.SourceEventID), InitiatorSubjectID: workload.InitiatorSubjectID,
 		},
 	}
-	principal, _, err := (sdkPrincipalResolver{binding: scoped}).resolveWorkflowWorkloadPrincipal(identityscope.WithScope(workspaceContext, scope), principalRequest, identity)
+	principal, _, err := (sdkPrincipalResolver{binding: scoped}).resolveWorkflowWorkloadPrincipal(identityscope.WithScope(tenantContext, scope), principalRequest, identity)
 	if err != nil {
 		return nil, nil, "", err
 	}

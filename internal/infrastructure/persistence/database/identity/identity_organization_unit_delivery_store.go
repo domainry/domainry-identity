@@ -25,15 +25,15 @@ const (
 	organizationUnitStateOwner     = "organization_unit"
 )
 
-func (s *SQLIdentityStore) GetIdentityOrganizationUnitDeliveryReceipt(ctx context.Context, workspaceID, idempotencyKey string) (identitymodel.IdentityOrganizationUnitDeliveryReceipt, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *SQLIdentityStore) GetIdentityOrganizationUnitDeliveryReceipt(ctx context.Context, tenantID, idempotencyKey string) (identitymodel.IdentityOrganizationUnitDeliveryReceipt, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, false, err
 	}
 	if !s.OperationsPersistenceBound() {
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, false, fmt.Errorf("identity shared Operations persistence is not bound")
 	}
-	operation, found, err := operationreceipt.Load(ctx, s.reader(ctx), s.sqlRenderer(), workspaceID, organizationUnitOperationOwner, organizationUnitOperationKind, idempotencyKey)
+	operation, found, err := operationreceipt.Load(ctx, s.reader(ctx), s.sqlRenderer(), tenantID, organizationUnitOperationOwner, organizationUnitOperationKind, idempotencyKey)
 	if err != nil || !found {
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, found, err
 	}
@@ -45,17 +45,17 @@ func (s *SQLIdentityStore) GetIdentityOrganizationUnitDeliveryReceipt(ctx contex
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, false, fmt.Errorf("identity shared organization unit operation scope mismatch")
 	}
 	return identitymodel.IdentityOrganizationUnitDeliveryReceipt{
-		WorkspaceID: workspaceID, ActorID: operation.RequestedBy, IdempotencyKey: strings.TrimSpace(idempotencyKey),
+		TenantID: tenantID, ActorID: operation.RequestedBy, IdempotencyKey: strings.TrimSpace(idempotencyKey),
 		RequestFingerprint: operation.RequestFingerprint, Result: result, CreatedAt: operation.CreatedAt,
 	}, true, nil
 }
 
-func (s *SQLIdentityStore) GetIdentityOrganizationUnitDeliveryState(ctx context.Context, workspaceID, organizationID string) (identitymodel.IdentityOrganizationUnitDeliveryState, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *SQLIdentityStore) GetIdentityOrganizationUnitDeliveryState(ctx context.Context, tenantID, organizationID string) (identitymodel.IdentityOrganizationUnitDeliveryState, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryState{}, false, err
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.sqlRenderer(), "_identity_organization_units", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.sqlRenderer(), "_identity_organization_units", tenantID).
 		Columns("organization_unit_id", "delivery_version", "delivery_state_fingerprint", "updated_at").
 		Where(query.And(query.Equal("organization_unit_id", strings.TrimSpace(organizationID)), query.Equal("delivery_owner", organizationUnitStateOwner))).Limit(1).Build()
 	if err != nil {
@@ -70,7 +70,7 @@ func (s *SQLIdentityStore) GetIdentityOrganizationUnitDeliveryState(ctx context.
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryState{}, false, err
 	}
-	state.WorkspaceID = workspaceID
+	state.TenantID = tenantID
 	state.UpdatedAt = timeString(updatedAt)
 	return state, true, nil
 }
@@ -78,8 +78,8 @@ func (s *SQLIdentityStore) GetIdentityOrganizationUnitDeliveryState(ctx context.
 // ResolveIdentityDeliveredOrganizationUnit joins the canonical child to its
 // persisted active parent and applies the exact Permission scope to that parent
 // in SQL. The caller cannot supply or forge a parent ID for authorization.
-func (s *SQLIdentityStore) ResolveIdentityDeliveredOrganizationUnit(ctx context.Context, workspaceID, organizationID string, nodeType identitymodel.IdentityOrganizationUnitType, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityDeliveredOrganizationUnit, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *SQLIdentityStore) ResolveIdentityDeliveredOrganizationUnit(ctx context.Context, tenantID, organizationID string, nodeType identitymodel.IdentityOrganizationUnitType, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityDeliveredOrganizationUnit, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityDeliveredOrganizationUnit{}, false, err
 	}
@@ -107,7 +107,7 @@ func (s *SQLIdentityStore) ResolveIdentityDeliveredOrganizationUnit(ctx context.
 			predicates = append(predicates, query.InExpression(parentID, values...))
 		}
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.sqlRenderer(), "_identity_organization_units", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.sqlRenderer(), "_identity_organization_units", tenantID).
 		Alias("child").
 		Projections(
 			query.Project(childPhysicalID), query.Project(childID), query.Project(query.QualifiedColumn("child", "code")), query.Project(query.QualifiedColumn("child", "name")),
@@ -119,7 +119,7 @@ func (s *SQLIdentityStore) ResolveIdentityDeliveredOrganizationUnit(ctx context.
 		).
 		Join(
 			query.InnerJoin("_identity_organization_units", "parent", query.And(
-				query.EqualExpressions(query.QualifiedColumn("parent", "workspace_id"), query.QualifiedColumn("child", "workspace_id")),
+				query.EqualExpressions(query.QualifiedColumn("parent", "tenant_id"), query.QualifiedColumn("child", "tenant_id")),
 				query.EqualExpressions(parentID, query.QualifiedColumn("child", "parent_id")),
 			)),
 		).
@@ -159,8 +159,8 @@ func (s *SQLIdentityStore) ResolveIdentityDeliveredOrganizationUnit(ctx context.
 // from the canonical organization tree. Node type is data supplied by the
 // caller's compiled capability; no product-specific organization kind owns a
 // separate directory.
-func (s *SQLIdentityStore) ListIdentityOrganizationUnitsPage(ctx context.Context, workspaceID string, nodeType identitymodel.IdentityOrganizationUnitType, scope identitymodel.IdentityDataScopeFilter, afterID int64, fetchLimit int) ([]identitymodel.IdentityDeliveredOrganizationUnit, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *SQLIdentityStore) ListIdentityOrganizationUnitsPage(ctx context.Context, tenantID string, nodeType identitymodel.IdentityOrganizationUnitType, scope identitymodel.IdentityDataScopeFilter, afterID int64, fetchLimit int) ([]identitymodel.IdentityDeliveredOrganizationUnit, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func (s *SQLIdentityStore) ListIdentityOrganizationUnitsPage(ctx context.Context
 			predicates = append(predicates, query.InExpression(organizationID, values...))
 		}
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.sqlRenderer(), "_identity_organization_units", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.sqlRenderer(), "_identity_organization_units", tenantID).
 		Alias("unit").
 		Projections(
 			query.Project(physicalID), query.Project(organizationID), query.Project(query.QualifiedColumn("unit", "code")),
@@ -196,7 +196,7 @@ func (s *SQLIdentityStore) ListIdentityOrganizationUnitsPage(ctx context.Context
 			query.Project(query.QualifiedColumn("unit", "delivery_version")),
 		).
 		Join(query.InnerJoin("_identity_organization_units", "parent", query.And(
-			query.EqualExpressions(query.QualifiedColumn("parent", "workspace_id"), query.QualifiedColumn("unit", "workspace_id")),
+			query.EqualExpressions(query.QualifiedColumn("parent", "tenant_id"), query.QualifiedColumn("unit", "tenant_id")),
 			query.EqualExpressions(query.QualifiedColumn("parent", "organization_unit_id"), query.QualifiedColumn("unit", "parent_id")),
 		))).
 		Where(query.And(predicates...)).OrderBy(query.AscendingExpression(physicalID)).Limit(fetchLimit).Build()
@@ -235,7 +235,7 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindInternal, "backend.identity.organization_unit_transaction_required")
 	}
 	parentID := identityOrganizationUnitDeliveryParentID(mutation.Organization.ParentID)
-	if strings.TrimSpace(mutation.WorkspaceID) == "" || strings.TrimSpace(mutation.ActorID) == "" || strings.TrimSpace(mutation.IdempotencyKey) == "" || strings.TrimSpace(mutation.RequestFingerprint) == "" || strings.TrimSpace(mutation.Organization.OrganizationUnitID) == "" || parentID == "" || !validOrganizationUnitDeliveryNodeType(mutation.Organization.NodeType) || !identityOrganizationUnitOperationValid(mutation.Operation) {
+	if strings.TrimSpace(mutation.TenantID) == "" || strings.TrimSpace(mutation.ActorID) == "" || strings.TrimSpace(mutation.IdempotencyKey) == "" || strings.TrimSpace(mutation.RequestFingerprint) == "" || strings.TrimSpace(mutation.Organization.OrganizationUnitID) == "" || parentID == "" || !validOrganizationUnitDeliveryNodeType(mutation.Organization.NodeType) || !identityOrganizationUnitOperationValid(mutation.Operation) {
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindBadRequest, "backend.identity.organization_unit_delivery_invalid")
 	}
 	if !s.OperationsPersistenceBound() {
@@ -244,7 +244,7 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 	if !organizationUnitDeliveryMutationScopeAllows(mutation.DataScope, mutation.Operation, mutation.Organization) {
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindForbidden, "backend.identity.organization_unit_scope_denied")
 	}
-	if receipt, found, err := s.GetIdentityOrganizationUnitDeliveryReceipt(ctx, mutation.WorkspaceID, mutation.IdempotencyKey); err != nil {
+	if receipt, found, err := s.GetIdentityOrganizationUnitDeliveryReceipt(ctx, mutation.TenantID, mutation.IdempotencyKey); err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, err
 	} else if found {
 		if receipt.RequestFingerprint != mutation.RequestFingerprint {
@@ -259,7 +259,7 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 		if mutation.ExpectedVersion != 0 {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindConflict, "backend.identity.organization_unit_version_conflict")
 		}
-		parent, found, err := s.LockIdentityOrganizationUnitDeliveryParent(ctx, mutation.WorkspaceID, parentID)
+		parent, found, err := s.LockIdentityOrganizationUnitDeliveryParent(ctx, mutation.TenantID, parentID)
 		if err != nil {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, err
 		}
@@ -269,24 +269,24 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 		if !identityOrganizationUnitDeliveryHierarchyMatchesParent(mutation.Organization, parent) {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindConflict, "backend.identity.organization_unit_external_change")
 		}
-		if _, found, err := s.GetIdentityOrganizationUnitWithinDataScope(ctx, mutation.WorkspaceID, mutation.Organization.OrganizationUnitID, identitymodel.IdentityDataScopeFilter{Unrestricted: true}); err != nil {
+		if _, found, err := s.GetIdentityOrganizationUnitWithinDataScope(ctx, mutation.TenantID, mutation.Organization.OrganizationUnitID, identitymodel.IdentityDataScopeFilter{Unrestricted: true}); err != nil {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, err
 		} else if found {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindConflict, "backend.identity.organization_unit_version_conflict")
 		}
-		if err := s.insertDeliveredOrganizationUnit(ctx, executor, mutation.WorkspaceID, mutation.Organization, 1, organizationUnitDeliveryStoreFingerprint(mutation.Organization)); err != nil {
+		if err := s.insertDeliveredOrganizationUnit(ctx, executor, mutation.TenantID, mutation.Organization, 1, organizationUnitDeliveryStoreFingerprint(mutation.Organization)); err != nil {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, normalizeOrganizationUnitDeliveryWriteError(err)
 		}
 		currentVersion = 1
 	case identitymodel.IdentityOrganizationUnitRename, identitymodel.IdentityOrganizationUnitDisable:
-		current, found, err := s.GetIdentityOrganizationUnitWithinDataScope(ctx, mutation.WorkspaceID, mutation.Organization.OrganizationUnitID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+		current, found, err := s.GetIdentityOrganizationUnitWithinDataScope(ctx, mutation.TenantID, mutation.Organization.OrganizationUnitID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 		if err != nil {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, err
 		}
 		if !found || current.NodeType != mutation.Organization.NodeType || organizationUnitDeliveryStoreFingerprint(current) != mutation.CurrentFingerprint {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindConflict, "backend.identity.organization_unit_version_conflict")
 		}
-		state, stateFound, err := s.GetIdentityOrganizationUnitDeliveryState(ctx, mutation.WorkspaceID, mutation.Organization.OrganizationUnitID)
+		state, stateFound, err := s.GetIdentityOrganizationUnitDeliveryState(ctx, mutation.TenantID, mutation.Organization.OrganizationUnitID)
 		if err != nil {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, err
 		}
@@ -301,7 +301,7 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, organizationUnitDeliveryStoreError(apperror.KindConflict, "backend.identity.organization_unit_version_conflict")
 		}
 		nextVersion := currentVersion + 1
-		updated, err := s.updateDeliveredOrganizationUnitCAS(ctx, executor, mutation.WorkspaceID, current, mutation.Organization, mutation.Operation, stateFound, currentVersion, mutation.CurrentFingerprint, nextVersion, organizationUnitDeliveryStoreFingerprint(mutation.Organization))
+		updated, err := s.updateDeliveredOrganizationUnitCAS(ctx, executor, mutation.TenantID, current, mutation.Organization, mutation.Operation, stateFound, currentVersion, mutation.CurrentFingerprint, nextVersion, organizationUnitDeliveryStoreFingerprint(mutation.Organization))
 		if err != nil {
 			return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, err
 		}
@@ -310,7 +310,7 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 		}
 		currentVersion = nextVersion
 	}
-	persisted, found, err := s.GetIdentityOrganizationUnitWithinDataScope(ctx, mutation.WorkspaceID, mutation.Organization.OrganizationUnitID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+	persisted, found, err := s.GetIdentityOrganizationUnitWithinDataScope(ctx, mutation.TenantID, mutation.Organization.OrganizationUnitID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryReceipt{}, err
 	}
@@ -320,11 +320,11 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 
 	now := nowString()
 	result := identitymodel.IdentityOrganizationUnitDeliveryResult{
-		DeliveryID:   handlerDeliveryStableID("organization-unit", mutation.WorkspaceID, mutation.IdempotencyKey),
+		DeliveryID:   handlerDeliveryStableID("organization-unit", mutation.TenantID, mutation.IdempotencyKey),
 		Organization: identityOrganizationUnitDeliveryStoreProjection(persisted, currentVersion),
 	}
 	receipt := identitymodel.IdentityOrganizationUnitDeliveryReceipt{
-		WorkspaceID: mutation.WorkspaceID, ActorID: mutation.ActorID, IdempotencyKey: mutation.IdempotencyKey,
+		TenantID: mutation.TenantID, ActorID: mutation.ActorID, IdempotencyKey: mutation.IdempotencyKey,
 		RequestFingerprint: mutation.RequestFingerprint, Result: result, CreatedAt: now,
 	}
 	resultJSON, err := json.Marshal(result)
@@ -333,7 +333,7 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 	}
 	relatedIDsJSON, _ := json.Marshal(uniqueHandlerDeliveryStrings([]string{mutation.Organization.OrganizationUnitID, parentID}))
 	if err := operationreceipt.InsertSucceeded(ctx, executor, s.sqlRenderer(), operationreceipt.Succeeded{
-		OperationID: result.DeliveryID, WorkspaceID: mutation.WorkspaceID, Owner: organizationUnitOperationOwner, Kind: organizationUnitOperationKind,
+		OperationID: result.DeliveryID, TenantID: mutation.TenantID, Owner: organizationUnitOperationOwner, Kind: organizationUnitOperationKind,
 		ActionKey: "identity.organization_unit." + string(mutation.Operation), ResourceType: "identity_organization_unit", ResourceID: mutation.Organization.OrganizationUnitID,
 		IdempotencyKey: mutation.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint, RequestedBy: mutation.ActorID,
 		Reason: "deliver organization unit", ResultJSON: resultJSON, RelatedIDsJSON: relatedIDsJSON, CompletedAt: now,
@@ -343,7 +343,7 @@ func (s *SQLIdentityStore) ExecuteIdentityOrganizationUnitDelivery(ctx context.C
 	return receipt, nil
 }
 
-func (s *SQLIdentityStore) updateDeliveredOrganizationUnitCAS(ctx context.Context, executor identitytransaction.Executor, workspaceID string, current, desired identitymodel.IdentityOrganizationUnit, operation identitymodel.IdentityOrganizationUnitOperation, stateFound bool, expectedVersion int64, expectedFingerprint string, nextVersion int64, nextFingerprint string) (bool, error) {
+func (s *SQLIdentityStore) updateDeliveredOrganizationUnitCAS(ctx context.Context, executor identitytransaction.Executor, tenantID string, current, desired identitymodel.IdentityOrganizationUnit, operation identitymodel.IdentityOrganizationUnitOperation, stateFound bool, expectedVersion int64, expectedFingerprint string, nextVersion int64, nextFingerprint string) (bool, error) {
 	currentAncestors, _ := json.Marshal(current.AncestorIDs)
 	predicates := []query.Predicate{
 		query.Equal("organization_unit_id", current.OrganizationUnitID), query.Equal("code", current.Code), query.Equal("name", current.Name),
@@ -356,7 +356,7 @@ func (s *SQLIdentityStore) updateDeliveredOrganizationUnitCAS(ctx context.Contex
 	} else {
 		predicates = append(predicates, query.Equal("delivery_owner", ""), query.Equal("delivery_version", int64(0)), query.Equal("delivery_state_fingerprint", ""))
 	}
-	update := query.NewWorkspaceUpdateBuilder(s.sqlRenderer(), "_identity_organization_units", workspaceID).
+	update := query.NewTenantUpdateBuilder(s.sqlRenderer(), "_identity_organization_units", tenantID).
 		Set("delivery_owner", organizationUnitStateOwner).Set("delivery_version", nextVersion).Set("delivery_state_fingerprint", nextFingerprint).Set("updated_at", timeMillis(nowString()))
 	switch operation {
 	case identitymodel.IdentityOrganizationUnitRename:
@@ -383,23 +383,23 @@ func (s *SQLIdentityStore) updateDeliveredOrganizationUnitCAS(ctx context.Contex
 // transaction. PostgreSQL/MySQL obtain a row lock; SQLite obtains (or fails to
 // obtain) its database write reservation. Either outcome prevents a child
 // from being inserted from a stale parent snapshot.
-func (s *SQLIdentityStore) LockIdentityOrganizationUnitDeliveryParent(ctx context.Context, workspaceID, parentID string) (identitymodel.IdentityOrganizationUnit, bool, error) {
+func (s *SQLIdentityStore) LockIdentityOrganizationUnitDeliveryParent(ctx context.Context, tenantID, parentID string) (identitymodel.IdentityOrganizationUnit, bool, error) {
 	executor := identitytransaction.ExecutorFromContext(ctx)
 	if executor == nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, organizationUnitDeliveryStoreError(apperror.KindInternal, "backend.identity.organization_unit_transaction_required")
 	}
-	statement, arguments, err := buildIdentityOrganizationUnitParentLock(s.sqlRenderer(), workspaceID, parentID)
+	statement, arguments, err := buildIdentityOrganizationUnitParentLock(s.sqlRenderer(), tenantID, parentID)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, fmt.Errorf("build Identity organization-unit parent lock: %w", err)
 	}
 	if _, err := executor.ExecContext(ctx, statement, arguments...); err != nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, fmt.Errorf("lock Identity organization-unit parent: %w", err)
 	}
-	return s.GetIdentityOrganizationUnitWithinDataScope(ctx, workspaceID, parentID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+	return s.GetIdentityOrganizationUnitWithinDataScope(ctx, tenantID, parentID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func buildIdentityOrganizationUnitParentLock(renderer ormdialect.Renderer, workspaceID, parentID string) (string, []any, error) {
-	return query.NewWorkspaceUpdateBuilder(renderer, "_identity_organization_units", workspaceID).
+func buildIdentityOrganizationUnitParentLock(renderer ormdialect.Renderer, tenantID, parentID string) (string, []any, error) {
+	return query.NewTenantUpdateBuilder(renderer, "_identity_organization_units", tenantID).
 		SetExpression("updated_at", query.Column("updated_at")).
 		Where(query.Equal("organization_unit_id", strings.TrimSpace(parentID))).Build()
 }
@@ -420,9 +420,9 @@ func identityOrganizationUnitDeliveryHierarchyMatchesParent(organization, parent
 	return true
 }
 
-func (s *SQLIdentityStore) insertDeliveredOrganizationUnit(ctx context.Context, executor identitytransaction.Executor, workspaceID string, organization identitymodel.IdentityOrganizationUnit, version int64, fingerprint string) error {
+func (s *SQLIdentityStore) insertDeliveredOrganizationUnit(ctx context.Context, executor identitytransaction.Executor, tenantID string, organization identitymodel.IdentityOrganizationUnit, version int64, fingerprint string) error {
 	ancestors, _ := json.Marshal(organization.AncestorIDs)
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.sqlRenderer(), "_identity_organization_units", workspaceID).
+	statement, arguments, err := query.NewTenantInsertBuilder(s.sqlRenderer(), "_identity_organization_units", tenantID).
 		Columns("organization_unit_id", "code", "name", "sibling_key", "node_type", "parent_id", "path", "ancestor_ids", "depth", "sort_order", "status", "delivery_owner", "delivery_version", "delivery_state_fingerprint", "created_at", "updated_at").
 		Values(organization.OrganizationUnitID, organization.Code, organization.Name, identitymodel.IdentityOrganizationUnitSiblingKey(organization.ParentID, organization.Name), string(organization.NodeType), identityOrganizationUnitDeliveryParentID(organization.ParentID), organization.Path, string(ancestors), organization.Depth, organization.SortOrder, string(organization.Status), organizationUnitStateOwner, version, fingerprint, timeMillis(nowString()), timeMillis(nowString())).Build()
 	if err != nil {

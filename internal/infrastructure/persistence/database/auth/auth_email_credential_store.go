@@ -20,8 +20,8 @@ var _ authrepository.AuthEmailCredentialRepository = AuthStore{}
 
 // All authorization facts, one-time consumption, password storage and session
 // revocation share this transaction. No caller receives a recovered password.
-func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state, purpose, code, passwordHash string, maxAttempts int, now time.Time) (string, bool, error) {
-	workspace, err := authWorkspaceID(workspace)
+func (s AuthStore) CompleteEmailCredential(ctx context.Context, tenant, state, purpose, code, passwordHash string, maxAttempts int, now time.Time) (string, bool, error) {
+	tenant, err := authTenantID(tenant)
 	if err != nil {
 		return "", false, err
 	}
@@ -36,7 +36,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	stateHash, nowMillis := authLoginStateHash(state), now.UTC().UnixMilli()
 	// Serialize attempts on the grant before reading its counter. Conditional
 	// updates after a shared read would undercount concurrent incorrect codes.
-	statement, args, err := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", workspace).
+	statement, args, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenant).
 		SetExpression("updated_at", query.Column("updated_at")).
 		Where(query.And(query.Equal("provider_key", "email_credential"), query.Equal("state_hash", stateHash))).Build()
 	if err != nil {
@@ -45,7 +45,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
 		return "", false, err
 	}
-	selectGrant := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", workspace).
+	selectGrant := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenant).
 		Columns("payload_json", "attempts").Where(query.And(query.Equal("provider_key", "email_credential"), query.Equal("state_hash", stateHash), query.Equal("challenge_purpose", purpose), query.Equal("challenge_status", authmodel.AuthChallengeStatusActive), query.Equal("consumed_at", int64(0)), query.GreaterThan("expires_at", nowMillis))).Limit(1)
 	statement, args, err = selectGrant.Build()
 	if err != nil {
@@ -58,7 +58,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	} else if err != nil {
 		return "", false, err
 	}
-	plain, err := s.loginSecrets.Decrypt(ctx, workspace, stateHash, envelope)
+	plain, err := s.loginSecrets.Decrypt(ctx, tenant, stateHash, envelope)
 	if err != nil {
 		return "", false, err
 	}
@@ -66,7 +66,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	if err != nil {
 		return "", false, err
 	}
-	if challenge.WorkspaceID != workspace || challenge.Purpose != purpose || challenge.Provider != "email_credential" {
+	if challenge.TenantID != tenant || challenge.Purpose != purpose || challenge.Provider != "email_credential" {
 		return "", false, nil
 	}
 	if maxAttempts <= 0 {
@@ -74,7 +74,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	}
 	validCode := purpose == "password_setup" || len(code) == 6 && subtle.ConstantTimeCompare([]byte(challenge.Code), []byte(code)) == 1
 	if !validCode {
-		update := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", workspace).Set("attempts", attempts+1).Set("updated_at", nowMillis)
+		update := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenant).Set("attempts", attempts+1).Set("updated_at", nowMillis)
 		if attempts+1 >= maxAttempts {
 			update.Set("challenge_status", authmodel.AuthChallengeStatusFailed).Set("consumed_at", nowMillis)
 		}
@@ -92,7 +92,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	}
 	// A portable no-op update locks the subject on SQL engines without relying
 	// on SELECT FOR UPDATE (unsupported by SQLite). Do not alter user metadata.
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_users", workspace).
+	statement, args, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_users", tenant).
 		SetExpression("updated_at", query.Column("updated_at")).Where(query.Equal("user_id", challenge.UserID)).Build()
 	if err != nil {
 		return "", false, err
@@ -100,7 +100,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
 		return "", false, err
 	}
-	statement, args, err = query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_users", workspace).
+	statement, args, err = query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenant).
 		Columns("user_id").Where(query.And(query.Equal("user_id", challenge.UserID), query.Equal("email", challenge.Email), query.Equal("status", "active"), query.Equal("account_type", "human"))).Build()
 	if err != nil {
 		return "", false, err
@@ -111,7 +111,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	} else if err != nil {
 		return "", false, err
 	}
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", workspace).
+	statement, args, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", tenant).
 		SetExpression("updated_at", query.Column("updated_at")).Where(query.Equal("user_id", userID)).Build()
 	if err != nil {
 		return "", false, err
@@ -119,7 +119,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
 		return "", false, err
 	}
-	statement, args, err = query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_credentials", workspace).
+	statement, args, err = query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_credentials", tenant).
 		Columns("password_hash", "last_login_at").Where(query.Equal("user_id", userID)).Build()
 	if err != nil {
 		return "", false, err
@@ -137,7 +137,7 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	if subtle.ConstantTimeCompare([]byte(challenge.Nonce), []byte(marker)) != 1 {
 		return "", false, nil
 	}
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", workspace).
+	statement, args, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenant).
 		Set("challenge_status", authmodel.AuthChallengeStatusConsumed).Set("consumed_at", nowMillis).Set("updated_at", nowMillis).
 		Where(query.And(query.Equal("state_hash", stateHash), query.Equal("provider_key", "email_credential"), query.Equal("challenge_purpose", purpose), query.Equal("attempts", attempts), query.Equal("consumed_at", int64(0)), query.Equal("challenge_status", authmodel.AuthChallengeStatusActive), query.GreaterThan("expires_at", nowMillis))).Build()
 	if err != nil {
@@ -151,10 +151,10 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, workspace, state
 	if err != nil || changed != 1 {
 		return "", false, err
 	}
-	if err = s.UpsertIdentityCredentialWithExecutor(ctx, tx, workspace, identitymodel.IdentityCredential{UserID: userID, PasswordHash: passwordHash, PasswordUpdatedAt: now.Format(time.RFC3339Nano), LastLoginAt: identitypersistence.TimeString(lastLoginAt), MustChangePassword: false}); err != nil {
+	if err = s.UpsertIdentityCredentialWithExecutor(ctx, tx, tenant, identitymodel.IdentityCredential{UserID: userID, PasswordHash: passwordHash, PasswordUpdatedAt: now.Format(time.RFC3339Nano), LastLoginAt: identitypersistence.TimeString(lastLoginAt), MustChangePassword: false}); err != nil {
 		return "", false, err
 	}
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", workspace).
+	statement, args, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", tenant).
 		Set("revoked_at", nowMillis).Set("updated_at", nowMillis).Where(query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))).Build()
 	if err != nil {
 		return "", false, err

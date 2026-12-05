@@ -20,7 +20,7 @@ func TestAuthMutationStagedFailures(t *testing.T) {
 	base := authFailureBase(t)
 	wantErr := errors.New("injected auth mutation failure")
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
-	request := authmodel.AuthMutationClaimRequest{Receipt: authmodel.AuthMutationReceipt{WorkspaceID: "workspace-primary", UseCase: "reset", TargetID: "user", ActorID: "actor", IdempotencyKey: "key"}, RequestFingerprint: "fp", LeaseOwner: "worker", Now: now, LeaseTTL: time.Second}
+	request := authmodel.AuthMutationClaimRequest{Receipt: authmodel.AuthMutationReceipt{TenantID: "tenant-primary", UseCase: "reset", TargetID: "user", ActorID: "actor", IdempotencyKey: "key"}, RequestFingerprint: "fp", LeaseOwner: "worker", Now: now, LeaseTTL: time.Second}
 	expired := authMutationQueryStep{columns: authMutationReceiptColumns(), rows: [][]driver.Value{authMutationRow("processing", "fp", now.Add(-time.Second), 1)}}
 	live := authMutationQueryStep{columns: authMutationReceiptColumns(), rows: [][]driver.Value{authMutationRow("processing", "fp", now.Add(time.Minute), 2)}}
 
@@ -38,13 +38,13 @@ func TestAuthMutationStagedFailures(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			repository, closeDB := scriptedAuthStore(base, test.state)
 			defer closeDB()
-			if _, err := repository.TryBeginAuthMutation(t.Context(), "workspace-primary", request); err == nil {
+			if _, err := repository.TryBeginAuthMutation(t.Context(), "tenant-primary", request); err == nil {
 				t.Fatal("claim failure ignored")
 			}
 		})
 	}
 	repository, closeDB := scriptedAuthStore(base, &authDBState{execSteps: []authExecStep{{err: wantErr}, {rows: 0}}, querySteps: []authMutationQueryStep{expired, live}})
-	result, err := repository.TryBeginAuthMutation(t.Context(), "workspace-primary", request)
+	result, err := repository.TryBeginAuthMutation(t.Context(), "tenant-primary", request)
 	closeDB()
 	if err != nil || result.Decision != idempotency.DecisionInProgress {
 		t.Fatalf("race result=%#v err=%v", result, err)
@@ -53,14 +53,14 @@ func TestAuthMutationStagedFailures(t *testing.T) {
 	completion := authmodel.AuthMutationCompletion{ReceiptID: "receipt", LeaseOwner: "worker", FencingToken: 1, Result: true}
 	for _, step := range []authExecStep{{err: wantErr}, {rowsErr: wantErr}} {
 		repository, closeDB := scriptedAuthStore(base, &authDBState{execSteps: []authExecStep{step}})
-		_, err := repository.CompleteAuthMutation(t.Context(), "workspace-primary", completion)
+		_, err := repository.CompleteAuthMutation(t.Context(), "tenant-primary", completion)
 		closeDB()
 		if err == nil {
 			t.Fatal("completion failure ignored")
 		}
 	}
 	repository, closeDB = scriptedAuthStore(base, &authDBState{execSteps: []authExecStep{{rows: 0}}, querySteps: []authMutationQueryStep{{err: wantErr}}})
-	_, err = repository.CompleteAuthMutation(t.Context(), "workspace-primary", completion)
+	_, err = repository.CompleteAuthMutation(t.Context(), "tenant-primary", completion)
 	closeDB()
 	if err == nil {
 		t.Fatal("lease-lost lookup failure ignored")
@@ -80,27 +80,27 @@ func TestAuthStoreTransactionAndRowsFailures(t *testing.T) {
 		call  func(AuthStore) error
 	}{
 		{name: "credential upsert", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error {
-			return s.UpsertIdentityCredential(t.Context(), "workspace-primary", credential)
+			return s.UpsertIdentityCredential(t.Context(), "tenant-primary", credential)
 		}},
 		{name: "external upsert", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error {
-			return s.UpsertIdentityExternalAccount(t.Context(), "workspace-primary", account)
+			return s.UpsertIdentityExternalAccount(t.Context(), "tenant-primary", account)
 		}},
-		{name: "MFA upsert", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error { return s.UpsertIdentityMFAFactor(t.Context(), "workspace-primary", factor) }},
+		{name: "MFA upsert", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error { return s.UpsertIdentityMFAFactor(t.Context(), "tenant-primary", factor) }},
 		{name: "MFA revoke exec", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error {
-			return s.RevokeIdentityMFAFactor(t.Context(), "workspace-primary", "user", "factor")
+			return s.RevokeIdentityMFAFactor(t.Context(), "tenant-primary", "user", "factor")
 		}},
 		{name: "MFA revoke rows", state: &authDBState{execSteps: []authExecStep{{rowsErr: wantErr}}}, call: func(s AuthStore) error {
-			return s.RevokeIdentityMFAFactor(t.Context(), "workspace-primary", "user", "factor")
+			return s.RevokeIdentityMFAFactor(t.Context(), "tenant-primary", "user", "factor")
 		}},
 		{name: "MFA revoke missing", state: &authDBState{execSteps: []authExecStep{{rows: 0}}}, call: func(s AuthStore) error {
-			return s.RevokeIdentityMFAFactor(t.Context(), "workspace-primary", "user", "factor")
+			return s.RevokeIdentityMFAFactor(t.Context(), "tenant-primary", "user", "factor")
 		}},
 		{name: "revoke list exec", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error {
-			_, err := s.RevokeAuthRefreshTokensForUser(t.Context(), "workspace-primary", "user", "now")
+			_, err := s.RevokeAuthRefreshTokensForUser(t.Context(), "tenant-primary", "user", "now")
 			return err
 		}},
 		{name: "revoke list rows", state: &authDBState{execSteps: []authExecStep{{rowsErr: wantErr}}}, call: func(s AuthStore) error {
-			_, err := s.RevokeAuthRefreshTokensForUser(t.Context(), "workspace-primary", "user", "now")
+			_, err := s.RevokeAuthRefreshTokensForUser(t.Context(), "tenant-primary", "user", "now")
 			return err
 		}},
 	} {
@@ -122,39 +122,39 @@ func TestAuthStoreTransactionAndRowsFailures(t *testing.T) {
 		call func(AuthStore) error
 	}{
 		{name: "refresh query", step: authMutationQueryStep{err: wantErr}, call: func(s AuthStore) error {
-			_, err := s.ListAuthRefreshTokensForUser(t.Context(), "workspace-primary", "user")
+			_, err := s.ListAuthRefreshTokensForUser(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "refresh scan", step: authMutationQueryStep{columns: append(refreshColumns, "extra"), rows: [][]driver.Value{{"id", "user", "session", "hash", "expires", nil, nil, nil, "created", "extra"}}}, call: func(s AuthStore) error {
-			_, err := s.ListAuthRefreshTokensForUser(t.Context(), "workspace-primary", "user")
+			_, err := s.ListAuthRefreshTokensForUser(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "refresh rows", step: authMutationQueryStep{columns: refreshColumns, nextErr: wantErr}, call: func(s AuthStore) error {
-			_, err := s.ListAuthRefreshTokensForUser(t.Context(), "workspace-primary", "user")
+			_, err := s.ListAuthRefreshTokensForUser(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "external query", step: authMutationQueryStep{err: wantErr}, call: func(s AuthStore) error {
-			_, err := s.ListIdentityExternalAccounts(t.Context(), "workspace-primary", "user")
+			_, err := s.ListIdentityExternalAccounts(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "external scan", step: authMutationQueryStep{columns: append(externalColumns, "extra"), rows: [][]driver.Value{{"id", "user", "oidc", "subject", nil, nil, nil, nil, nil, "linked", "extra"}}}, call: func(s AuthStore) error {
-			_, err := s.ListIdentityExternalAccounts(t.Context(), "workspace-primary", "user")
+			_, err := s.ListIdentityExternalAccounts(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "external rows", step: authMutationQueryStep{columns: externalColumns, nextErr: wantErr}, call: func(s AuthStore) error {
-			_, err := s.ListIdentityExternalAccounts(t.Context(), "workspace-primary", "user")
+			_, err := s.ListIdentityExternalAccounts(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "MFA query", step: authMutationQueryStep{err: wantErr}, call: func(s AuthStore) error {
-			_, err := s.ListIdentityMFAFactors(t.Context(), "workspace-primary", "user")
+			_, err := s.ListIdentityMFAFactors(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "MFA scan", step: authMutationQueryStep{columns: append(mfaColumns, "extra"), rows: [][]driver.Value{{"id", "user", "totp", nil, nil, nil, "active", nil, nil, "created", "updated", "extra"}}}, call: func(s AuthStore) error {
-			_, err := s.ListIdentityMFAFactors(t.Context(), "workspace-primary", "user")
+			_, err := s.ListIdentityMFAFactors(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{name: "MFA rows", step: authMutationQueryStep{columns: mfaColumns, nextErr: wantErr}, call: func(s AuthStore) error {
-			_, err := s.ListIdentityMFAFactors(t.Context(), "workspace-primary", "user")
+			_, err := s.ListIdentityMFAFactors(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 	} {
@@ -172,9 +172,9 @@ func TestAuthProjectionSecurityFactsAndMFAValidationEdges(t *testing.T) {
 	base := authFailureBase(t)
 	wantErr := errors.New("injected projection security failure")
 	if facts, err := base.ListUserProjectionSecurityFacts(t.Context(), "", []string{"user"}); err == nil || len(facts) != 0 {
-		t.Fatalf("invalid workspace facts=%v err=%v", facts, err)
+		t.Fatalf("invalid tenant facts=%v err=%v", facts, err)
 	}
-	if facts, err := base.ListUserProjectionSecurityFacts(t.Context(), "workspace-primary", nil); err != nil || len(facts) != 0 {
+	if facts, err := base.ListUserProjectionSecurityFacts(t.Context(), "tenant-primary", nil); err != nil || len(facts) != 0 {
 		t.Fatalf("empty users facts=%v err=%v", facts, err)
 	}
 	columns := []string{"user_id", "locked_until", "last_login_at", "active_sessions", "mfa_enabled"}
@@ -185,7 +185,7 @@ func TestAuthProjectionSecurityFactsAndMFAValidationEdges(t *testing.T) {
 	}
 	for index, step := range steps {
 		repository, closeDB := scriptedAuthStore(base, &authDBState{querySteps: []authMutationQueryStep{step}})
-		_, err := repository.ListUserProjectionSecurityFacts(t.Context(), "workspace-primary", []string{" user "})
+		_, err := repository.ListUserProjectionSecurityFacts(t.Context(), "tenant-primary", []string{" user "})
 		closeDB()
 		if err == nil {
 			t.Fatalf("projection failure %d was accepted", index)
@@ -193,7 +193,7 @@ func TestAuthProjectionSecurityFactsAndMFAValidationEdges(t *testing.T) {
 	}
 	state := &authDBState{querySteps: []authMutationQueryStep{{columns: columns, rows: [][]driver.Value{{"user", int64(1), int64(2), int64(2), true}}}}}
 	repository, closeDB := scriptedAuthStore(base, state)
-	facts, err := repository.ListUserProjectionSecurityFacts(t.Context(), "workspace-primary", []string{" user "})
+	facts, err := repository.ListUserProjectionSecurityFacts(t.Context(), "tenant-primary", []string{" user "})
 	closeDB()
 	if err != nil || len(facts) != 1 || facts[0].UserID != "user" || facts[0].ActiveSessions != 2 || !facts[0].MFAEnabled {
 		t.Fatalf("facts=%#v err=%v", facts, err)
@@ -209,7 +209,7 @@ func TestAuthProjectionSecurityFactsAndMFAValidationEdges(t *testing.T) {
 		"type":   {MFAFactorID: valid.MFAFactorID, UserID: valid.UserID, Status: valid.Status},
 		"status": {MFAFactorID: valid.MFAFactorID, UserID: valid.UserID, Type: valid.Type},
 	} {
-		if err := base.UpsertIdentityMFAFactor(t.Context(), "workspace-primary", factor); err == nil {
+		if err := base.UpsertIdentityMFAFactor(t.Context(), "tenant-primary", factor); err == nil {
 			t.Fatalf("MFA factor missing %s was accepted", name)
 		}
 	}
@@ -237,7 +237,7 @@ func authMutationRow(status, fingerprint string, expires time.Time, token int64)
 	if status == "processing" {
 		status = "started"
 	}
-	return []driver.Value{int64(1), "receipt", "workspace-primary", "reset", "identity_user", "user", "key", fingerprint, "actor", status, "{}", "worker", expires.UTC().UnixMilli(), token, "", int64(0), expires.UTC().UnixMilli(), expires.UTC().UnixMilli()}
+	return []driver.Value{int64(1), "receipt", "tenant-primary", "reset", "identity_user", "user", "key", fingerprint, "actor", status, "{}", "worker", expires.UTC().UnixMilli(), token, "", int64(0), expires.UTC().UnixMilli(), expires.UTC().UnixMilli()}
 }
 
 type authMutationQueryStep struct {

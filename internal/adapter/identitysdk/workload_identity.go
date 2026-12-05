@@ -18,26 +18,26 @@ func (adapter sdkWorkflowWorkloads) ApplyWorkflowWorkloadBindings(ctx context.Co
 	if err := request.Validate(); err != nil {
 		return identitysdk.ApplyWorkflowWorkloadBindingsResult{}, err
 	}
-	registered, err := adapter.binding.applicationRegistered(ctx, identitysdk.ApplicationRef{WorkspaceID: request.Application.WorkspaceID, ApplicationKey: request.Application.ApplicationKey})
+	registered, err := adapter.binding.applicationRegistered(ctx, identitysdk.ApplicationRef{TenantID: request.Application.TenantID, ApplicationKey: request.Application.ApplicationKey})
 	if err != nil {
 		return identitysdk.ApplyWorkflowWorkloadBindingsResult{}, sdkBoundaryError(err)
 	}
 	if !registered {
 		return identitysdk.ApplyWorkflowWorkloadBindingsResult{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 	}
-	scoped, workspaceContext, err := (sdkProjection{binding: adapter.binding}).scoped(identityscope.WithScope(ctx, request.Application))
+	scoped, tenantContext, err := (sdkProjection{binding: adapter.binding}).scoped(identityscope.WithScope(ctx, request.Application))
 	if err != nil {
 		return identitysdk.ApplyWorkflowWorkloadBindingsResult{}, err
 	}
 	release := identitymodel.IdentityWorkflowWorkloadRelease{
-		WorkspaceID: string(request.Application.WorkspaceID), ApplicationKey: string(request.Application.ApplicationKey), ReleaseID: strings.TrimSpace(request.ReleaseID), ReleaseDigest: strings.TrimSpace(request.ReleaseDigest),
+		TenantID: string(request.Application.TenantID), ApplicationKey: string(request.Application.ApplicationKey), ReleaseID: strings.TrimSpace(request.ReleaseID), ReleaseDigest: strings.TrimSpace(request.ReleaseDigest),
 	}
 	for _, binding := range request.Bindings {
 		release.Bindings = append(release.Bindings, identitymodel.IdentityWorkflowWorkloadBinding{
 			WorkflowKey: binding.WorkflowKey, DefinitionVersionID: binding.DefinitionVersionID, DefinitionVersion: binding.DefinitionVersion, RoleKey: binding.RoleKey, ActionKeys: append([]string(nil), binding.ActionKeys...),
 		})
 	}
-	applied, err := scoped.ApplyWorkflowWorkloadRelease(workspaceContext, release)
+	applied, err := scoped.ApplyWorkflowWorkloadRelease(tenantContext, release)
 	if err != nil {
 		return identitysdk.ApplyWorkflowWorkloadBindingsResult{}, sdkBoundaryError(err)
 	}
@@ -52,11 +52,11 @@ func (adapter sdkWorkflowWorkloads) GetWorkflowWorkloadBinding(ctx context.Conte
 	if err := request.Validate(); err != nil {
 		return identitysdk.WorkflowWorkloadBinding{}, err
 	}
-	scoped, workspaceContext, err := (sdkProjection{binding: adapter.binding}).scoped(identityscope.WithScope(ctx, request.Application))
+	scoped, tenantContext, err := (sdkProjection{binding: adapter.binding}).scoped(identityscope.WithScope(ctx, request.Application))
 	if err != nil {
 		return identitysdk.WorkflowWorkloadBinding{}, err
 	}
-	binding, found, err := scoped.WorkflowWorkloadBinding(workspaceContext, string(request.Application.ApplicationKey), strings.TrimSpace(request.WorkflowKey))
+	binding, found, err := scoped.WorkflowWorkloadBinding(tenantContext, string(request.Application.ApplicationKey), strings.TrimSpace(request.WorkflowKey))
 	if err != nil {
 		return identitysdk.WorkflowWorkloadBinding{}, sdkBoundaryError(err)
 	}

@@ -8,14 +8,14 @@ import (
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 )
 
-func TestEnsureCompositePrimaryKeyMigratesWorkspaceCredentialIdentity(t *testing.T) {
+func TestEnsureCompositePrimaryKeyMigratesTenantCredentialIdentity(t *testing.T) {
 	database, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer database.Close()
 	if _, err := database.Exec(`CREATE TABLE identity__identity_auth_provider_credentials (
-		workspace_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
 		provider_key TEXT PRIMARY KEY,
 		configuration_json TEXT NOT NULL,
 		secret_envelope TEXT NOT NULL,
@@ -25,7 +25,7 @@ func TestEnsureCompositePrimaryKeyMigratesWorkspaceCredentialIdentity(t *testing
 	)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Exec(`INSERT INTO identity__identity_auth_provider_credentials VALUES (?, ?, '{}', 'secret', 'user', ?, ?)`, "workspace-a", "oidc", int64(0), int64(0)); err != nil {
+	if _, err := database.Exec(`INSERT INTO identity__identity_auth_provider_credentials VALUES (?, ?, '{}', 'secret', 'user', ?, ?)`, "tenant-a", "oidc", int64(0), int64(0)); err != nil {
 		t.Fatal(err)
 	}
 	dialect, _ := ormdialect.New(ormdialect.SQLite)
@@ -33,11 +33,11 @@ func TestEnsureCompositePrimaryKeyMigratesWorkspaceCredentialIdentity(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := NewEngine().EnsureCompositePrimaryKey(t.Context(), database, renderer, "", "identity_", "_identity_auth_provider_credentials", "workspace_id", "provider_key"); err != nil {
+	if err := NewEngine().EnsureCompositePrimaryKey(t.Context(), database, renderer, "", "identity_", "_identity_auth_provider_credentials", "tenant_id", "provider_key"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.Exec(`INSERT INTO identity__identity_auth_provider_credentials VALUES (?, ?, '{}', 'secret', 'user', ?, ?)`, "workspace-b", "oidc", int64(0), int64(0)); err != nil {
-		t.Fatalf("same provider must coexist across workspaces: %v", err)
+	if _, err := database.Exec(`INSERT INTO identity__identity_auth_provider_credentials VALUES (?, ?, '{}', 'secret', 'user', ?, ?)`, "tenant-b", "oidc", int64(0), int64(0)); err != nil {
+		t.Fatalf("same provider must coexist across tenants: %v", err)
 	}
 	rows, err := database.Query(`PRAGMA table_info("identity__identity_auth_provider_credentials")`)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestEnsureCompositePrimaryKeyMigratesWorkspaceCredentialIdentity(t *testing
 			primary[primaryOrder] = name
 		}
 	}
-	if got := []string{primary[1], primary[2]}; !reflect.DeepEqual(got, []string{"workspace_id", "provider_key"}) {
+	if got := []string{primary[1], primary[2]}; !reflect.DeepEqual(got, []string{"tenant_id", "provider_key"}) {
 		t.Fatalf("primary key=%v", got)
 	}
 }

@@ -12,7 +12,7 @@ func TestPersistedAuthChallengeTimesAreUnixMilliseconds(t *testing.T) {
 	local := time.FixedZone("user-local", 8*60*60)
 	expires := time.Date(2026, time.September, 25, 18, 0, 0, 123_000_000, local)
 	challenge := authmodel.AuthProviderChallenge{
-		WorkspaceID: "workspace-a", Provider: "oidc", State: "secret",
+		TenantID: "tenant-a", Provider: "oidc", State: "secret",
 		RetryAt:   expires.Add(-time.Minute).Format(time.RFC3339Nano),
 		ExpiresAt: expires.Format(time.RFC3339Nano),
 		CreatedAt: expires.Add(-time.Hour).Format(time.RFC3339Nano),
@@ -40,7 +40,7 @@ func TestPersistedAuthChallengeTimesAreUnixMilliseconds(t *testing.T) {
 
 func TestPersistedAuthSessionExpiryIsUnixMilliseconds(t *testing.T) {
 	expires := time.Date(2026, time.September, 25, 10, 0, 0, 123_000_000, time.UTC)
-	session := authmodel.AuthSession{WorkspaceID: "workspace-a", ExpiresAt: expires.Format(time.RFC3339Nano)}
+	session := authmodel.AuthSession{TenantID: "tenant-a", ExpiresAt: expires.Format(time.RFC3339Nano)}
 	raw, err := marshalPersistedAuthSession(session)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestPersistedAuthSessionExpiryIsUnixMilliseconds(t *testing.T) {
 		t.Fatalf("stored=%+v err=%v payload=%s", stored, err, raw)
 	}
 	restored, err := unmarshalPersistedAuthSession(raw)
-	if err != nil || restored.ExpiresAt != session.ExpiresAt || restored.WorkspaceID != session.WorkspaceID {
+	if err != nil || restored.ExpiresAt != session.ExpiresAt || restored.TenantID != session.TenantID {
 		t.Fatalf("restored=%+v err=%v", restored, err)
 	}
 }

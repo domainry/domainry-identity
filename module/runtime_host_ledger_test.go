@@ -36,7 +36,7 @@ func TestFactoryUsesRuntimeHostMigrationLedgerWithoutServiceVersionColumn(t *tes
 	registrar := &testEmbeddedMigrationRegistrar{}
 	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite", DatabasePath: databasePath}).OpenWithDatabase(
 		t.Context(),
-		identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "crm"},
+		identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "crm"},
 		identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", FilePath: databasePath, Migrations: registrar},
 	)
 	if err != nil {

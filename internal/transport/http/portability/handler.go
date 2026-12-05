@@ -30,13 +30,13 @@ func NewHandler(dependencies Dependencies) *Handler {
 
 func (handler *Handler) RegisterRoutes(registrar RouteRegistrar) {
 	registrar.HandleFunc("POST /identity/portability/write-fences", handler.authorize(handler.freezeWrites))
-	registrar.HandleFunc("POST /identity/portability/write-fences/{workspaceID}/release", handler.authorize(handler.releaseWriteFence))
+	registrar.HandleFunc("POST /identity/portability/write-fences/{tenantID}/release", handler.authorize(handler.releaseWriteFence))
 }
 
 type freezeRequest struct {
-	WorkspaceID string `json:"workspace_id"`
-	Evidence    string `json:"evidence"`
-	Operator    string `json:"operator"`
+	TenantID string `json:"tenant_id"`
+	Evidence string `json:"evidence"`
+	Operator string `json:"operator"`
 }
 
 func (handler *Handler) freezeWrites(w http.ResponseWriter, request *http.Request) {
@@ -44,7 +44,7 @@ func (handler *Handler) freezeWrites(w http.ResponseWriter, request *http.Reques
 	if !handler.dependencies.DecodeJSON(w, request, &input) {
 		return
 	}
-	fence, err := handler.dependencies.Service.FreezeWrites(request.Context(), input.WorkspaceID, input.Evidence, input.Operator)
+	fence, err := handler.dependencies.Service.FreezeWrites(request.Context(), input.TenantID, input.Evidence, input.Operator)
 	if err != nil {
 		handler.writeOperationError(w, request, err)
 		return
@@ -61,7 +61,7 @@ func (handler *Handler) releaseWriteFence(w http.ResponseWriter, request *http.R
 	if !handler.dependencies.DecodeJSON(w, request, &input) {
 		return
 	}
-	fence, err := handler.dependencies.Service.ReleaseWriteFence(request.Context(), request.PathValue("workspaceID"), input.Operator)
+	fence, err := handler.dependencies.Service.ReleaseWriteFence(request.Context(), request.PathValue("tenantID"), input.Operator)
 	if err != nil {
 		handler.writeOperationError(w, request, err)
 		return

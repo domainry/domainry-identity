@@ -32,7 +32,7 @@ func New(backend Backend, now func() string) *Store {
 	return &Store{backend: backend, now: now}
 }
 
-func (s *Store) RemoveIdentityMenusAtomically(ctx context.Context, workspaceID string, menus []identitymodel.IdentityMenu) error {
+func (s *Store) RemoveIdentityMenusAtomically(ctx context.Context, tenantID string, menus []identitymodel.IdentityMenu) error {
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -49,12 +49,12 @@ func (s *Store) RemoveIdentityMenusAtomically(ctx context.Context, workspaceID s
 	return nil
 }
 
-func (s *Store) ListIdentityMenus(ctx context.Context, workspaceID string) ([]identitymodel.IdentityMenu, error) {
-	return s.LoadMenus(ctx, workspaceID)
+func (s *Store) ListIdentityMenus(ctx context.Context, tenantID string) ([]identitymodel.IdentityMenu, error) {
+	return s.LoadMenus(ctx, tenantID)
 }
 
-func (s *Store) UpsertIdentityMenu(ctx context.Context, workspaceID string, menu identitymodel.IdentityMenu) error {
-	_ = workspaceID
+func (s *Store) UpsertIdentityMenu(ctx context.Context, tenantID string, menu identitymodel.IdentityMenu) error {
+	_ = tenantID
 	if menu.MenuID == "" {
 		return fmt.Errorf("menu id is required")
 	}
@@ -95,8 +95,8 @@ func (s *Store) UpsertIdentityMenu(ctx context.Context, workspaceID string, menu
 	return nil
 }
 
-func (s *Store) RemoveIdentityMenu(ctx context.Context, workspaceID, menuID string) error {
-	menus, err := s.ListIdentityMenus(ctx, workspaceID)
+func (s *Store) RemoveIdentityMenu(ctx context.Context, tenantID, menuID string) error {
+	menus, err := s.ListIdentityMenus(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -156,8 +156,8 @@ func (s *Store) removeStatements(ctx context.Context, execer execer, menu identi
 	return nil
 }
 
-func (s *Store) SetIdentityRoleMenus(ctx context.Context, workspaceID, roleID string, menuIDs []string) error {
-	_ = workspaceID
+func (s *Store) SetIdentityRoleMenus(ctx context.Context, tenantID, roleID string, menuIDs []string) error {
+	_ = tenantID
 	statement, arguments, err := query.NewDeleteBuilder(s.backend.SQLRenderer(), "_identity_role_menu_assignments").Where(query.Equal("role_id", roleID)).Build()
 	if err != nil {
 		return fmt.Errorf("build identity role-menu reset: %w", err)
@@ -182,12 +182,12 @@ func (s *Store) SetIdentityRoleMenus(ctx context.Context, workspaceID, roleID st
 	return err
 }
 
-func (s *Store) ListIdentityRoleMenuAssignments(ctx context.Context, workspaceID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
-	return s.LoadRoleMenuAssignments(ctx, workspaceID, roleID)
+func (s *Store) ListIdentityRoleMenuAssignments(ctx context.Context, tenantID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
+	return s.LoadRoleMenuAssignments(ctx, tenantID, roleID)
 }
 
-func (s *Store) LoadMenus(ctx context.Context, workspaceID string) ([]identitymodel.IdentityMenu, error) {
-	_ = workspaceID
+func (s *Store) LoadMenus(ctx context.Context, tenantID string) ([]identitymodel.IdentityMenu, error) {
+	_ = tenantID
 	statement, arguments, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_menus").
 		Columns("id", "menu_id", "source_owner", "menu_key", "label", "description", "route", "icon", "parent_id", "sort_order", "status").
 		Where(query.NotEqual("status", string(identitymodel.IdentityStatusDeleted))).OrderBy(query.Ascending("sort_order"), query.Ascending("menu_key")).Build()
@@ -214,8 +214,8 @@ func (s *Store) LoadMenus(ctx context.Context, workspaceID string) ([]identitymo
 	return out, rows.Err()
 }
 
-func (s *Store) LoadRoleMenuAssignments(ctx context.Context, workspaceID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
-	_ = workspaceID
+func (s *Store) LoadRoleMenuAssignments(ctx context.Context, tenantID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
+	_ = tenantID
 	builder := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_role_menu_assignments").Columns("role_id", "menu_id")
 	if strings.TrimSpace(roleID) != "" {
 		builder.Where(query.Equal("role_id", roleID))
@@ -240,12 +240,12 @@ func (s *Store) LoadRoleMenuAssignments(ctx context.Context, workspaceID, roleID
 	return out, rows.Err()
 }
 
-func identityWorkspaceID(value string) (string, error) {
-	workspace, err := identitymodel.NewWorkspaceID(value)
+func identityTenantID(value string) (string, error) {
+	tenant, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String(), nil
+	return tenant.String(), nil
 }
 
 func nullableText(value string) any {

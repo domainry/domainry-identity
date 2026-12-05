@@ -10,9 +10,9 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func authAssertionReplayHash(workspaceID, provider, issuer, assertionID string) string {
+func authAssertionReplayHash(tenantID, provider, issuer, assertionID string) string {
 	digest := sha256.Sum256([]byte(strings.Join([]string{
-		strings.TrimSpace(workspaceID),
+		strings.TrimSpace(tenantID),
 		strings.ToLower(strings.TrimSpace(provider)),
 		strings.TrimSpace(issuer),
 		strings.TrimSpace(assertionID),
@@ -20,8 +20,8 @@ func authAssertionReplayHash(workspaceID, provider, issuer, assertionID string) 
 	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
-func (s AuthStore) ClaimAuthAssertion(ctx context.Context, workspaceID, provider, issuer, assertionID string, expiresAt time.Time) (bool, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) ClaimAuthAssertion(ctx context.Context, tenantID, provider, issuer, assertionID string, expiresAt time.Time) (bool, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -34,13 +34,13 @@ func (s AuthStore) ClaimAuthAssertion(ctx context.Context, workspaceID, provider
 		return false, nil
 	}
 
-	deleteStatement, deleteArgs, deleteBuildErr := query.NewWorkspaceDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_assertion_replays", workspaceID).
+	deleteStatement, deleteArgs, deleteBuildErr := query.NewTenantDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_assertion_replays", tenantID).
 		Where(query.LessThanOrEqual("expires_at", now.UnixMilli())).Build()
 	if deleteBuildErr == nil {
 		_, _ = s.db.ExecContext(ctx, deleteStatement, deleteArgs...)
 	}
-	replayHash := authAssertionReplayHash(workspaceID, provider, issuer, assertionID)
-	insertStatement, insertArgs, buildErr := query.NewWorkspaceInsertBuilder(s.store.SQLRenderer(), "_identity_auth_assertion_replays", workspaceID).
+	replayHash := authAssertionReplayHash(tenantID, provider, issuer, assertionID)
+	insertStatement, insertArgs, buildErr := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_auth_assertion_replays", tenantID).
 		Columns("replay_hash", "provider_key", "expires_at", "created_at").
 		Values(replayHash, provider, expiresAt.UTC().UnixMilli(), now.UnixMilli()).Build()
 	if buildErr != nil {
@@ -49,7 +49,7 @@ func (s AuthStore) ClaimAuthAssertion(ctx context.Context, workspaceID, provider
 	_, err = s.db.ExecContext(ctx, insertStatement, insertArgs...)
 	if err != nil {
 		var existing int
-		lookupStatement, lookupArgs, lookupBuildErr := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_auth_assertion_replays", workspaceID).
+		lookupStatement, lookupArgs, lookupBuildErr := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_assertion_replays", tenantID).
 			Projections(query.Project(query.CountAll())).Where(query.Equal("replay_hash", replayHash)).Build()
 		if lookupBuildErr != nil {
 			return false, lookupBuildErr

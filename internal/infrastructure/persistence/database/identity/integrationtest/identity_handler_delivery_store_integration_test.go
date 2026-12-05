@@ -24,11 +24,11 @@ func TestHandlerDeliveryStoreCommitsUserRolesProfileAndReceiptAsOneUnit(t *testi
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE employee_profile (
-		id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, employee_profile_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, identity_user_id TEXT
+		id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, employee_profile_id TEXT NOT NULL UNIQUE, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, identity_user_id TEXT
 	)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO employee_profile (workspace_id, employee_profile_id, created_at, updated_at) VALUES ('workspace-primary', 'employee-profile-1', 0, 0)`); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO employee_profile (tenant_id, employee_profile_id, created_at, updated_at) VALUES ('tenant-primary', 'employee-profile-1', 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
 	identityStore, err := identitypersistence.NewSQLIdentityStore(t.Context(), store.DB(), store.PersistenceEngine())
@@ -36,22 +36,22 @@ func TestHandlerDeliveryStoreCommitsUserRolesProfileAndReceiptAsOneUnit(t *testi
 		t.Fatal(err)
 	}
 	bindTestAuditModule(t, store, identityStore)
-	if _, _, err := identityStore.GetIdentityHandlerDeliveryReceipt(t.Context(), "workspace-primary", "delivery-1"); err == nil || !strings.Contains(err.Error(), "not bound") {
+	if _, _, err := identityStore.GetIdentityHandlerDeliveryReceipt(t.Context(), "tenant-primary", "delivery-1"); err == nil || !strings.Contains(err.Error(), "not bound") {
 		t.Fatalf("unbound shared Operations error=%v", err)
 	}
 	bindSharedOperations(t, identityStore)
-	if err := identityStore.UpsertIdentityRole(t.Context(), "workspace-primary", identitymodel.IdentityRole{RoleID: "employee-role", Key: "employee", Label: "Employee", Status: identitymodel.IdentityStatusActive}); err != nil {
+	if err := identityStore.UpsertIdentityRole(t.Context(), "tenant-primary", identitymodel.IdentityRole{RoleID: "employee-role", Key: "employee", Label: "Employee", Status: identitymodel.IdentityStatusActive}); err != nil {
 		t.Fatal(err)
 	}
 	mutation := identitymodel.IdentityHandlerDeliveryMutation{
-		WorkspaceID: "workspace-primary", ActorID: "admin", IdempotencyKey: "delivery-1", RequestFingerprint: "fingerprint-1",
+		TenantID: "tenant-primary", ActorID: "admin", IdempotencyKey: "delivery-1", RequestFingerprint: "fingerprint-1",
 		Operation:       identitymodel.IdentityHandlerUserCreate,
 		User:            identitymodel.IdentityUser{UserID: "employee-1", Name: "Employee One", Email: "employee@example.test", AccountType: identitymodel.IdentityAccountHuman, Status: identitymodel.IdentityStatusActive, Version: 1, ReportingPath: "/employee-1"},
 		Credential:      &identitymodel.IdentityCredential{UserID: "employee-1", PasswordHash: "bcrypt-hash", MustChangePassword: true},
 		RoleAssignments: []identitymodel.IdentityUserRoleAssignment{{UserID: "employee-1", RoleID: "employee-role", Source: "manual", Status: "active", GrantedBy: "admin"}},
 		RoleKeys:        []string{"employee"},
 		ProfileBinding: &identitymodel.IdentityProfileBindingMutation{
-			WorkspaceID: "workspace-primary", BindingKey: "employee", ObjectKey: "employee_profile", ProfileID: "employee-profile-1",
+			TenantID: "tenant-primary", BindingKey: "employee", ObjectKey: "employee_profile", ProfileID: "employee-profile-1",
 			IdentityField: "identity_user_id", Operation: identitymodel.IdentityProfileBindingBind, IdentityUserID: "employee-1",
 			ExpectedVersion: 0, IdempotencyKey: "delivery-1:profile", RequestFingerprint: "profile-fingerprint-1", ActorID: "admin",
 		},
@@ -122,7 +122,7 @@ func assertHandlerDeliveryCounts(t *testing.T, store *IdentityStore, users, assi
 		"_identity_credentials": credentials,
 	} {
 		var actual int
-		if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE workspace_id = 'workspace-primary'").Scan(&actual); err != nil {
+		if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE tenant_id = 'tenant-primary'").Scan(&actual); err != nil {
 			t.Fatal(err)
 		}
 		if actual != expected {
@@ -130,14 +130,14 @@ func assertHandlerDeliveryCounts(t *testing.T, store *IdentityStore, users, assi
 		}
 	}
 	var actualReceipts int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE workspace_id = 'workspace-primary' AND owner = 'identity' AND kind = 'identity.handler_delivery'`).Scan(&actualReceipts); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE tenant_id = 'tenant-primary' AND owner = 'identity' AND kind = 'identity.handler_delivery'`).Scan(&actualReceipts); err != nil {
 		t.Fatal(err)
 	}
 	if actualReceipts != receipts {
 		t.Fatalf("handler delivery operation count=%d want=%d", actualReceipts, receipts)
 	}
 	var actualProfileUser string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(identity_user_id, '') FROM employee_profile WHERE workspace_id = 'workspace-primary' AND employee_profile_id = 'employee-profile-1'`).Scan(&actualProfileUser); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(identity_user_id, '') FROM employee_profile WHERE tenant_id = 'tenant-primary' AND employee_profile_id = 'employee-profile-1'`).Scan(&actualProfileUser); err != nil {
 		t.Fatal(err)
 	}
 	if actualProfileUser != profileUser {

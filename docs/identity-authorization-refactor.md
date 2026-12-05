@@ -2,7 +2,7 @@
 
 Status: reviewed design; execution details and ordering are governed by `identity-authorization-refactor-todo.md`
 
-Requirement authority: current repository code and tests plus the workspace owner's 2026-09-01 authorization decisions
+Requirement authority: current repository code and tests plus the tenant owner's 2026-09-01 authorization decisions
 
 Module onboarding reference: `module-authorization-onboarding-sop.md` (deferred until the standalone Identity slice validates the interface model)
 
@@ -159,8 +159,8 @@ The table contains current configuration, not publication versions:
 | Column | Meaning |
 | --- | --- |
 | `id` | stable row identity |
-| `workspace_id` | workspace scope |
-| `permission_key` | workspace-global permission identity |
+| `tenant_id` | tenant scope |
+| `permission_key` | tenant-global permission identity |
 | `resource_key` | display/grouping resource |
 | `operation_key` | display/grouping operation fragment |
 | `label` / `description` / `category` | configuration presentation |
@@ -172,13 +172,13 @@ The table contains current configuration, not publication versions:
 | `source_snapshot_hash` | compare-and-swap hash for the owner's complete reconcile set; not a publication version |
 | `created_at` / `updated_at` | audit timestamps |
 
-Unique identity is `(workspace_id, permission_key)`. Permission keys are workspace-global because RoleSchema stores bare permission strings. A conflicting second canonical owner is rejected. Each role-authorized Action owns its same-key Permission; another Action cannot reuse it.
+Unique identity is `(tenant_id, permission_key)`. Permission keys are tenant-global because RoleSchema stores bare permission strings. A conflicting second canonical owner is rejected. Each role-authorized Action owns its same-key Permission; another Action cannot reuse it.
 
 Reconciliation updates source-controlled fields and `definition_status` but never resets an existing `enabled` decision. Missing definitions owned by the reconciled source become `retired`; they are not physically deleted while roles may still reference them. A caller that only references an existing Permission does not become its owner. `previous_snapshot_hash` compare-and-swap rejects out-of-order remote activation.
 
 ### 6.2 Add `_identity_applications`
 
-Application authentication registration is separated from authorization metadata. The current row stores workspace/application identity, redirect URLs, status, and timestamps. Service credential secrets remain in the existing secret/config boundary; they are not copied into this table.
+Application authentication registration is separated from authorization metadata. The current row stores tenant/application identity, redirect URLs, status, and timestamps. Service credential secrets remain in the existing secret/config boundary; they are not copied into this table.
 
 ### 6.3 Remove catalog tables by direct cutover
 
@@ -247,7 +247,7 @@ Permission administration is a read-side exception to the request hot path: `/id
 
 ### 7.4 No aggregate administrator permission
 
-Identity does not define a reserved workspace-wide administrator Permission. Administrative roles receive an explicit list of same-key Permissions for the Actions they may execute. A request for `identity.users.list`, `customer.read`, or any other Action succeeds only when the role has that exact same-key Permission and its current definition is active and enabled.
+Identity does not define a reserved tenant-wide administrator Permission. Administrative roles receive an explicit list of same-key Permissions for the Actions they may execute. A request for `identity.users.list`, `customer.read`, or any other Action succeeds only when the role has that exact same-key Permission and its current definition is active and enabled.
 
 ## 8. Identity/SDK/Runtime responsibility split
 

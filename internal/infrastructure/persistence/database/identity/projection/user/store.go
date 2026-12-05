@@ -35,20 +35,20 @@ type Store struct {
 
 func New(backend Backend, now func() string) *Store { return &Store{backend: backend, now: now} }
 
-func (s *Store) List(ctx context.Context, workspaceID string) ([]identitymodel.IdentityUser, error) {
-	return s.list(ctx, workspaceID, identitymodel.IdentityDataScopeFilter{Unrestricted: true}, true)
+func (s *Store) List(ctx context.Context, tenantID string) ([]identitymodel.IdentityUser, error) {
+	return s.list(ctx, tenantID, identitymodel.IdentityDataScopeFilter{Unrestricted: true}, true)
 }
 
-func (s *Store) ListWithinDataScope(ctx context.Context, workspaceID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUser, error) {
-	return s.list(ctx, workspaceID, scope, false)
+func (s *Store) ListWithinDataScope(ctx context.Context, tenantID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUser, error) {
+	return s.list(ctx, tenantID, scope, false)
 }
 
-func (s *Store) list(ctx context.Context, workspaceID string, scope identitymodel.IdentityDataScopeFilter, includeDeleted bool) ([]identitymodel.IdentityUser, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) list(ctx context.Context, tenantID string, scope identitymodel.IdentityDataScopeFilter, includeDeleted bool) ([]identitymodel.IdentityUser, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	builder := selectUsers(s.backend.SQLRenderer(), workspaceID).OrderBy(query.Ascending("id"))
+	builder := selectUsers(s.backend.SQLRenderer(), tenantID).OrderBy(query.Ascending("id"))
 	if !includeDeleted {
 		builder.Where(query.NotEqual("status", string(identitymodel.IdentityStatusDeleted)))
 	}
@@ -73,12 +73,12 @@ func (s *Store) list(ctx context.Context, workspaceID string, scope identitymode
 	return out, rows.Err()
 }
 
-func (s *Store) Get(ctx context.Context, workspaceID, userID string) (identitymodel.IdentityUser, bool, error) {
-	return s.GetWithinDataScope(ctx, workspaceID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) Get(ctx context.Context, tenantID, userID string) (identitymodel.IdentityUser, bool, error) {
+	return s.GetWithinDataScope(ctx, tenantID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) GetWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) GetWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
 	}
@@ -86,7 +86,7 @@ func (s *Store) GetWithinDataScope(ctx context.Context, workspaceID, userID stri
 	if !scope.Unrestricted {
 		predicates = append(predicates, userDataScopePredicate(scope))
 	}
-	statement, arguments, err := selectUsers(s.backend.SQLRenderer(), workspaceID).Where(query.And(predicates...)).Build()
+	statement, arguments, err := selectUsers(s.backend.SQLRenderer(), tenantID).Where(query.And(predicates...)).Build()
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, fmt.Errorf("build identity user query: %w", err)
 	}
@@ -129,8 +129,8 @@ func userDataScopePredicate(scope identitymodel.IdentityDataScopeFilter) query.P
 	return query.Or(predicates...)
 }
 
-func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, item identitymodel.IdentityUser) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) Upsert(ctx context.Context, execer Execer, tenantID string, item identitymodel.IdentityUser) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, i
 	now := s.now()
 	var version int64
 	var createdAt int64
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Columns("version", "created_at").Where(query.Equal("user_id", item.UserID)).Build()
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Columns("version", "created_at").Where(query.Equal("user_id", item.UserID)).Build()
 	if err != nil {
 		return fmt.Errorf("build identity user version query: %w", err)
 	}
@@ -159,7 +159,7 @@ func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, i
 		return existingErr
 	}
 	item.UpdatedAt = now
-	insert := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+	insert := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 		Columns("user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "login_name_key", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at").
 		Values(item.UserID, item.Name, item.GivenName, item.MiddleName, item.FamilyName, item.NamePrefix, item.NameSuffix, item.NativeName, item.NameLocale, item.Email, identitymodel.IdentityLoginNameKey(item.Email), item.Phone, string(item.AccountType), item.Locale, item.Timezone, nullable(item.OrgID), nullable(item.SupportOrgID), nullable(item.ManagerUserID), item.ReportingPath, item.WorkerNo, string(item.WorkerType), string(item.WorkStatus), nullable(item.StartDate), nullable(item.EndDate), string(item.Status), item.Version, timevalue.Millis(item.CreatedAt), timevalue.Millis(item.UpdatedAt))
 
@@ -168,7 +168,7 @@ func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, i
 		return fmt.Errorf("build identity user upsert: %w", err)
 	}
 	if item.Version > 1 {
-		update := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID)
+		update := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID)
 		columns := []string{"user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "login_name_key", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at"}
 		values := []any{item.UserID, item.Name, item.GivenName, item.MiddleName, item.FamilyName, item.NamePrefix, item.NameSuffix, item.NativeName, item.NameLocale, item.Email, identitymodel.IdentityLoginNameKey(item.Email), item.Phone, string(item.AccountType), item.Locale, item.Timezone, nullable(item.OrgID), nullable(item.SupportOrgID), nullable(item.ManagerUserID), item.ReportingPath, item.WorkerNo, string(item.WorkerType), string(item.WorkStatus), nullable(item.StartDate), nullable(item.EndDate), string(item.Status), item.Version, timevalue.Millis(item.CreatedAt), timevalue.Millis(item.UpdatedAt)}
 		for index, column := range columns {
@@ -198,12 +198,12 @@ func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, i
 	return nil
 }
 
-func (s *Store) Create(ctx context.Context, workspaceID string, item identitymodel.IdentityUser) error {
-	return s.CreateWithExecutor(ctx, s.backend.DB(), workspaceID, item)
+func (s *Store) Create(ctx context.Context, tenantID string, item identitymodel.IdentityUser) error {
+	return s.CreateWithExecutor(ctx, s.backend.DB(), tenantID, item)
 }
 
-func (s *Store) CreateWithExecutor(ctx context.Context, execer Execer, workspaceID string, item identitymodel.IdentityUser) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) CreateWithExecutor(ctx context.Context, execer Execer, tenantID string, item identitymodel.IdentityUser) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
@@ -218,7 +218,7 @@ func (s *Store) CreateWithExecutor(ctx context.Context, execer Execer, workspace
 	}
 	now := s.now()
 	item.Version, item.CreatedAt, item.UpdatedAt = 1, now, now
-	insert := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+	insert := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 		Columns("user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "login_name_key", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at").
 		Values(item.UserID, item.Name, item.GivenName, item.MiddleName, item.FamilyName, item.NamePrefix, item.NameSuffix, item.NativeName, item.NameLocale, item.Email, identitymodel.IdentityLoginNameKey(item.Email), item.Phone, string(item.AccountType), item.Locale, item.Timezone, nullable(item.OrgID), nullable(item.SupportOrgID), nullable(item.ManagerUserID), item.ReportingPath, item.WorkerNo, string(item.WorkerType), string(item.WorkStatus), nullable(item.StartDate), nullable(item.EndDate), string(item.Status), item.Version, timevalue.Millis(item.CreatedAt), timevalue.Millis(item.UpdatedAt))
 	statement, arguments, err := insert.Build()
@@ -233,8 +233,8 @@ func (s *Store) CreateWithExecutor(ctx context.Context, execer Execer, workspace
 // row is still at the version validated by the application service and still
 // matches the trusted data scope. Any mismatch is reported as false so the
 // enclosing transaction can roll back all earlier effects.
-func (s *Store) UpdateManyWithExecutorCAS(ctx context.Context, execer Execer, workspaceID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) UpdateManyWithExecutorCAS(ctx context.Context, execer Execer, tenantID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -252,7 +252,7 @@ func (s *Store) UpdateManyWithExecutorCAS(ctx context.Context, execer Execer, wo
 		if !scope.Unrestricted {
 			predicates = append(predicates, userDataScopePredicate(scope))
 		}
-		statement, arguments, buildErr := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+		statement, arguments, buildErr := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 			Set("name", item.Name).Set("given_name", item.GivenName).Set("middle_name", item.MiddleName).
 			Set("family_name", item.FamilyName).Set("name_prefix", item.NamePrefix).Set("name_suffix", item.NameSuffix).
 			Set("native_name", item.NativeName).Set("name_locale", item.NameLocale).Set("email", item.Email).Set("login_name_key", identitymodel.IdentityLoginNameKey(item.Email)).
@@ -281,12 +281,12 @@ func (s *Store) UpdateManyWithExecutorCAS(ctx context.Context, execer Execer, wo
 	return true, nil
 }
 
-func (s *Store) UpdateLocale(ctx context.Context, workspaceID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) UpdateLocale(ctx context.Context, tenantID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
 	}
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Set("locale", locale).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", timevalue.Millis(s.now())).Where(query.And(query.Equal("user_id", userID), query.Equal("version", expectedVersion), query.NotEqual("status", "erased"), query.NotEqual("status", "deleted"))).Build()
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Set("locale", locale).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", timevalue.Millis(s.now())).Where(query.And(query.Equal("user_id", userID), query.Equal("version", expectedVersion), query.NotEqual("status", "erased"), query.NotEqual("status", "deleted"))).Build()
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, fmt.Errorf("build identity user locale update: %w", err)
 	}
@@ -301,17 +301,17 @@ func (s *Store) UpdateLocale(ctx context.Context, workspaceID, userID, locale st
 	if count != 1 {
 		return identitymodel.IdentityUser{}, false, nil
 	}
-	return s.Get(ctx, workspaceID, userID)
+	return s.Get(ctx, tenantID, userID)
 }
 
-func (s *Store) UpsertMany(ctx context.Context, workspaceID string, items []identitymodel.IdentityUser) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) UpsertMany(ctx context.Context, tenantID string, items []identitymodel.IdentityUser) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
 	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
 		for _, item := range items {
-			if err := s.Upsert(ctx, executor, workspaceID, item); err != nil {
+			if err := s.Upsert(ctx, executor, tenantID, item); err != nil {
 				return err
 			}
 		}
@@ -323,15 +323,15 @@ func (s *Store) UpsertMany(ctx context.Context, workspaceID string, items []iden
 	}
 	defer tx.Rollback()
 	for _, item := range items {
-		if err := s.Upsert(ctx, tx, workspaceID, item); err != nil {
+		if err := s.Upsert(ctx, tx, tenantID, item); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func (s *Store) UpdateManyWithinDataScope(ctx context.Context, workspaceID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) UpdateManyWithinDataScope(ctx context.Context, tenantID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -345,7 +345,7 @@ func (s *Store) UpdateManyWithinDataScope(ctx context.Context, workspaceID strin
 		return false, err
 	}
 	defer tx.Rollback()
-	allowed, err := s.UpdateManyWithExecutorWithinDataScope(ctx, tx, workspaceID, items, scope)
+	allowed, err := s.UpdateManyWithExecutorWithinDataScope(ctx, tx, tenantID, items, scope)
 	if err != nil || !allowed {
 		return false, err
 	}
@@ -355,8 +355,8 @@ func (s *Store) UpdateManyWithinDataScope(ctx context.Context, workspaceID strin
 	return true, nil
 }
 
-func (s *Store) UpdateManyWithExecutorWithinDataScope(ctx context.Context, tx *sql.Tx, workspaceID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) UpdateManyWithExecutorWithinDataScope(ctx context.Context, tx *sql.Tx, tenantID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -369,7 +369,7 @@ func (s *Store) UpdateManyWithExecutorWithinDataScope(ctx context.Context, tx *s
 	for index := range items {
 		ids[index] = items[index].UserID
 	}
-	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), workspaceID, ids, scope)
+	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), tenantID, ids, scope)
 	if err != nil {
 		return false, err
 	}
@@ -387,7 +387,7 @@ func (s *Store) UpdateManyWithExecutorWithinDataScope(ctx context.Context, tx *s
 		if !scope.Unrestricted {
 			predicates = append(predicates, userDataScopePredicate(scope))
 		}
-		builder := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+		builder := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 			Set("name", item.Name).
 			Set("given_name", item.GivenName).
 			Set("middle_name", item.MiddleName).
@@ -433,8 +433,8 @@ func (s *Store) UpdateManyWithExecutorWithinDataScope(ctx context.Context, tx *s
 	return true, nil
 }
 
-func (s *Store) Remove(ctx context.Context, workspaceID, userID string) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) Remove(ctx context.Context, tenantID, userID string) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
@@ -444,7 +444,7 @@ func (s *Store) Remove(ctx context.Context, workspaceID, userID string) error {
 	}
 	defer tx.Rollback()
 	for _, table := range []string{"_identity_user_role_assignments", "_identity_credentials", "_identity_external_accounts", "_identity_mfa_factors", "_identity_auth_refresh_tokens"} {
-		statement, arguments, buildErr := query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), table, workspaceID).Where(query.Equal("user_id", userID)).Build()
+		statement, arguments, buildErr := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
 		if buildErr != nil {
 			return fmt.Errorf("build identity user relation delete: %w", buildErr)
 		}
@@ -452,7 +452,7 @@ func (s *Store) Remove(ctx context.Context, workspaceID, userID string) error {
 			return err
 		}
 	}
-	statement, arguments, err := query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"))).Build()
+	statement, arguments, err := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"))).Build()
 	if err != nil {
 		return fmt.Errorf("build identity user delete: %w", err)
 	}
@@ -462,8 +462,8 @@ func (s *Store) Remove(ctx context.Context, workspaceID, userID string) error {
 	return tx.Commit()
 }
 
-func (s *Store) RemoveWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) RemoveWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -476,7 +476,7 @@ func (s *Store) RemoveWithinDataScope(ctx context.Context, workspaceID, userID s
 	if !scope.Unrestricted {
 		predicates = append(predicates, userDataScopePredicate(scope))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Columns("user_id").Where(query.And(predicates...)).Build()
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Columns("user_id").Where(query.And(predicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped identity user delete candidate query: %w", err)
 	}
@@ -487,7 +487,7 @@ func (s *Store) RemoveWithinDataScope(ctx context.Context, workspaceID, userID s
 		return false, err
 	}
 	for _, table := range []string{"_identity_user_role_assignments", "_identity_credentials", "_identity_external_accounts", "_identity_mfa_factors", "_identity_auth_refresh_tokens"} {
-		statement, arguments, buildErr := query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), table, workspaceID).Where(query.Equal("user_id", userID)).Build()
+		statement, arguments, buildErr := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
 		if buildErr != nil {
 			return false, fmt.Errorf("build identity user relation delete: %w", buildErr)
 		}
@@ -495,7 +495,7 @@ func (s *Store) RemoveWithinDataScope(ctx context.Context, workspaceID, userID s
 			return false, err
 		}
 	}
-	statement, arguments, err = query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Where(query.And(predicates...)).Build()
+	statement, arguments, err = query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Where(query.And(predicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build identity user delete: %w", err)
 	}
@@ -516,12 +516,12 @@ func (s *Store) RemoveWithinDataScope(ctx context.Context, workspaceID, userID s
 	return true, nil
 }
 
-func (s *Store) SetStatus(ctx context.Context, workspaceID, userID string, status identitymodel.IdentityStatus) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) SetStatus(ctx context.Context, tenantID, userID string, status identitymodel.IdentityStatus) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Set("status", string(status)).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", timevalue.Millis(s.now())).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"), query.NotEqual("status", "deleted"))).Build()
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Set("status", string(status)).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", timevalue.Millis(s.now())).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"), query.NotEqual("status", "deleted"))).Build()
 	if err != nil {
 		return fmt.Errorf("build identity user status update: %w", err)
 	}
@@ -536,8 +536,8 @@ func (s *Store) SetStatus(ctx context.Context, workspaceID, userID string, statu
 	return err
 }
 
-func (s *Store) SetStatusWithinDataScope(ctx context.Context, workspaceID, userID string, status identitymodel.IdentityStatus, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) SetStatusWithinDataScope(ctx context.Context, tenantID, userID string, status identitymodel.IdentityStatus, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -546,7 +546,7 @@ func (s *Store) SetStatusWithinDataScope(ctx context.Context, workspaceID, userI
 		return false, err
 	}
 	defer tx.Rollback()
-	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), workspaceID, []string{userID}, scope)
+	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), tenantID, []string{userID}, scope)
 	if err != nil || !allowed {
 		return false, err
 	}
@@ -554,7 +554,7 @@ func (s *Store) SetStatusWithinDataScope(ctx context.Context, workspaceID, userI
 	if !scope.Unrestricted {
 		predicates = append(predicates, userDataScopePredicate(scope))
 	}
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Set("status", string(status)).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", timevalue.Millis(s.now())).Where(query.And(predicates...)).Build()
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Set("status", string(status)).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", timevalue.Millis(s.now())).Where(query.And(predicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build identity user status update: %w", err)
 	}
@@ -572,8 +572,8 @@ func (s *Store) SetStatusWithinDataScope(ctx context.Context, workspaceID, userI
 	return true, nil
 }
 
-func (s *Store) DisableWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) DisableWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return 0, false, err
 	}
@@ -582,7 +582,7 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, workspaceID, userID 
 		return 0, false, err
 	}
 	defer tx.Rollback()
-	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), workspaceID, []string{userID}, scope)
+	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), tenantID, []string{userID}, scope)
 	if err != nil || !allowed {
 		return 0, false, err
 	}
@@ -591,7 +591,7 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, workspaceID, userID 
 		predicates = append(predicates, userDataScopePredicate(scope))
 	}
 	now := s.now()
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 		Set("status", string(identitymodel.IdentityStatusDisabled)).
 		SetExpression("version", query.Add(query.Column("version"), query.Value(1))).
 		Set("updated_at", timevalue.Millis(now)).
@@ -611,7 +611,7 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, workspaceID, userID 
 	if changed != 1 {
 		return 0, false, nil
 	}
-	statement, arguments, err = query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", workspaceID).
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
 		Set("revoked_at", timevalue.Millis(now)).
 		Set("updated_at", timevalue.Millis(now)).
 		Where(query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))).
@@ -633,11 +633,11 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, workspaceID, userID 
 	return int(revokedCount), true, nil
 }
 
-func selectUsers(renderer ormdialect.Renderer, workspaceID string) *query.SelectBuilder {
-	return query.NewWorkspaceSelectBuilder(renderer, "_identity_users", workspaceID).Columns("id", "user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at")
+func selectUsers(renderer ormdialect.Renderer, tenantID string) *query.SelectBuilder {
+	return query.NewTenantSelectBuilder(renderer, "_identity_users", tenantID).Columns("id", "user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at")
 }
 
-func scopedUserMutationCandidatesExist(ctx context.Context, tx *sql.Tx, renderer ormdialect.Renderer, workspaceID string, userIDs []string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func scopedUserMutationCandidatesExist(ctx context.Context, tx *sql.Tx, renderer ormdialect.Renderer, tenantID string, userIDs []string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	if len(userIDs) == 0 {
 		return true, nil
 	}
@@ -658,7 +658,7 @@ func scopedUserMutationCandidatesExist(ctx context.Context, tx *sql.Tx, renderer
 	if !scope.Unrestricted {
 		predicates = append(predicates, userDataScopePredicate(scope))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(renderer, "_identity_users", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(renderer, "_identity_users", tenantID).
 		Columns("user_id").
 		Where(query.And(predicates...)).
 		Build()
@@ -705,8 +705,8 @@ func nullable(value string) any {
 	}
 	return value
 }
-func workspace(value string) (string, error) {
-	id, err := identitymodel.NewWorkspaceID(value)
+func tenant(value string) (string, error) {
+	id, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
@@ -725,39 +725,39 @@ func loginNameWriteError(err error) error {
 }
 
 // GlobalLoginNameAvailable is an installation-level seed validation query. It
-// returns no other workspace's account details; the unique index is authoritative.
-func (s *Store) GlobalLoginNameAvailable(ctx context.Context, workspaceID, userID, login string) (bool, error) {
+// returns no other tenant's account details; the unique index is authoritative.
+func (s *Store) GlobalLoginNameAvailable(ctx context.Context, tenantID, userID, login string) (bool, error) {
 	key := identitymodel.IdentityLoginNameKey(login)
 	if key == nil {
 		return true, nil
 	}
-	statement, args, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_users").Columns("workspace_id", "user_id").Where(query.Equal("login_name_key", key)).Limit(1).Build()
+	statement, args, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_users").Columns("tenant_id", "user_id").Where(query.Equal("login_name_key", key)).Limit(1).Build()
 	if err != nil {
 		return false, err
 	}
-	var foundWorkspace, foundUser string
-	err = s.backend.QueryIdentityRowContext(ctx, statement, args...).Scan(&foundWorkspace, &foundUser)
+	var foundTenant, foundUser string
+	err = s.backend.QueryIdentityRowContext(ctx, statement, args...).Scan(&foundTenant, &foundUser)
 	if err == sql.ErrNoRows {
 		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return foundWorkspace == workspaceID && foundUser == userID, nil
+	return foundTenant == tenantID && foundUser == userID, nil
 }
 
-// GlobalLoginWorkspace resolves the sole Workspace owning a login name before
+// GlobalLoginTenant resolves the sole Tenant owning a login name before
 // authentication. Login names are installation-unique; the user ID fallback is
 // accepted only when it also identifies exactly one account.
-func (s *Store) GlobalLoginWorkspace(ctx context.Context, login string) (string, bool, error) {
+func (s *Store) GlobalLoginTenant(ctx context.Context, login string) (string, bool, error) {
 	key := identitymodel.IdentityLoginNameKey(login)
 	if key == nil {
 		return "", false, nil
 	}
 	statement, args, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_users").
-		Columns("workspace_id").
+		Columns("tenant_id").
 		Where(query.Or(query.Equal("login_name_key", key), query.Equal("user_id", strings.TrimSpace(login)))).
-		OrderBy(query.Ascending("workspace_id")).
+		OrderBy(query.Ascending("tenant_id")).
 		Limit(2).
 		Build()
 	if err != nil {
@@ -768,20 +768,20 @@ func (s *Store) GlobalLoginWorkspace(ctx context.Context, login string) (string,
 		return "", false, err
 	}
 	defer rows.Close()
-	workspaceID := ""
+	tenantID := ""
 	for rows.Next() {
 		var candidate string
 		if err := rows.Scan(&candidate); err != nil {
 			return "", false, err
 		}
 		candidate = strings.TrimSpace(candidate)
-		if workspaceID != "" && workspaceID != candidate {
+		if tenantID != "" && tenantID != candidate {
 			return "", false, nil
 		}
-		workspaceID = candidate
+		tenantID = candidate
 	}
 	if err := rows.Err(); err != nil {
 		return "", false, err
 	}
-	return workspaceID, workspaceID != "", nil
+	return tenantID, tenantID != "", nil
 }

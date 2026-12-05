@@ -242,7 +242,7 @@ type ReconciliationAction struct {
 func IdentityRestoreReconciliationPlan() []ReconciliationAction {
 	return []ReconciliationAction{
 		{Table: sharedoperation.TableName, Action: "release_expired_identity_operation_lease", Guard: "owner = 'identity' AND kind IN ('identity.authoring', 'identity.auth_mutation') AND status = 'started' AND lease_expires_at <= restored_at"},
-		{Table: sharedoperation.ControlTableName, Action: "preserve_active_cutover_fence", Guard: "system_purpose = 'workspace_control' AND control_kind = 'write_fence' AND state = 'active'"},
+		{Table: sharedoperation.ControlTableName, Action: "preserve_active_cutover_fence", Guard: "system_purpose = 'tenant_control' AND control_kind = 'write_fence' AND state = 'active'"},
 		{Table: "_identity_auth_login_transactions", Action: "expire_stale_unconsumed_login_transaction", Guard: "consumed_at IS NULL AND expires_at <= restored_at"},
 		{Table: "_identity_auth_authorization_codes", Action: "expire_stale_unconsumed_authorization_code", Guard: "consumed_at IS NULL AND expires_at <= restored_at"},
 		{Table: "_identity_auth_refresh_tokens", Action: "preserve_revocation_chain", Guard: "revoked_at IS NOT NULL OR replaced_by_id IS NOT NULL"},
@@ -277,7 +277,7 @@ func (e DrillEvidence) Validate() error {
 	if !allowed[e.Scenario] {
 		return fmt.Errorf("drill.scenario_invalid")
 	}
-	for _, required := range []string{"checksum", "schema", "critical_tables", "workspace_counts", "subject_counts", "role_assignments", "catalog_hashes", "session_disposition", "no_secret_export"} {
+	for _, required := range []string{"checksum", "schema", "critical_tables", "tenant_counts", "subject_counts", "role_assignments", "catalog_hashes", "session_disposition", "no_secret_export"} {
 		if !e.Checks[required] {
 			return fmt.Errorf("drill.check_failed: %s", required)
 		}

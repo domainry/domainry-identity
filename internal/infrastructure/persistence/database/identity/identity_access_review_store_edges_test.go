@@ -10,7 +10,7 @@ import (
 
 var accessReviewOperationColumns = []string{"id", "operation_id", "resource_id", "request_fingerprint", "requested_by", "result_json", "created_at", "status"}
 
-const accessReviewReceiptJSON = `{"operation_id":"receipt","workspace_id":"workspace","item_id":"item","idempotency_key":"key","request_fingerprint":"fingerprint","item":{"review_item_id":"item","created_at":1700000000000,"updated_at":1700000000000},"created_at":1700000000000}`
+const accessReviewReceiptJSON = `{"operation_id":"receipt","tenant_id":"tenant","item_id":"item","idempotency_key":"key","request_fingerprint":"fingerprint","item":{"review_item_id":"item","created_at":1700000000000,"updated_at":1700000000000},"created_at":1700000000000}`
 
 func accessReviewOperationRow(fingerprint, resultJSON string) []driver.Value {
 	return []driver.Value{int64(1), "receipt", "item", fingerprint, "reviewer", resultJSON, int64(1_700_000_000_000), "succeeded"}
@@ -51,7 +51,7 @@ func accessReviewAssignmentRow() []driver.Value {
 
 func validAccessReviewMutation(decision identitymodel.IdentityAccessReviewDecision) identitymodel.IdentityAccessReviewDecisionMutation {
 	return identitymodel.IdentityAccessReviewDecisionMutation{
-		WorkspaceID: "workspace", ItemID: "item", ReviewerID: "reviewer", RequestFingerprint: "fingerprint",
+		TenantID: "tenant", ItemID: "item", ReviewerID: "reviewer", RequestFingerprint: "fingerprint",
 		Request: identitymodel.IdentityAccessReviewDecisionRequest{
 			Decision: decision, ExpectedVersion: 1, IdempotencyKey: "key", Reason: "reason",
 		},
@@ -60,7 +60,7 @@ func validAccessReviewMutation(decision identitymodel.IdentityAccessReviewDecisi
 
 func TestCreateIdentityAccessReviewFailureStages(t *testing.T) {
 	review := identitymodel.IdentityAccessReview{
-		ReviewID: "review", WorkspaceID: "workspace", CreatedBy: "creator",
+		ReviewID: "review", TenantID: "tenant", CreatedBy: "creator",
 		Items: []identitymodel.IdentityAccessReviewItem{{ReviewItemID: "item", PriorityReasons: []string{"reason"}}},
 	}
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
@@ -95,7 +95,7 @@ func TestListIdentityAccessReviewsFailureStages(t *testing.T) {
 		},
 	} {
 		store, closeDB := scriptedSQLIdentity(state)
-		if _, err := store.ListIdentityAccessReviews(t.Context(), "workspace", " open "); err == nil {
+		if _, err := store.ListIdentityAccessReviews(t.Context(), "tenant", " open "); err == nil {
 			t.Fatal("review list failure ignored")
 		}
 		closeDB()
@@ -113,7 +113,7 @@ func TestIdentityAccessReviewLoaderEdges(t *testing.T) {
 		{querySteps: []identitySQLQueryStep{{columns: itemColumns, rows: [][]driver.Value{itemRow}}}},
 	} {
 		store, closeDB := scriptedSQLIdentity(state)
-		item, found, err := store.GetIdentityAccessReviewItem(t.Context(), "workspace", "item")
+		item, found, err := store.GetIdentityAccessReviewItem(t.Context(), "tenant", "item")
 		closeDB()
 		if err == nil && found && item.ReviewItemID != "item" {
 			t.Fatalf("item=%#v found=%v err=%v", item, found, err)
@@ -124,7 +124,7 @@ func TestIdentityAccessReviewLoaderEdges(t *testing.T) {
 		store, closeDB := scriptedAccessReviewOperations(&identitySQLState{querySteps: []identitySQLQueryStep{{
 			columns: accessReviewOperationColumns, rows: [][]driver.Value{accessReviewOperationRow("fingerprint", resultJSON)},
 		}}})
-		receipt, found, err := store.GetIdentityAccessReviewDecisionReceipt(t.Context(), "workspace", "item", "key")
+		receipt, found, err := store.GetIdentityAccessReviewDecisionReceipt(t.Context(), "tenant", "item", "key")
 		if resultJSON == "{" && err == nil {
 			t.Fatal("invalid receipt JSON accepted")
 		}
@@ -134,7 +134,7 @@ func TestIdentityAccessReviewLoaderEdges(t *testing.T) {
 		closeDB()
 	}
 	store, closeDB := scriptedAccessReviewOperations(&identitySQLState{})
-	if _, found, err := store.GetIdentityAccessReviewDecisionReceipt(t.Context(), "workspace", "item", "key"); err != nil || found {
+	if _, found, err := store.GetIdentityAccessReviewDecisionReceipt(t.Context(), "tenant", "item", "key"); err != nil || found {
 		t.Fatalf("missing receipt found=%v err=%v", found, err)
 	}
 	closeDB()
@@ -147,7 +147,7 @@ func TestIdentityAccessReviewAssignmentAndRoleLoaderEdges(t *testing.T) {
 		{querySteps: []identitySQLQueryStep{{columns: accessReviewAssignmentColumns(), rows: [][]driver.Value{accessReviewAssignmentRow()}}}},
 	} {
 		store, closeDB := scriptedSQLIdentity(state)
-		assignment, found, err := store.loadIdentityAccessReviewAssignment(t.Context(), store.db, "workspace", "user", "role")
+		assignment, found, err := store.loadIdentityAccessReviewAssignment(t.Context(), store.db, "tenant", "user", "role")
 		closeDB()
 		if err == nil && found && assignment.UserID != "user" {
 			t.Fatalf("assignment=%#v", assignment)
@@ -160,7 +160,7 @@ func TestIdentityAccessReviewAssignmentAndRoleLoaderEdges(t *testing.T) {
 		{querySteps: []identitySQLQueryStep{{columns: roleColumns, rows: [][]driver.Value{{int64(1), "role", "key", "Role", "", "active"}}}}},
 	} {
 		store, closeDB := scriptedSQLIdentity(state)
-		role, found, err := store.loadIdentityAccessReviewRole(t.Context(), store.db, "workspace", "role")
+		role, found, err := store.loadIdentityAccessReviewRole(t.Context(), store.db, "tenant", "role")
 		closeDB()
 		if err == nil && found && role.RoleID != "role" {
 			t.Fatalf("role=%#v", role)
@@ -273,7 +273,7 @@ func TestListIdentityAccessReviewItemsEdges(t *testing.T) {
 		{queryFailAt: 2, failure: errProfileBindingSQL, querySteps: []identitySQLQueryStep{{columns: []string{"id"}, rows: [][]driver.Value{{"item"}}}}},
 	} {
 		store, closeDB := scriptedSQLIdentity(state)
-		if _, err := store.listIdentityAccessReviewItems(t.Context(), "workspace", "review"); err == nil {
+		if _, err := store.listIdentityAccessReviewItems(t.Context(), "tenant", "review"); err == nil {
 			t.Fatal("item list failure ignored")
 		}
 		closeDB()
@@ -282,7 +282,7 @@ func TestListIdentityAccessReviewItemsEdges(t *testing.T) {
 		{columns: []string{"id"}, rows: [][]driver.Value{{"missing"}}},
 		{},
 	}})
-	items, err := store.listIdentityAccessReviewItems(t.Context(), "workspace", "review")
+	items, err := store.listIdentityAccessReviewItems(t.Context(), "tenant", "review")
 	if err != nil || len(items) != 0 {
 		t.Fatalf("missing listed item result=%#v err=%v", items, err)
 	}

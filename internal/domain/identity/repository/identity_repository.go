@@ -72,7 +72,7 @@ type IdentityUserDataScopeSearchRepository interface {
 }
 
 // IdentityUserRoleAssignmentDataScopeRepository scopes the assignment
-// relation through its target user. Role definitions are workspace templates;
+// relation through its target user. Role definitions are tenant templates;
 // they deliberately do not carry organization ownership of their own.
 type IdentityUserRoleAssignmentDataScopeReader interface {
 	ListIdentityUserRoleAssignmentsWithinDataScope(context.Context, string, string, identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error)
@@ -189,7 +189,7 @@ type IdentityHandlerDeliveryRepository interface {
 // IdentityOrganizationUnitDeliveryRepository persists lifecycle receipts and
 // concurrency evidence. Canonical organization facts remain in
 // _identity_organization_units and every operation is bound to a persisted
-// hierarchy in the same Workspace.
+// hierarchy in the same Tenant.
 type IdentityOrganizationUnitDeliveryRepository interface {
 	LockIdentityOrganizationUnitDeliveryParent(context.Context, string, string) (identitymodel.IdentityOrganizationUnit, bool, error)
 	GetIdentityOrganizationUnitDeliveryReceipt(context.Context, string, string) (identitymodel.IdentityOrganizationUnitDeliveryReceipt, bool, error)
@@ -199,12 +199,12 @@ type IdentityOrganizationUnitDeliveryRepository interface {
 	ExecuteIdentityOrganizationUnitDelivery(context.Context, identitymodel.IdentityOrganizationUnitDeliveryMutation) (identitymodel.IdentityOrganizationUnitDeliveryReceipt, error)
 }
 
-// IdentityWorkspaceUsageRepository returns grouped account dimensions for a
-// bounded, authority-selected Workspace page in one query. It never loads
-// user projections or performs per-Workspace reads.
-type IdentityWorkspaceUsageRepository interface {
-	CountIdentityWorkspaceUsage(context.Context, []string) ([]identitymodel.IdentityWorkspaceUsageGroup, error)
-	CountIdentityWorkspaceActiveHumanAccountsWithActiveRole(context.Context, []string) ([]identitymodel.IdentityWorkspaceActiveHumanRoleCount, error)
+// IdentityTenantUsageRepository returns grouped account dimensions for a
+// bounded, authority-selected Tenant page in one query. It never loads
+// user projections or performs per-Tenant reads.
+type IdentityTenantUsageRepository interface {
+	CountIdentityTenantUsage(context.Context, []string) ([]identitymodel.IdentityTenantUsageGroup, error)
+	CountIdentityTenantActiveHumanAccountsWithActiveRole(context.Context, []string) ([]identitymodel.IdentityTenantActiveHumanRoleCount, error)
 }
 
 type IdentityRoleAuthorizationCommit struct {

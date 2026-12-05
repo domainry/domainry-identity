@@ -13,51 +13,51 @@ import (
 	identitypolicy "github.com/domainry/domainry-identity/internal/domain/identity/policy"
 )
 
-func (s *AuthDomainService) issueSession(ctx context.Context, workspaceID string, user identitymodel.IdentityUser) (authmodel.AuthSession, error) {
-	return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, s.audience, passwordAuthenticationContext())
+func (s *AuthDomainService) issueSession(ctx context.Context, tenantID string, user identitymodel.IdentityUser) (authmodel.AuthSession, error) {
+	return s.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, s.audience, passwordAuthenticationContext())
 }
 
-func (s *AuthDomainService) issueSessionForAudience(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, audience string) (authmodel.AuthSession, error) {
-	return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, audience, passwordAuthenticationContext())
+func (s *AuthDomainService) issueSessionForAudience(ctx context.Context, tenantID string, user identitymodel.IdentityUser, audience string) (authmodel.AuthSession, error) {
+	return s.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, audience, passwordAuthenticationContext())
 }
 
-func (s *AuthDomainService) issueSessionForAudienceWithAuthentication(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, audience string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, error) {
-	return s.issueSessionForAudienceWithIDAndAuthentication(ctx, workspaceID, user, "", audience, authentication)
+func (s *AuthDomainService) issueSessionForAudienceWithAuthentication(ctx context.Context, tenantID string, user identitymodel.IdentityUser, audience string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, error) {
+	return s.issueSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, "", audience, authentication)
 }
 
-func (s *AuthDomainService) issueSessionWithID(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, sessionID string) (authmodel.AuthSession, error) {
-	return s.issueSessionForAudienceWithIDAndAuthentication(ctx, workspaceID, user, sessionID, s.audience, passwordAuthenticationContext())
+func (s *AuthDomainService) issueSessionWithID(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID string) (authmodel.AuthSession, error) {
+	return s.issueSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, sessionID, s.audience, passwordAuthenticationContext())
 }
 
-func (s *AuthDomainService) issueSessionForAudienceWithID(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, sessionID, audience string) (authmodel.AuthSession, error) {
-	return s.issueSessionForAudienceWithIDAndAuthentication(ctx, workspaceID, user, sessionID, audience, passwordAuthenticationContext())
+func (s *AuthDomainService) issueSessionForAudienceWithID(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID, audience string) (authmodel.AuthSession, error) {
+	return s.issueSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, sessionID, audience, passwordAuthenticationContext())
 }
 
-func (s *AuthDomainService) issueSessionForAudienceWithIDAndAuthentication(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, sessionID, audience string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, error) {
-	session, refreshRecord, err := s.prepareSessionForAudienceWithIDAndAuthentication(ctx, workspaceID, user, sessionID, audience, authentication)
+func (s *AuthDomainService) issueSessionForAudienceWithIDAndAuthentication(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID, audience string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, error) {
+	session, refreshRecord, err := s.prepareSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, sessionID, audience, authentication)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	if err := s.identityStore.CreateAuthRefreshToken(ctx, workspaceID, refreshRecord); err != nil {
+	if err := s.identityStore.CreateAuthRefreshToken(ctx, tenantID, refreshRecord); err != nil {
 		return authmodel.AuthSession{}, err
 	}
 	return session, nil
 }
 
-func (s *AuthDomainService) prepareSessionWithID(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, sessionID string) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
-	return s.prepareSessionForAudienceWithIDAndAuthentication(ctx, workspaceID, user, sessionID, s.audience, passwordAuthenticationContext())
+func (s *AuthDomainService) prepareSessionWithID(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID string) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
+	return s.prepareSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, sessionID, s.audience, passwordAuthenticationContext())
 }
 
-func (s *AuthDomainService) prepareSessionForAudienceWithID(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, sessionID, audience string) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
-	return s.prepareSessionForAudienceWithIDAndAuthentication(ctx, workspaceID, user, sessionID, audience, passwordAuthenticationContext())
+func (s *AuthDomainService) prepareSessionForAudienceWithID(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID, audience string) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
+	return s.prepareSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, sessionID, audience, passwordAuthenticationContext())
 }
 
-func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx context.Context, workspaceID string, user identitymodel.IdentityUser, sessionID, audience string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID, audience string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
 	}
-	workspaceID = workspace.String()
+	tenantID = tenant.String()
 	if reconciler, ok := s.identity.(authcontract.AuthSystemManagedRoleReconciler); ok {
 		if err := reconciler.ReconcileSystemManagedBusinessRoles(ctx, user.UserID); err != nil {
 			return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
@@ -71,13 +71,13 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
 	}
-	mustChangePassword, err := s.RequiresPasswordChange(ctx, workspaceID, user.UserID)
+	mustChangePassword, err := s.RequiresPasswordChange(ctx, tenantID, user.UserID)
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
 	}
 	now := time.Now()
 	authentication = normalizeAuthenticationContext(authentication, now)
-	authenticatedProvider, providerSubject, err := s.resolveAuthenticatedExternalIdentity(ctx, workspaceID, user.UserID, authentication)
+	authenticatedProvider, providerSubject, err := s.resolveAuthenticatedExternalIdentity(ctx, tenantID, user.UserID, authentication)
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
 	}
@@ -105,7 +105,7 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 	}
 	claims := authmodel.AuthClaims{
 		Issuer: s.issuer, Audience: audience, Subject: user.UserID,
-		WorkspaceID: workspaceID, SessionID: sessionID,
+		TenantID: tenantID, SessionID: sessionID,
 		AuthorizationRevision: principal.AuthorizationRevision,
 		AuthenticationTime:    authentication.AuthenticationTime, AuthenticationMethods: authentication.Methods, AssuranceLevel: authentication.AssuranceLevel,
 		AuthenticatedProvider: authenticatedProvider, ProviderSubject: providerSubject,
@@ -133,7 +133,7 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 	return authmodel.AuthSession{
 		SessionID: sessionID,
 
-		WorkspaceID:           claims.WorkspaceID,
+		TenantID:              claims.TenantID,
 		AccessToken:           accessToken,
 		RefreshToken:          refreshToken,
 		TokenType:             "Bearer",
@@ -149,7 +149,7 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 	}, refreshRecord, nil
 }
 
-func (s *AuthDomainService) resolveAuthenticatedExternalIdentity(ctx context.Context, workspaceID, userID string, authentication authmodel.AuthenticationContext) (string, string, error) {
+func (s *AuthDomainService) resolveAuthenticatedExternalIdentity(ctx context.Context, tenantID, userID string, authentication authmodel.AuthenticationContext) (string, string, error) {
 	provider := normalizeProvider(authentication.AuthenticatedProvider)
 	subject := strings.TrimSpace(authentication.ProviderSubject)
 	if provider != "" || subject != "" {
@@ -161,7 +161,7 @@ func (s *AuthDomainService) resolveAuthenticatedExternalIdentity(ctx context.Con
 	if !authMethodPresent(authentication.Methods, "wechat_mini_program") {
 		return "", "", nil
 	}
-	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, workspaceID, userID)
+	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, tenantID, userID)
 	if err != nil {
 		return "", "", err
 	}
@@ -219,11 +219,11 @@ func normalizeAuthenticationContext(value authmodel.AuthenticationContext, now t
 // IssueSessionForUser signs a new session from current Identity and credential
 // facts. It is used after security mutations so callers never keep using the
 // pre-mutation token pair.
-func (s *AuthDomainService) IssueSessionForUser(ctx context.Context, workspaceID, userID string) (authmodel.AuthSession, error) {
-	return s.IssueSessionForUserAndAudience(ctx, workspaceID, userID, s.audience)
+func (s *AuthDomainService) IssueSessionForUser(ctx context.Context, tenantID, userID string) (authmodel.AuthSession, error) {
+	return s.IssueSessionForUserAndAudience(ctx, tenantID, userID, s.audience)
 }
 
-func (s *AuthDomainService) IssueSessionForUserAndAudience(ctx context.Context, workspaceID, userID, audience string) (authmodel.AuthSession, error) {
+func (s *AuthDomainService) IssueSessionForUserAndAudience(ctx context.Context, tenantID, userID, audience string) (authmodel.AuthSession, error) {
 	user, ok, err := s.identity.UserByID(ctx, userID)
 	if err != nil {
 		return authmodel.AuthSession{}, err
@@ -231,5 +231,5 @@ func (s *AuthDomainService) IssueSessionForUserAndAudience(ctx context.Context, 
 	if !ok || user.Status != identitymodel.IdentityStatusActive {
 		return authmodel.AuthSession{}, forbidden("auth.user_disabled")
 	}
-	return s.issueSessionForAudience(ctx, workspaceID, user, audience)
+	return s.issueSessionForAudience(ctx, tenantID, user, audience)
 }

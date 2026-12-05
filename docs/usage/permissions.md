@@ -8,7 +8,7 @@
 
 | Business requirement | Data scope | Runtime row boundary | Do not choose it when |
 | --- | --- | --- | --- |
-| A central finance or audit Role works across all matching rows in one Workspace. | `all` | Workspace isolation and caller filters still apply, but no narrower Role predicate is added. | Ownership is unclear or access is intended to cross Workspaces. |
+| A central finance or audit Role works across all matching rows in one Tenant. | `all` | Tenant isolation and caller filters still apply, but no narrower Role predicate is added. | Ownership is unclear or access is intended to cross Tenants. |
 | Sales representatives update only records they own while regional managers read one organization subtree. | `owner` for the representative; `org_child` for the manager | `owner` matches immutable `owner_user_id`; `org_child` matches the principal's Identity-issued organization subtree. | “Owner” means a mutable assignee, or the manager needs personnel reporting-line rather than organization-tree access. |
 | Store staff work only with orders owned by their own store. | `org` | `owner_org_id` equals the principal's current organization. | The Role also needs child stores or a separately assigned service organization. |
 | A regional manager reads the region and all descendant stores. | `org_child` | `owner_org_id` belongs to the principal's current organization subtree. | Direct reports are not represented by that organization tree. |
@@ -30,7 +30,7 @@ Do not infer authorization from menu visibility, Role name, seniority, or fronte
 3. Choose exactly one built-in `data_scope` (`all`, `owner`, `org`, `org_child`, or `target_org`) when it expresses the boundary. Otherwise declare exactly one closed `data_policy`; never set both.
 4. A `data_policy` is a bounded AST: boolean `and`/`or`/`not`, or an `eq`/`in` leaf with at most three acyclic `forward`/`reverse` relation segments, one schema-bound field, and one allowlisted subject claim. It cannot contain literals, SQL, request context, callbacks, or arbitrary claims.
 5. Declare the Role in `domainry.model/v3`; Identity owns live users and assignments, while Runtime evaluates the exact grant on every request.
-6. If one human Role is the initial Workspace administrator, reference that Role from `project.initial_workspace_administrator_role`; Runtime owns Workspace creation and first assignment.
+6. If one human Role is the initial Tenant administrator, reference that Role from `project.initial_tenant_administrator_role`; Runtime owns Tenant creation and first assignment.
 7. Verify one allowed call, one call without the exact permission, one out-of-scope row, and unchanged durable state after a rejected write.
 
 ## Adaptation cookbook
@@ -43,7 +43,7 @@ Do not infer authorization from menu visibility, Role name, seniority, or fronte
 | Shared support serves one sales region while remaining in the Support organization. | `customer.read;target_org` | Identity assigns a trusted support root; Runtime derives its subtree. Keep the actor's real home organization unchanged. | Changing the actor's home organization, accepting a caller-selected organization ID, or silently using `all`. |
 | An order is readable only when its related customer belongs to the actor's organization subtree. | Relational `data_policy` | On `order.read`, follow `customer_id` forward to `customer`, then compare `organization_id` with `org_scope_ids` using `in`; Runtime and Identity both validate the relation path. | Loading all orders and filtering in application code, embedding SQL, or trusting a caller-supplied organization list. |
 | A sensitive note is readable but never writable or exportable by one Role. | Exact field policy plus the Object permission | Grant Object access and separately publish the field's read/write/export/masking policy through Identity's field-permission contract. | Treating menu visibility or Object read permission as field authority. |
-| Every new Workspace needs the same first human administrator Role. | `project.initial_workspace_administrator_role` referencing a declared Role | Declare the reviewed Role once and let Runtime provision and assign it idempotently when the Workspace is created. | Creating a tenant Object, provisioning users in a Handler, or making a service Role the human administrator. |
+| Every new Tenant needs the same first human administrator Role. | `project.initial_tenant_administrator_role` referencing a declared Role | Declare the reviewed Role once and let Runtime provision and assign it idempotently when the Tenant is created. | Creating a tenant Object, provisioning users in a Handler, or making a service Role the human administrator. |
 
 ## Example
 
@@ -51,10 +51,10 @@ Do not infer authorization from menu visibility, Role name, seniority, or fronte
 {
   "schema_version": "domainry.model/v3",
   "project": {
-    "initial_workspace_administrator_role": "workspace_admin"
+    "initial_tenant_administrator_role": "tenant_admin"
   },
   "roles": [
-    {"key":"workspace_admin","name":"Workspace administrator","audience":"user","assignment_mode":"manual","permissions":[{"permission_key":"lead.read","data_scope":"all"},{"permission_key":"lead.update","data_scope":"all"}]},
+    {"key":"tenant_admin","name":"Tenant administrator","audience":"user","assignment_mode":"manual","permissions":[{"permission_key":"lead.read","data_scope":"all"},{"permission_key":"lead.update","data_scope":"all"}]},
     {"key":"sales_rep","name":"Sales representative","audience":"user","assignment_mode":"manual","permissions":[{"permission_key":"lead.read","data_scope":"owner"},{"permission_key":"lead.update","data_scope":"owner"}]},
     {"key":"store_operator","name":"Store operator","audience":"user","assignment_mode":"manual","permissions":[{"permission_key":"sales_order.read","data_scope":"org"},{"permission_key":"sales_order.update","data_scope":"org"}]},
     {"key":"regional_manager","name":"Regional manager","audience":"user","assignment_mode":"manual","permissions":[{"permission_key":"lead.read","data_scope":"org_child"}]},

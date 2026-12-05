@@ -33,10 +33,10 @@ func (w *authProviderEdgeWriter) UpsertAuthProviderCredential(_ context.Context,
 func TestAuthProviderSaveSetupEdges(t *testing.T) {
 	config := map[string]any{"key": "oidc", "type": "oidc", "issuer": "issuer", "auth_url": "auth", "token_url": "token", "userinfo_url": "user-info", "scope": "openid", "redirect_url": "redirect"}
 	principal := authMutationPrincipal()
-	invalidWorkspace := principal
-	invalidWorkspace.WorkspaceID = " "
-	if _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, invalidWorkspace); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("invalid workspace error=%v", err)
+	invalidTenant := principal
+	invalidTenant.TenantID = " "
+	if _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, invalidTenant); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("invalid tenant error=%v", err)
 	}
 	nonAdmin := principal
 	nonAdmin.Role.Permissions = nil

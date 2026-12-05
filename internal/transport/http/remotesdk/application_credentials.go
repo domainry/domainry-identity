@@ -14,7 +14,7 @@ import (
 )
 
 // ApplicationCredentialRegistry authenticates one Runtime application within
-// one workspace. A credential is never a global Identity service
+// one tenant. A credential is never a global Identity service
 // password: changing the request scope cannot expand the credential's access.
 type ApplicationCredentialRegistry struct {
 	credentials       []applicationCredential
@@ -28,7 +28,7 @@ type ApplicationCredentialRegistry struct {
 
 type applicationCredential struct {
 	credentialID     string
-	workspaceID      identitysdk.WorkspaceID
+	tenantID         identitysdk.TenantID
 	applicationKey   identitysdk.ApplicationKey
 	sourceOwners     map[string]struct{}
 	serviceAudiences map[string]struct{}
@@ -38,7 +38,7 @@ type applicationCredential struct {
 }
 
 // globalApplicationCredential authenticates one explicitly registered SaaS
-// application across tenant workspaces. It is only accepted by the
+// application across tenant tenants. It is only accepted by the
 // application-service token exchange route, is capped by an exact audience and
 // grant policy, and never authorizes permission reconciliation or user access.
 type globalApplicationCredential struct {
@@ -57,13 +57,13 @@ type ApplicationCredentialDecision struct {
 	Remaining            int
 	ResetAt              time.Time
 	CredentialID         string
-	WorkspaceID          identitysdk.WorkspaceID
+	TenantID             identitysdk.TenantID
 	ApplicationKey       identitysdk.ApplicationKey
 	ServicePolicyAllowed bool
 }
 
 // NewApplicationCredentialRegistry builds a registry from configuration keys
-// formatted as workspace/application#credential-id. An omitted credential ID
+// formatted as tenant/application#credential-id. An omitted credential ID
 // means "default". Each path segment is URL
 // path-escaped so identifiers containing '/' remain unambiguous. Multiple IDs
 // for the same scope support overlap during credential rotation.
@@ -90,7 +90,7 @@ func NewApplicationCredentialRegistry(values map[string]string, permissionOwners
 	sort.Strings(configuredScopes)
 	for _, configuredScope := range configuredScopes {
 		rawCredential := values[configuredScope]
-		credentialID, workspaceID, applicationKey, err := parseApplicationCredentialScope(configuredScope)
+		credentialID, tenantID, applicationKey, err := parseApplicationCredentialScope(configuredScope)
 		if err != nil {
 			return nil, err
 		}
@@ -103,18 +103,18 @@ func NewApplicationCredentialRegistry(values map[string]string, permissionOwners
 			return nil, fmt.Errorf("Identity application service credential is reused by %s and %s", previousScope, configuredScope)
 		}
 		seenDigests[digest] = configuredScope
-		scopeKey := string(workspaceID) + "\x00" + string(applicationKey)
+		scopeKey := string(tenantID) + "\x00" + string(applicationKey)
 		credentialScope := scopeKey + "\x00" + credentialID
 		if previous, duplicate := seenCredentialScopes[credentialScope]; duplicate {
-			return nil, fmt.Errorf("Identity credential scopes %q and %q identify the same workspace/application/credential", previous, configuredScope)
+			return nil, fmt.Errorf("Identity credential scopes %q and %q identify the same tenant/application/credential", previous, configuredScope)
 		}
 		seenCredentialScopes[credentialScope] = configuredScope
 		applicationScopes[scopeKey] = struct{}{}
-		owners, err := applicationPermissionOwners(permissionOwners, workspaceID, applicationKey)
+		owners, err := applicationPermissionOwners(permissionOwners, tenantID, applicationKey)
 		if err != nil {
 			return nil, err
 		}
-		audiences, grants, err := applicationServicePolicy(servicePolicies, workspaceID, applicationKey)
+		audiences, grants, err := applicationServicePolicy(servicePolicies, tenantID, applicationKey)
 		if err != nil {
 			return nil, err
 		}
@@ -124,16 +124,16 @@ func NewApplicationCredentialRegistry(values map[string]string, permissionOwners
 			limiters[scopeKey] = limiter
 		}
 		registry.credentials = append(registry.credentials, applicationCredential{
-			credentialID: credentialID, workspaceID: workspaceID, applicationKey: applicationKey, digest: digest,
+			credentialID: credentialID, tenantID: tenantID, applicationKey: applicationKey, digest: digest,
 			sourceOwners: owners, serviceAudiences: audiences, serviceGrants: grants, limiter: limiter,
 		})
 	}
 	for configuredScope, owners := range permissionOwners {
-		_, workspaceID, applicationKey, err := parseApplicationCredentialScope(configuredScope)
+		_, tenantID, applicationKey, err := parseApplicationCredentialScope(configuredScope)
 		if err != nil {
 			return nil, fmt.Errorf("invalid Identity application permission owner scope: %w", err)
 		}
-		scopeKey := string(workspaceID) + "\x00" + string(applicationKey)
+		scopeKey := string(tenantID) + "\x00" + string(applicationKey)
 		if _, registered := applicationScopes[scopeKey]; !registered {
 			return nil, fmt.Errorf("Identity application permission owner scope %q has no service credential", configuredScope)
 		}
@@ -142,11 +142,11 @@ func NewApplicationCredentialRegistry(values map[string]string, permissionOwners
 		}
 	}
 	for configuredScope, policy := range servicePolicies {
-		_, workspaceID, applicationKey, err := parseApplicationCredentialScope(configuredScope)
+		_, tenantID, applicationKey, err := parseApplicationCredentialScope(configuredScope)
 		if err != nil {
 			return nil, fmt.Errorf("invalid Identity application service policy scope: %w", err)
 		}
-		scopeKey := string(workspaceID) + "\x00" + string(applicationKey)
+		scopeKey := string(tenantID) + "\x00" + string(applicationKey)
 		if _, registered := applicationScopes[scopeKey]; !registered {
 			return nil, fmt.Errorf("Identity application service policy scope %q has no service credential", configuredScope)
 		}
@@ -163,7 +163,7 @@ func NewApplicationCredentialRegistry(values map[string]string, permissionOwners
 
 // ConfigureGlobalApplicationServices registers credentials for a global SaaS
 // application. A single credential can request short-lived tokens for that
-// application in different workspaces, but only for the configured audience
+// application in different tenants, but only for the configured audience
 // and grants. Scoped application credentials remain authoritative for all
 // other Identity operations.
 func (registry *ApplicationCredentialRegistry) ConfigureGlobalApplicationServices(values map[string]string, policies map[string][]string) error {
@@ -172,7 +172,7 @@ func (registry *ApplicationCredentialRegistry) ConfigureGlobalApplicationService
 	}
 	seenDigests := map[[sha256.Size]byte]string{}
 	for _, registered := range registry.credentials {
-		seenDigests[registered.digest] = string(registered.workspaceID) + "/" + string(registered.applicationKey) + "#" + registered.credentialID
+		seenDigests[registered.digest] = string(registered.tenantID) + "/" + string(registered.applicationKey) + "#" + registered.credentialID
 	}
 	seenScopes := map[string]string{}
 	configuredScopes := make([]string, 0, len(values))
@@ -258,7 +258,7 @@ func (registry *ApplicationCredentialRegistry) AuthorizeApplicationServiceReques
 
 func (registry *ApplicationCredentialRegistry) authorizeGlobalApplicationServiceRequest(authorization string, request identitysdk.ExchangeApplicationServiceTokenRequest) ApplicationCredentialDecision {
 	credential := sdkBearerToken(authorization)
-	if registry == nil || credential == "" || !request.Application.WorkspaceID.Valid() || !request.Application.ApplicationKey.Valid() {
+	if registry == nil || credential == "" || !request.Application.TenantID.Valid() || !request.Application.ApplicationKey.Valid() {
 		return ApplicationCredentialDecision{}
 	}
 	digest := sha256.Sum256([]byte(credential))
@@ -266,11 +266,11 @@ func (registry *ApplicationCredentialRegistry) authorizeGlobalApplicationService
 		if subtle.ConstantTimeCompare(digest[:], registered.digest[:]) != 1 || registered.applicationKey != request.Application.ApplicationKey {
 			continue
 		}
-		limiter := registry.globalApplicationLimiter(request.Application.WorkspaceID, registered.applicationKey)
+		limiter := registry.globalApplicationLimiter(request.Application.TenantID, registered.applicationKey)
 		allowed, remaining, resetAt := limiter.Allow(registry.clock())
 		decision := ApplicationCredentialDecision{
 			Authenticated: true, RateLimited: !allowed, Remaining: remaining, ResetAt: resetAt,
-			CredentialID: registered.credentialID, WorkspaceID: request.Application.WorkspaceID, ApplicationKey: registered.applicationKey,
+			CredentialID: registered.credentialID, TenantID: request.Application.TenantID, ApplicationKey: registered.applicationKey,
 		}
 		if !allowed {
 			return decision
@@ -289,8 +289,8 @@ func (registry *ApplicationCredentialRegistry) authorizeGlobalApplicationService
 	return ApplicationCredentialDecision{}
 }
 
-func (registry *ApplicationCredentialRegistry) globalApplicationLimiter(workspaceID identitysdk.WorkspaceID, applicationKey identitysdk.ApplicationKey) *applicationRateLimiter {
-	key := string(workspaceID) + "\x00" + string(applicationKey)
+func (registry *ApplicationCredentialRegistry) globalApplicationLimiter(tenantID identitysdk.TenantID, applicationKey identitysdk.ApplicationKey) *applicationRateLimiter {
+	key := string(tenantID) + "\x00" + string(applicationKey)
 	registry.globalMu.Lock()
 	defer registry.globalMu.Unlock()
 	limiter := registry.globalLimiters[key]
@@ -307,10 +307,10 @@ func (registry *ApplicationCredentialRegistry) Authorize(authorization string, s
 
 // AuthorizeAudience authenticates a resource application's unique static
 // credential when the remote SDK uses a global application binding and cannot
-// supply a Workspace header. The credential registry rejects reused secrets,
-// so the credential and requested audience resolve one exact Workspace and
+// supply a Tenant header. The credential registry rejects reused secrets,
+// so the credential and requested audience resolve one exact Tenant and
 // application scope. The verify route still compares that scope with the
-// cryptographically verified service-token Workspace before returning a
+// cryptographically verified service-token Tenant before returning a
 // principal.
 func (registry *ApplicationCredentialRegistry) AuthorizeAudience(authorization string, audience identitysdk.ApplicationKey) ApplicationCredentialDecision {
 	credential := sdkBearerToken(authorization)
@@ -325,7 +325,7 @@ func (registry *ApplicationCredentialRegistry) AuthorizeAudience(authorization s
 		allowed, remaining, resetAt := registered.limiter.Allow(registry.clock())
 		return ApplicationCredentialDecision{
 			Authenticated: true, RateLimited: !allowed, Remaining: remaining, ResetAt: resetAt,
-			CredentialID: registered.credentialID, WorkspaceID: registered.workspaceID, ApplicationKey: registered.applicationKey,
+			CredentialID: registered.credentialID, TenantID: registered.tenantID, ApplicationKey: registered.applicationKey,
 		}
 	}
 	for _, registered := range registry.globalCredentials {
@@ -348,33 +348,33 @@ func (registry *ApplicationCredentialRegistry) AuthorizeSourceOwner(authorizatio
 
 func (registry *ApplicationCredentialRegistry) authorize(authorization string, scope identitysdk.ApplicationScope, sourceOwner string, requireSourceOwner bool) ApplicationCredentialDecision {
 	credential := sdkBearerToken(authorization)
-	if registry == nil || credential == "" || !scope.WorkspaceID.Valid() || !scope.ApplicationKey.Valid() || requireSourceOwner && sourceOwner == "" {
+	if registry == nil || credential == "" || !scope.TenantID.Valid() || !scope.ApplicationKey.Valid() || requireSourceOwner && sourceOwner == "" {
 		return ApplicationCredentialDecision{}
 	}
 	digest := sha256.Sum256([]byte(credential))
 	for _, registered := range registry.credentials {
 		tokenMatches := subtle.ConstantTimeCompare(digest[:], registered.digest[:]) == 1
 		_, ownerAllowed := registered.sourceOwners[sourceOwner]
-		if tokenMatches && registered.workspaceID == scope.WorkspaceID && registered.applicationKey == scope.ApplicationKey {
+		if tokenMatches && registered.tenantID == scope.TenantID && registered.applicationKey == scope.ApplicationKey {
 			allowed, remaining, resetAt := registered.limiter.Allow(registry.clock())
 			return ApplicationCredentialDecision{
 				Authenticated: true, SourceOwnerAllowed: !requireSourceOwner || ownerAllowed, RateLimited: !allowed,
 				Remaining: remaining, ResetAt: resetAt, CredentialID: registered.credentialID,
-				WorkspaceID: registered.workspaceID, ApplicationKey: registered.applicationKey,
+				TenantID: registered.tenantID, ApplicationKey: registered.applicationKey,
 			}
 		}
 	}
 	return ApplicationCredentialDecision{}
 }
 
-func applicationPermissionOwners(configured map[string][]string, workspaceID identitysdk.WorkspaceID, applicationKey identitysdk.ApplicationKey) (map[string]struct{}, error) {
+func applicationPermissionOwners(configured map[string][]string, tenantID identitysdk.TenantID, applicationKey identitysdk.ApplicationKey) (map[string]struct{}, error) {
 	result := map[string]struct{}{}
 	for configuredScope, owners := range configured {
-		_, configuredWorkspaceID, configuredApplicationKey, err := parseApplicationCredentialScope(configuredScope)
+		_, configuredTenantID, configuredApplicationKey, err := parseApplicationCredentialScope(configuredScope)
 		if err != nil {
 			return nil, fmt.Errorf("invalid Identity application permission owner scope: %w", err)
 		}
-		if configuredWorkspaceID != workspaceID || configuredApplicationKey != applicationKey {
+		if configuredTenantID != tenantID || configuredApplicationKey != applicationKey {
 			continue
 		}
 		for _, owner := range owners {
@@ -388,14 +388,14 @@ func applicationPermissionOwners(configured map[string][]string, workspaceID ide
 	return result, nil
 }
 
-func applicationServicePolicy(configured map[string][]string, workspaceID identitysdk.WorkspaceID, applicationKey identitysdk.ApplicationKey) (map[string]struct{}, map[string]struct{}, error) {
+func applicationServicePolicy(configured map[string][]string, tenantID identitysdk.TenantID, applicationKey identitysdk.ApplicationKey) (map[string]struct{}, map[string]struct{}, error) {
 	audiences, grants := map[string]struct{}{}, map[string]struct{}{}
 	for configuredScope, values := range configured {
-		_, configuredWorkspaceID, configuredApplicationKey, err := parseApplicationCredentialScope(configuredScope)
+		_, configuredTenantID, configuredApplicationKey, err := parseApplicationCredentialScope(configuredScope)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid Identity application service policy scope: %w", err)
 		}
-		if configuredWorkspaceID != workspaceID || configuredApplicationKey != applicationKey {
+		if configuredTenantID != tenantID || configuredApplicationKey != applicationKey {
 			continue
 		}
 		for _, value := range values {
@@ -449,11 +449,11 @@ func globalApplicationServicePolicy(configured map[string][]string, applicationK
 // signature/grant verification so removing an old credential ID revokes its
 // outstanding short-lived tokens immediately.
 func (registry *ApplicationCredentialRegistry) Active(scope identitysdk.ApplicationScope, credentialID string) bool {
-	if registry == nil || !scope.WorkspaceID.Valid() || !scope.ApplicationKey.Valid() || strings.TrimSpace(credentialID) == "" {
+	if registry == nil || !scope.TenantID.Valid() || !scope.ApplicationKey.Valid() || strings.TrimSpace(credentialID) == "" {
 		return false
 	}
 	for _, registered := range registry.credentials {
-		if registered.workspaceID == scope.WorkspaceID && registered.applicationKey == scope.ApplicationKey && registered.credentialID == credentialID {
+		if registered.tenantID == scope.TenantID && registered.applicationKey == scope.ApplicationKey && registered.credentialID == credentialID {
 			return true
 		}
 	}
@@ -475,7 +475,7 @@ type applicationRateLimiter struct {
 
 // ApplicationRateMonitoringSnapshot reports the hottest application scope,
 // not a misleading sum of independent per-scope budgets. ScopeCount is
-// installation-level and never identifies a workspace or application.
+// installation-level and never identifies a tenant or application.
 type ApplicationRateMonitoringSnapshot struct {
 	Configured    bool
 	PeakUsed      int
@@ -543,8 +543,8 @@ func (registry *ApplicationCredentialRegistry) MonitoringSnapshot(now time.Time)
 	return snapshot
 }
 
-// parseApplicationCredentialScope accepts workspace/application#credential-id.
-func parseApplicationCredentialScope(value string) (string, identitysdk.WorkspaceID, identitysdk.ApplicationKey, error) {
+// parseApplicationCredentialScope accepts tenant/application#credential-id.
+func parseApplicationCredentialScope(value string) (string, identitysdk.TenantID, identitysdk.ApplicationKey, error) {
 	scopeValue, credentialID, hasCredentialID := strings.Cut(strings.TrimSpace(value), "#")
 	if !hasCredentialID {
 		credentialID = "default"
@@ -555,7 +555,7 @@ func parseApplicationCredentialScope(value string) (string, identitysdk.Workspac
 	}
 	rawParts := strings.Split(scopeValue, "/")
 	if len(rawParts) != 2 {
-		return "", "", "", fmt.Errorf("Identity application service credential scope %q must be workspace/application", value)
+		return "", "", "", fmt.Errorf("Identity application service credential scope %q must be tenant/application", value)
 	}
 	parts := make([]string, len(rawParts))
 	for index, rawPart := range rawParts {
@@ -565,11 +565,11 @@ func parseApplicationCredentialScope(value string) (string, identitysdk.Workspac
 		}
 		parts[index] = part
 	}
-	workspaceID, applicationKey := identitysdk.WorkspaceID(parts[0]), identitysdk.ApplicationKey(parts[1])
-	if !workspaceID.Valid() || !applicationKey.Valid() {
+	tenantID, applicationKey := identitysdk.TenantID(parts[0]), identitysdk.ApplicationKey(parts[1])
+	if !tenantID.Valid() || !applicationKey.Valid() {
 		return "", "", "", fmt.Errorf("Identity application service credential scope %q contains an invalid identifier", value)
 	}
-	return credentialID, workspaceID, applicationKey, nil
+	return credentialID, tenantID, applicationKey, nil
 }
 
 // parseGlobalApplicationCredentialScope accepts application#credential-id.
@@ -592,6 +592,6 @@ func parseGlobalApplicationCredentialScope(value string) (string, identitysdk.Ap
 
 func applicationScope(application identitysdk.ApplicationRef) identitysdk.ApplicationScope {
 	return identitysdk.ApplicationScope{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey,
 	}
 }

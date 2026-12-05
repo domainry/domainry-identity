@@ -32,7 +32,7 @@ func TestMonitoringSnapshotCountsLogicalSessionsAndLockouts(t *testing.T) {
 		{UserID: "user-b", SessionID: "session-b", TokenHash: "token-b", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339Nano)},
 		{UserID: "user-c", SessionID: "expired", TokenHash: "token-expired", ExpiresAt: now.Add(-time.Hour).Format(time.RFC3339Nano)},
 	} {
-		if err := repository.CreateAuthRefreshToken(t.Context(), "workspace-primary", token); err != nil {
+		if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-primary", token); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -40,7 +40,7 @@ func TestMonitoringSnapshotCountsLogicalSessionsAndLockouts(t *testing.T) {
 		{UserID: "user-a", PasswordHash: "hash-a", LockedUntil: now.Add(time.Minute).Format(time.RFC3339Nano)},
 		{UserID: "user-b", PasswordHash: "hash-b", LockedUntil: now.Add(-time.Minute).Format(time.RFC3339Nano)},
 	} {
-		if err := repository.UpsertIdentityCredential(t.Context(), "workspace-primary", credential); err != nil {
+		if err := repository.UpsertIdentityCredential(t.Context(), "tenant-primary", credential); err != nil {
 			t.Fatal(err)
 		}
 	}

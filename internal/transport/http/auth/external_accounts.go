@@ -16,7 +16,7 @@ func (h *AuthHandler) authExternalAccounts(w http.ResponseWriter, r *http.Reques
 		h.writeError(w, r, http.StatusForbidden, "auth.token_required")
 		return
 	}
-	accounts, err := h.externalAccounts.ListExternalAccounts(r.Context(), principal.WorkspaceID, principal.UserID)
+	accounts, err := h.externalAccounts.ListExternalAccounts(r.Context(), principal.TenantID, principal.UserID)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -42,8 +42,8 @@ func (h *AuthHandler) authStartExternalAccountLink(w http.ResponseWriter, r *htt
 		h.writeError(w, r, http.StatusServiceUnavailable, "auth.external_account_link_unavailable")
 		return
 	}
-	flowContext := requestcontext.WithWorkspaceID(r.Context(), principal.WorkspaceID)
-	result, err := flow.StartExternalAccountLinkForApplication(flowContext, principal.WorkspaceID, principal.UserID, r.PathValue("provider"), req.ApplicationKey, req.ReturnURL)
+	flowContext := requestcontext.WithTenantID(r.Context(), principal.TenantID)
+	result, err := flow.StartExternalAccountLinkForApplication(flowContext, principal.TenantID, principal.UserID, r.PathValue("provider"), req.ApplicationKey, req.ReturnURL)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -57,7 +57,7 @@ func (h *AuthHandler) authUnbindExternalAccount(w http.ResponseWriter, r *http.R
 		h.writeError(w, r, http.StatusForbidden, "auth.token_required")
 		return
 	}
-	if err := h.externalAccounts.UnbindExternalAccount(r.Context(), principal.WorkspaceID, principal.UserID, r.PathValue("provider"), r.PathValue("accountID")); err != nil {
+	if err := h.externalAccounts.UnbindExternalAccount(r.Context(), principal.TenantID, principal.UserID, r.PathValue("provider"), r.PathValue("accountID")); err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
@@ -79,7 +79,7 @@ func (h *AuthHandler) authRoleOptions(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusUnauthorized, "auth.token_required")
 		return
 	}
-	roles, err := h.roleRequests.ListRequestableRoles(requestcontext.WithWorkspaceID(r.Context(), principal.WorkspaceID))
+	roles, err := h.roleRequests.ListRequestableRoles(requestcontext.WithTenantID(r.Context(), principal.TenantID))
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -93,7 +93,7 @@ func (h *AuthHandler) authRoleRequests(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusUnauthorized, "auth.token_required")
 		return
 	}
-	requests, err := h.roleRequests.ListRoleRequests(requestcontext.WithWorkspaceID(r.Context(), principal.WorkspaceID), strings.TrimSpace(r.URL.Query().Get("status")), principal.UserID)
+	requests, err := h.roleRequests.ListRoleRequests(requestcontext.WithTenantID(r.Context(), principal.TenantID), strings.TrimSpace(r.URL.Query().Get("status")), principal.UserID)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -114,13 +114,13 @@ func (h *AuthHandler) authCreateRoleRequest(w http.ResponseWriter, r *http.Reque
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	provider, providerSubject := h.primaryExternalAccountForUser(r.Context(), principal.WorkspaceID, principal.UserID)
+	provider, providerSubject := h.primaryExternalAccountForUser(r.Context(), principal.TenantID, principal.UserID)
 	roleRequestID, err := entityid.New("rolereq")
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
-	request, err := h.roleRequests.CreateRoleRequest(requestcontext.WithWorkspaceID(r.Context(), principal.WorkspaceID), identitymodel.IdentityRoleRequest{
+	request, err := h.roleRequests.CreateRoleRequest(requestcontext.WithTenantID(r.Context(), principal.TenantID), identitymodel.IdentityRoleRequest{
 		RoleRequestID:   roleRequestID,
 		UserID:          principal.UserID,
 		RequestedBy:     principal.UserID,
@@ -137,8 +137,8 @@ func (h *AuthHandler) authCreateRoleRequest(w http.ResponseWriter, r *http.Reque
 	h.writeJSON(w, http.StatusCreated, request)
 }
 
-func (h *AuthHandler) primaryExternalAccountForUser(ctx context.Context, workspaceID, userID string) (string, string) {
-	accounts, err := h.externalAccounts.ListExternalAccounts(ctx, workspaceID, userID)
+func (h *AuthHandler) primaryExternalAccountForUser(ctx context.Context, tenantID, userID string) (string, string) {
+	accounts, err := h.externalAccounts.ListExternalAccounts(ctx, tenantID, userID)
 	if err != nil || len(accounts) == 0 {
 		return "", ""
 	}

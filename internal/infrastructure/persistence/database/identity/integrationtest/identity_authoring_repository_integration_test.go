@@ -30,7 +30,7 @@ func TestIdentityAuthoringRepositoryUsesSharedLeasedOperations(t *testing.T) {
 	repository := identitypersistence.NewIdentityAuthoringRepository(store)
 	now := time.Date(2026, 9, 22, 12, 0, 0, 0, time.UTC)
 	candidate := identityauthoring.Receipt{
-		OperationID: "authoring-1", WorkspaceID: "workspace-primary", UseCase: "identity.roles.update",
+		OperationID: "authoring-1", TenantID: "tenant-primary", UseCase: "identity.roles.update",
 		ResourceType: "identity_role", TargetID: "role-1", ActorID: "admin-1",
 		IdempotencyKey: "authoring-key", RequestFingerprint: "fingerprint-1", Status: idempotency.StatusProcessing,
 		LeaseOwner: "worker-1", LeaseExpiresAt: now.Add(time.Second), FencingToken: 1, CreatedAt: now, UpdatedAt: now,
@@ -61,13 +61,13 @@ func TestIdentityAuthoringRepositoryUsesSharedLeasedOperations(t *testing.T) {
 		t.Fatalf("reclaimed=%#v err=%v", reclaimed, err)
 	}
 	if _, err := repository.Complete(t.Context(), identityauthoring.Completion{
-		OperationID: candidate.OperationID, WorkspaceID: candidate.WorkspaceID, LeaseOwner: candidate.LeaseOwner,
+		OperationID: candidate.OperationID, TenantID: candidate.TenantID, LeaseOwner: candidate.LeaseOwner,
 		FencingToken: candidate.FencingToken, Status: idempotency.StatusSucceeded, Result: []byte(`{"ok":true}`), CompletedAt: now.Add(3 * time.Second),
 	}); !errors.Is(err, identityauthoring.ErrLeaseLost) {
 		t.Fatalf("stale authoring completion error=%v", err)
 	}
 	completed, err := repository.Complete(t.Context(), identityauthoring.Completion{
-		OperationID: reclaimed.Receipt.OperationID, WorkspaceID: reclaimed.Receipt.WorkspaceID, LeaseOwner: reclaimed.Receipt.LeaseOwner,
+		OperationID: reclaimed.Receipt.OperationID, TenantID: reclaimed.Receipt.TenantID, LeaseOwner: reclaimed.Receipt.LeaseOwner,
 		FencingToken: reclaimed.Receipt.FencingToken, Status: idempotency.StatusSucceeded, Result: []byte(`{"ok":true}`), CompletedAt: now.Add(3 * time.Second),
 	})
 	if err != nil || completed.Status != idempotency.StatusSucceeded {
@@ -78,7 +78,7 @@ func TestIdentityAuthoringRepositoryUsesSharedLeasedOperations(t *testing.T) {
 		t.Fatalf("replay=%#v err=%v", replay, err)
 	}
 	var operationCount, legacyTableCount int
-	if err := identityStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE workspace_id='workspace-primary' AND owner='identity' AND kind='identity.authoring' AND idempotency_key='authoring-key' AND status='succeeded' AND fencing_token=2`).Scan(&operationCount); err != nil || operationCount != 1 {
+	if err := identityStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE tenant_id='tenant-primary' AND owner='identity' AND kind='identity.authoring' AND idempotency_key='authoring-key' AND status='succeeded' AND fencing_token=2`).Scan(&operationCount); err != nil || operationCount != 1 {
 		t.Fatalf("shared authoring operation count=%d err=%v", operationCount, err)
 	}
 	if err := identityStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_identity_authoring_receipts'`).Scan(&legacyTableCount); err != nil || legacyTableCount != 0 {

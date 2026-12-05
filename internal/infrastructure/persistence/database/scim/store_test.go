@@ -27,38 +27,38 @@ func TestSCIMStoreScopesResourcesAndMaintainsGroupVersions(t *testing.T) {
 	}
 	store := NewStore(identityStore)
 
-	for _, workspaceID := range []string{"workspace-a", "workspace-b"} {
+	for _, tenantID := range []string{"tenant-a", "tenant-b"} {
 		for _, userID := range []string{"user-1", "user-2"} {
-			if err := store.CreateUserLink(t.Context(), scimmodel.UserLink{WorkspaceID: workspaceID, UserID: userID, UserName: userID + "@example.com", ExternalID: workspaceID + "-" + userID}); err != nil {
+			if err := store.CreateUserLink(t.Context(), scimmodel.UserLink{TenantID: tenantID, UserID: userID, UserName: userID + "@example.com", ExternalID: tenantID + "-" + userID}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := store.CreateGroup(t.Context(), scimmodel.DirectoryGroup{WorkspaceID: workspaceID, GroupID: "group-1", ExternalID: workspaceID + "-group", DisplayName: "Engineering", MemberIDs: []string{"user-1", "user-2"}}); err != nil {
+		if err := store.CreateGroup(t.Context(), scimmodel.DirectoryGroup{TenantID: tenantID, GroupID: "group-1", ExternalID: tenantID + "-group", DisplayName: "Engineering", MemberIDs: []string{"user-1", "user-2"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := store.CreateUserLink(t.Context(), scimmodel.UserLink{WorkspaceID: "workspace-a", UserID: "user-3", UserName: "USER-2@EXAMPLE.COM"}); err == nil {
+	if err := store.CreateUserLink(t.Context(), scimmodel.UserLink{TenantID: "tenant-a", UserID: "user-3", UserName: "USER-2@EXAMPLE.COM"}); err == nil {
 		t.Fatal("case-insensitive SCIM userName uniqueness was not enforced")
 	}
-	if err := store.CreateGroup(t.Context(), scimmodel.DirectoryGroup{WorkspaceID: "workspace-a", GroupID: "group-2", ExternalID: "workspace-a-group", DisplayName: "Engineering"}); err != nil {
+	if err := store.CreateGroup(t.Context(), scimmodel.DirectoryGroup{TenantID: "tenant-a", GroupID: "group-2", ExternalID: "tenant-a-group", DisplayName: "Engineering"}); err != nil {
 		t.Fatalf("non-unique Group displayName/externalId should be accepted: %v", err)
 	}
 
-	group, found, err := store.GetGroup(t.Context(), "workspace-a", "group-1")
+	group, found, err := store.GetGroup(t.Context(), "tenant-a", "group-1")
 	if err != nil || !found || group.Version != 1 || len(group.MemberIDs) != 2 {
 		t.Fatalf("initial group=%+v found=%v err=%v", group, found, err)
 	}
-	deleted, err := store.DeleteUserLink(t.Context(), "workspace-a", "user-1", 1)
+	deleted, err := store.DeleteUserLink(t.Context(), "tenant-a", "user-1", 1)
 	if err != nil || !deleted {
 		t.Fatalf("delete user link deleted=%v err=%v", deleted, err)
 	}
-	group, found, err = store.GetGroup(t.Context(), "workspace-a", "group-1")
+	group, found, err = store.GetGroup(t.Context(), "tenant-a", "group-1")
 	if err != nil || !found || group.Version != 2 || len(group.MemberIDs) != 1 || group.MemberIDs[0] != "user-2" {
 		t.Fatalf("updated group=%+v found=%v err=%v", group, found, err)
 	}
-	other, found, err := store.GetGroup(t.Context(), "workspace-b", "group-1")
+	other, found, err := store.GetGroup(t.Context(), "tenant-b", "group-1")
 	if err != nil || !found || other.Version != 1 || len(other.MemberIDs) != 2 {
-		t.Fatalf("other workspace group=%+v found=%v err=%v", other, found, err)
+		t.Fatalf("other tenant group=%+v found=%v err=%v", other, found, err)
 	}
 }
 
@@ -78,10 +78,10 @@ func TestSCIMStoreJoinsIdentityTransactionRollback(t *testing.T) {
 	store := NewStore(identityStore)
 	injected := errors.New("rollback")
 	err = identityStore.WithinIdentityTransaction(t.Context(), func(transactionContext context.Context) error {
-		if err := store.CreateUserLink(transactionContext, scimmodel.UserLink{WorkspaceID: "workspace-a", UserID: "user-1", UserName: "user@example.com"}); err != nil {
+		if err := store.CreateUserLink(transactionContext, scimmodel.UserLink{TenantID: "tenant-a", UserID: "user-1", UserName: "user@example.com"}); err != nil {
 			return err
 		}
-		if err := store.CreateGroup(transactionContext, scimmodel.DirectoryGroup{WorkspaceID: "workspace-a", GroupID: "group-1", DisplayName: "Engineering", MemberIDs: []string{"user-1"}}); err != nil {
+		if err := store.CreateGroup(transactionContext, scimmodel.DirectoryGroup{TenantID: "tenant-a", GroupID: "group-1", DisplayName: "Engineering", MemberIDs: []string{"user-1"}}); err != nil {
 			return err
 		}
 		return injected
@@ -89,10 +89,10 @@ func TestSCIMStoreJoinsIdentityTransactionRollback(t *testing.T) {
 	if !errors.Is(err, injected) {
 		t.Fatalf("transaction error=%v", err)
 	}
-	if _, found, err := store.GetUserLink(t.Context(), "workspace-a", "user-1"); err != nil || found {
+	if _, found, err := store.GetUserLink(t.Context(), "tenant-a", "user-1"); err != nil || found {
 		t.Fatalf("rolled-back user found=%v err=%v", found, err)
 	}
-	if _, found, err := store.GetGroup(t.Context(), "workspace-a", "group-1"); err != nil || found {
+	if _, found, err := store.GetGroup(t.Context(), "tenant-a", "group-1"); err != nil || found {
 		t.Fatalf("rolled-back group found=%v err=%v", found, err)
 	}
 }

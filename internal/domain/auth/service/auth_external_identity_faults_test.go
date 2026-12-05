@@ -22,7 +22,7 @@ func TestExternalLoginPropagatesRepositoryFailures(t *testing.T) {
 	t.Run("external account lookup", func(t *testing.T) {
 		auth, _, authRepository := newFaultAuthDomainService()
 		authRepository.listAccountsErr = fault
-		_, err := auth.ExternalLogin(t.Context(), "workspace-primary", assertion, true)
+		_, err := auth.ExternalLogin(t.Context(), "tenant-primary", assertion, true)
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -30,14 +30,14 @@ func TestExternalLoginPropagatesRepositoryFailures(t *testing.T) {
 		auth, identityRepository, authRepository := newFaultAuthDomainService()
 		authRepository.accounts = []identitymodel.IdentityExternalAccount{{ExternalAccountID: "external", UserID: "user", Provider: "oidc", ProviderSubject: "subject"}}
 		identityRepository.listUsersErr = fault
-		_, err := auth.ExternalLogin(t.Context(), "workspace-primary", assertion, true)
+		_, err := auth.ExternalLogin(t.Context(), "tenant-primary", assertion, true)
 		assertExternalAuthFault(t, err, fault)
 	})
 
 	t.Run("linked identity missing", func(t *testing.T) {
 		auth, _, authRepository := newFaultAuthDomainService()
 		authRepository.accounts = []identitymodel.IdentityExternalAccount{{ExternalAccountID: "external", UserID: "missing", Provider: "oidc", ProviderSubject: "subject"}}
-		if _, err := auth.ExternalLogin(t.Context(), "workspace-primary", assertion, true); err == nil {
+		if _, err := auth.ExternalLogin(t.Context(), "tenant-primary", assertion, true); err == nil {
 			t.Fatal("expected a missing linked identity to be rejected")
 		}
 	})
@@ -45,7 +45,7 @@ func TestExternalLoginPropagatesRepositoryFailures(t *testing.T) {
 	t.Run("verified email lookup", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.listUsersErr = fault
-		_, err := auth.ExternalLogin(t.Context(), "workspace-primary", assertion, true)
+		_, err := auth.ExternalLogin(t.Context(), "tenant-primary", assertion, true)
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -53,14 +53,14 @@ func TestExternalLoginPropagatesRepositoryFailures(t *testing.T) {
 		auth, identityRepository, authRepository := newFaultAuthDomainService()
 		identityRepository.users = []identitymodel.IdentityUser{activeExternalIdentityUser("existing", assertion.Email)}
 		authRepository.upsertAccountErr = fault
-		_, err := auth.ExternalLogin(t.Context(), "workspace-primary", assertion, true)
+		_, err := auth.ExternalLogin(t.Context(), "tenant-primary", assertion, true)
 		assertExternalAuthFault(t, err, fault)
 	})
 
 	t.Run("new identity account link", func(t *testing.T) {
 		auth, _, authRepository := newFaultAuthDomainService()
 		authRepository.upsertAccountErr = fault
-		_, err := auth.ExternalLogin(t.Context(), "workspace-primary", assertion, true)
+		_, err := auth.ExternalLogin(t.Context(), "tenant-primary", assertion, true)
 		assertExternalAuthFault(t, err, fault)
 	})
 }
@@ -72,7 +72,7 @@ func TestExternalAccountMutationPropagatesRepositoryFailures(t *testing.T) {
 	t.Run("bind identity lookup", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.listUsersErr = fault
-		_, err := auth.BindExternalAccount(t.Context(), "workspace-primary", "user", assertion)
+		_, err := auth.BindExternalAccount(t.Context(), "tenant-primary", "user", assertion)
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -80,7 +80,7 @@ func TestExternalAccountMutationPropagatesRepositoryFailures(t *testing.T) {
 		auth, identityRepository, authRepository := newFaultAuthDomainService()
 		identityRepository.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", assertion.Email)}
 		authRepository.listAccountsErr = fault
-		_, err := auth.BindExternalAccount(t.Context(), "workspace-primary", "user", assertion)
+		_, err := auth.BindExternalAccount(t.Context(), "tenant-primary", "user", assertion)
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -88,14 +88,14 @@ func TestExternalAccountMutationPropagatesRepositoryFailures(t *testing.T) {
 		auth, identityRepository, authRepository := newFaultAuthDomainService()
 		identityRepository.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", assertion.Email)}
 		authRepository.upsertAccountErr = fault
-		_, err := auth.BindExternalAccount(t.Context(), "workspace-primary", "user", assertion)
+		_, err := auth.BindExternalAccount(t.Context(), "tenant-primary", "user", assertion)
 		assertExternalAuthFault(t, err, fault)
 	})
 
 	t.Run("unbind account listing", func(t *testing.T) {
 		auth, _, authRepository := newFaultAuthDomainService()
 		authRepository.listAccountsErr = fault
-		err := auth.UnbindExternalAccount(t.Context(), "workspace-primary", "user", "oidc", "external")
+		err := auth.UnbindExternalAccount(t.Context(), "tenant-primary", "user", "oidc", "external")
 		assertExternalAuthFault(t, err, fault)
 	})
 }
@@ -166,7 +166,7 @@ func newFaultAuthDomainService() (*AuthDomainService, *faultExternalIdentityRepo
 			"admin": {Key: "admin", Name: "Admin", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskPrivileged},
 		},
 	}
-	authRepository := &faultExternalAuthRepository{loginWorkspaces: map[string]string{}}
+	authRepository := &faultExternalAuthRepository{loginTenants: map[string]string{}}
 	return NewAuthDomainService(identityRepository, authRepository, "test-secret", "Password@2026", 0, 0, 0, 0, 0, 0, authpolicy.AuthPasswordPolicy{}), identityRepository, authRepository
 }
 
@@ -350,7 +350,7 @@ func (r *faultExternalIdentityRepository) ListIdentityUserRoleAssignments(_ cont
 type faultExternalAuthRepository struct {
 	authrepository.AuthRepository
 	accounts              []identitymodel.IdentityExternalAccount
-	loginWorkspaces       map[string]string
+	loginTenants          map[string]string
 	credentials           map[string]identitymodel.IdentityCredential
 	refreshTokens         []identitymodel.AuthRefreshToken
 	listAccountsErr       error
@@ -434,21 +434,21 @@ func (r *faultExternalAuthRepository) ListIdentityExternalAccounts(_ context.Con
 	return accounts, nil
 }
 
-func (r *faultExternalAuthRepository) GlobalExternalAccountWorkspace(_ context.Context, provider, subject string) (string, bool, error) {
+func (r *faultExternalAuthRepository) GlobalExternalAccountTenant(_ context.Context, provider, subject string) (string, bool, error) {
 	if r.listAccountsErr != nil {
 		return "", false, r.listAccountsErr
 	}
 	for _, account := range r.accounts {
 		if strings.EqualFold(account.Provider, provider) && account.ProviderSubject == subject {
-			return "workspace-a", true, nil
+			return "tenant-a", true, nil
 		}
 	}
 	return "", false, nil
 }
 
-func (r *faultExternalAuthRepository) GlobalLoginWorkspace(_ context.Context, login string) (string, bool, error) {
-	workspaceID, found := r.loginWorkspaces[strings.ToLower(strings.TrimSpace(login))]
-	return workspaceID, found, nil
+func (r *faultExternalAuthRepository) GlobalLoginTenant(_ context.Context, login string) (string, bool, error) {
+	tenantID, found := r.loginTenants[strings.ToLower(strings.TrimSpace(login))]
+	return tenantID, found, nil
 }
 
 func (r *faultExternalAuthRepository) UpsertIdentityExternalAccount(_ context.Context, _ string, account identitymodel.IdentityExternalAccount) error {

@@ -13,7 +13,7 @@ import (
 func identityRoleRequest(method, target, body string, pathValues map[string]string) (*httptest.ResponseRecorder, *http.Request) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(method, target, strings.NewReader(body))
-	request = request.WithContext(requestcontext.WithWorkspaceID(request.Context(), "workspace-1"))
+	request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 	for key, value := range pathValues {
 		request.SetPathValue(key, value)
 	}

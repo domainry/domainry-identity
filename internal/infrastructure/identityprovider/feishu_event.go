@@ -21,7 +21,7 @@ import (
 // https://open.feishu.cn/document/server-docs/contact-v3/user/events/deleted
 type FeishuEventPolicy struct {
 	Enabled                       bool
-	AppID, TenantKey, WorkspaceID string
+	AppID, TenantKey, TenantID    string
 	VerificationToken, EncryptKey string
 }
 
@@ -45,7 +45,7 @@ type FeishuEvent struct {
 }
 
 func (p FeishuEventPolicy) Ready() bool {
-	return p.Enabled && p.AppID != "" && p.TenantKey != "" && p.WorkspaceID != "" && p.VerificationToken != "" && p.EncryptKey != ""
+	return p.Enabled && p.AppID != "" && p.TenantKey != "" && p.TenantID != "" && p.VerificationToken != "" && p.EncryptKey != ""
 }
 
 func (p FeishuEventPolicy) Verify(body []byte, headers http.Header, now time.Time) (FeishuEvent, error) {

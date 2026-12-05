@@ -57,7 +57,7 @@ func TestProviderQueriesMultipleOwnersInOneAuthenticatedRequest(t *testing.T) {
 		}
 		traceParts := strings.Split(request.Header.Get("traceparent"), "-")
 		requestID := request.Header.Get("X-Request-ID")
-		if request.Header.Get("Authorization") != "Bearer runtime-service-token" || request.Header.Get("X-Workspace-ID") != "workspace-a" ||
+		if request.Header.Get("Authorization") != "Bearer runtime-service-token" || request.Header.Get("X-Tenant-ID") != "tenant-a" ||
 			len(traceParts) != 4 || requestID == "4bf92f3577b34da6a3ce929d0e0e4736" || len(requestID) != 32 || traceParts[1] != requestID {
 			t.Errorf("headers=%v", request.Header)
 		}
@@ -88,10 +88,10 @@ func TestProviderQueriesMultipleOwnersInOneAuthenticatedRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	ctx = requestcontext.WithRequestID(ctx, "4bf92f3577b34da6a3ce929d0e0e4736")
 	ctx = identitysdk.WithRequestIdentity(ctx, identitysdk.RequestIdentity{
-		Principal:   identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"},
+		Principal:   identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"},
 		AccessToken: " caller-token ",
 	})
 	snapshot, err := provider.QueryPermissionUsages(ctx, query)
@@ -111,9 +111,9 @@ func TestProviderFailsClosedOnCallerAndResponseBoundaryErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	validContext := func() context.Context {
-		ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+		ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 		return identitysdk.WithRequestIdentity(ctx, identitysdk.RequestIdentity{
-			Principal: identitysdk.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-a"}, AccessToken: "token",
+			Principal: identitysdk.Principal{Known: true, TenantID: "tenant-a", UserID: "user-a"}, AccessToken: "token",
 		})
 	}
 	t.Run("missing caller", func(t *testing.T) {
@@ -125,14 +125,14 @@ func TestProviderFailsClosedOnCallerAndResponseBoundaryErrors(t *testing.T) {
 			t.Fatal("missing caller was accepted")
 		}
 	})
-	t.Run("workspace mismatch", func(t *testing.T) {
+	t.Run("tenant mismatch", func(t *testing.T) {
 		provider, newErr := New(Options{RuntimeURL: "https://runtime.example.com", RequestTimeout: time.Second, TokenSource: staticTokenSource{token: "service-token"}})
 		if newErr != nil {
 			t.Fatal(newErr)
 		}
-		ctx := requestcontext.WithWorkspaceID(validContext(), "workspace-b")
+		ctx := requestcontext.WithTenantID(validContext(), "tenant-b")
 		if _, queryErr := provider.QueryPermissionUsages(ctx, query); queryErr == nil {
-			t.Fatal("workspace mismatch was accepted")
+			t.Fatal("tenant mismatch was accepted")
 		}
 	})
 	for name, handler := range map[string]http.HandlerFunc{

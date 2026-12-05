@@ -56,7 +56,7 @@ func TestSDKAccessBundleDoesNotInventDataAccessFromFunctionGrant(t *testing.T) {
 		AuthorizationRevision: "revision-1",
 		Permissions:           []identitymodel.IdentityEffectivePermissionGrant{{ObjectKey: "order", Action: "read"}},
 	}, identitymodel.Principal{
-		WorkspaceID: "workspace-primary", UserID: "user-1", OrgID: "region",
+		TenantID: "tenant-primary", UserID: "user-1", OrgID: "region",
 		OrgScopeIDs: []string{"region", "store"}, SupportOrgID: "support", SupportOrgScopeIDs: []string{"support", "support-child"}, ReportingScopeUserIDs: []string{"manager", "seller"},
 	}, time.Now())
 	if len(bundle.FunctionGrants) != 1 || len(bundle.DataPolicies) != 0 {
@@ -68,7 +68,7 @@ func TestSDKAccessBundleDoesNotInventDataAccessFromFunctionGrant(t *testing.T) {
 	bundle = sdkAccessBundle(identitymodel.IdentityEffectiveAccessSnapshot{
 		AuthorizationRevision: "revision-1",
 		DataAccess:            []identitymodel.IdentityEffectiveDataAccess{{PermissionKey: "order.read", Resource: "order", Action: "read", Allowed: true, Scopes: []identitymodel.IdentityDataScope{identitymodel.IdentityDataScopeAll}}},
-	}, identitymodel.Principal{WorkspaceID: "workspace-primary", UserID: "user-1"}, time.Now())
+	}, identitymodel.Principal{TenantID: "tenant-primary", UserID: "user-1"}, time.Now())
 	if len(bundle.DataPolicies) != 1 || bundle.DataPolicies[0].Action != "read" || !bundle.DataPolicies[0].Predicate.IsZero() || len(bundle.DataPolicies[0].DataScopes) != 1 || bundle.DataPolicies[0].DataScopes[0] != identitysdk.DataScopeAll {
 		t.Fatalf("all data-scope policy=%#v", bundle.DataPolicies)
 	}
@@ -87,7 +87,7 @@ func TestSDKAccessBundleDeduplicatesScopedFunctionGrantsAndPreservesDataPolicies
 			{PermissionKey: "order.read", Resource: "order", Action: "read", Allowed: true, Scopes: []identitymodel.IdentityDataScope{identitymodel.IdentityDataScopeOwner}},
 			{PermissionKey: "order.read", Resource: "order", Action: "read", Allowed: true, Scopes: []identitymodel.IdentityDataScope{identitymodel.IdentityDataScopeAll}, AuditDenial: true},
 		},
-	}, identitymodel.Principal{WorkspaceID: "workspace-primary", UserID: "user-1"}, now)
+	}, identitymodel.Principal{TenantID: "tenant-primary", UserID: "user-1"}, now)
 	if err := bundle.Validate(now); err != nil {
 		t.Fatal("multi-role bundle was not valid", err)
 	}
@@ -115,7 +115,7 @@ func TestSDKAccessBundlePublishesProjectRelationalDataPolicy(t *testing.T) {
 		AuthorizationRevision: "relational-policy",
 		Permissions:           []identitymodel.IdentityEffectivePermissionGrant{{Key: "order.read", ObjectKey: "order", Action: "read", DataPolicy: &policy}},
 		DataAccess:            []identitymodel.IdentityEffectiveDataAccess{{PermissionKey: "order.read", Resource: "order", Action: "read", Allowed: true, DataPolicy: &policy}},
-	}, identitymodel.Principal{WorkspaceID: "workspace-primary", UserID: "manager", OrgScopeIDs: []string{"region", "store"}}, now)
+	}, identitymodel.Principal{TenantID: "tenant-primary", UserID: "manager", OrgScopeIDs: []string{"region", "store"}}, now)
 	if err := bundle.Validate(now); err != nil {
 		t.Fatalf("relational AccessBundle is invalid: %v", err)
 	}
@@ -129,9 +129,9 @@ func TestSDKAccessBundlePreservesTenantScope(t *testing.T) {
 	bundle := sdkAccessBundle(identitymodel.IdentityEffectiveAccessSnapshot{
 		AuthorizationRevision: "revision-tenant",
 	}, identitymodel.Principal{
-		WorkspaceID: "workspace-primary", UserID: "user-1",
+		TenantID: "tenant-primary", UserID: "user-1",
 	}, now)
-	if bundle.Subject.WorkspaceID != "workspace-primary" {
+	if bundle.Subject.TenantID != "tenant-primary" {
 		t.Fatalf("bundle subject scope=%#v", bundle.Subject)
 	}
 }
@@ -151,7 +151,7 @@ func TestSDKAccessBundlePreservesCompleteV4PolicySemantics(t *testing.T) {
 		ReferencePermissions: []identitymodel.ReferencePermission{{SourceObjectKey: "invoice", RelationFieldKey: "account_id", TargetObjectKey: "account", Mode: "deny", Reason: "restricted"}},
 		GuardrailKeys:        []string{"regulated"},
 	}, identitymodel.Principal{
-		WorkspaceID: "workspace-primary", UserID: "user-1", SupportOrgScopeIDs: []string{"sales"},
+		TenantID: "tenant-primary", UserID: "user-1", SupportOrgScopeIDs: []string{"sales"},
 		Role: identitymodel.RoleSchema{Guardrails: []identitymodel.IdentityGuardrailPolicy{{Key: "regulated", FieldRestrictions: []identitymodel.IdentityFieldRestriction{{ObjectKey: "invoice", FieldKey: "phone", Actions: []string{"export"}, Reason: "legal hold"}}}}},
 	}, time.Now())
 	if bundle.ContractVersion != identitysdk.CurrentPolicyBundleVersion || len(bundle.DataPolicies) != 1 || !bundle.DataPolicies[0].AuditDenial || bundle.DataPolicies[0].Predicate.Value != "$subject.support_org_scope_ids" || len(bundle.DataPolicies[0].DataScopes) != 1 || bundle.DataPolicies[0].DataScopes[0] != identitysdk.DataScopeTargetOrg {
@@ -176,7 +176,7 @@ func TestSDKAccessBundleOmitsUnrestrictedAllFieldsExportRule(t *testing.T) {
 			{ObjectKey: "invoice", Mode: "selected_fields", Fields: []string{"id", "amount"}},
 			{ObjectKey: "secret", Mode: "deny"},
 		},
-	}, identitymodel.Principal{WorkspaceID: "workspace-primary", UserID: "user-1"}, time.Now())
+	}, identitymodel.Principal{TenantID: "tenant-primary", UserID: "user-1"}, time.Now())
 
 	if len(bundle.ExportPolicies) != 2 {
 		t.Fatalf("unrestricted all_fields export rule must not become an SDK restriction: %#v", bundle.ExportPolicies)
@@ -199,7 +199,7 @@ func TestSDKAccessBundleFreezesSupportOrganizationScopeAndFailsClosed(t *testing
 		Permissions:           []identitymodel.IdentityEffectivePermissionGrant{{Key: "customer.read", ObjectKey: "customer", Action: "read"}},
 		DataAccess:            []identitymodel.IdentityEffectiveDataAccess{{PermissionKey: "customer.read", Resource: "customer", Action: "read", Allowed: true, Scopes: []identitymodel.IdentityDataScope{identitymodel.IdentityDataScopeTargetOrg}}},
 	}
-	principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "support-agent", SupportOrgID: "sales", SupportOrgScopeIDs: []string{"sales", "sales-east"}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", UserID: "support-agent", SupportOrgID: "sales", SupportOrgScopeIDs: []string{"sales", "sales-east"}}
 	bundle := sdkAccessBundle(snapshot, principal, now)
 	if len(bundle.DataPolicies) != 1 || bundle.DataPolicies[0].Predicate.Value != "$subject.support_org_scope_ids" || !reflect.DeepEqual(bundle.Subject.SupportOrgScopeIDs, []string{"sales", "sales-east"}) {
 		t.Fatalf("support scope was not published as a trusted subject fact: bundle=%#v", bundle)
@@ -217,7 +217,7 @@ func TestSDKAccessBundleFreezesSupportOrganizationScopeAndFailsClosed(t *testing
 		t.Fatalf("support scope granted an undeclared customer update Action: decision=%+v err=%v", writeDenied, err)
 	}
 
-	emptyBundle := sdkAccessBundle(snapshot, identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "support-agent"}, now)
+	emptyBundle := sdkAccessBundle(snapshot, identitymodel.Principal{Known: true, TenantID: "tenant-primary", UserID: "support-agent"}, now)
 	denied, err = identityevaluator.Evaluate(emptyBundle, identitysdk.AccessRequest{ObjectKey: "customer", Action: "read"}, identitysdk.ResourceFacts{"owner_org_id": "sales"}, now)
 	if err != nil || denied.Allowed {
 		t.Fatalf("empty support scope did not fail closed: decision=%+v err=%v", denied, err)
@@ -230,7 +230,7 @@ func TestSDKAccessBundleUnionsPrimaryAndSupportOrganizationScopes(t *testing.T) 
 		AuthorizationRevision: "combined-org-scope",
 		Permissions:           []identitymodel.IdentityEffectivePermissionGrant{{Key: "customer.read", ObjectKey: "customer", Action: "read"}},
 		DataAccess:            []identitymodel.IdentityEffectiveDataAccess{{PermissionKey: "customer.read", Resource: "customer", Action: "read", Allowed: true, Scopes: []identitymodel.IdentityDataScope{identitymodel.IdentityDataScopeOrg, identitymodel.IdentityDataScopeTargetOrg}}},
-	}, identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "support-agent", OrgID: "support-team", SupportOrgID: "sales", SupportOrgScopeIDs: []string{"sales", "sales-east"}}, now)
+	}, identitymodel.Principal{Known: true, TenantID: "tenant-primary", UserID: "support-agent", OrgID: "support-team", SupportOrgID: "sales", SupportOrgScopeIDs: []string{"sales", "sales-east"}}, now)
 
 	for _, organizationID := range []string{"support-team", "sales", "sales-east"} {
 		decision, err := identityevaluator.Evaluate(bundle, identitysdk.AccessRequest{ObjectKey: "customer", Action: "read"}, identitysdk.ResourceFacts{"owner_org_id": organizationID}, now)
@@ -250,7 +250,7 @@ func TestSDKAccessBundleAuthorizesOnlyExactPermissionGrant(t *testing.T) {
 		AuthorizationRevision: "authz",
 		Permissions:           []identitymodel.IdentityEffectivePermissionGrant{{Key: "course_favorite.create", ObjectKey: "course_favorite", Action: "create"}},
 		DataAccess:            []identitymodel.IdentityEffectiveDataAccess{{PermissionKey: "course_favorite.create", Resource: "course_favorite", Action: "create", Allowed: true, Scopes: []identitymodel.IdentityDataScope{identitymodel.IdentityDataScopeOwner}}},
-	}, identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "wechat-user"}, now)
+	}, identitymodel.Principal{Known: true, TenantID: "tenant-primary", UserID: "wechat-user"}, now)
 	allowed, err := identityevaluator.Evaluate(bundle, identitysdk.AccessRequest{ObjectKey: "course_favorite", Action: "create"}, identitysdk.ResourceFacts{"owner_user_id": "wechat-user"}, now)
 	if err != nil || !allowed.Allowed {
 		t.Fatalf("exact action decision=%+v err=%v bundle=%+v", allowed, err, bundle)
@@ -265,7 +265,7 @@ func TestFunctionGrantRemainsExact(t *testing.T) {
 	bundle := sdkAccessBundle(identitymodel.IdentityEffectiveAccessSnapshot{
 		AuthorizationRevision: "authz",
 		Permissions:           []identitymodel.IdentityEffectivePermissionGrant{{Key: "identity.roles.list", ObjectKey: "identity.roles", Action: "list"}},
-	}, identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", UserID: "admin"}, time.Now())
+	}, identitymodel.Principal{Known: true, TenantID: "tenant-primary", UserID: "admin"}, time.Now())
 	if len(bundle.FunctionGrants) != 1 || bundle.FunctionGrants[0].Resource != "identity.roles" || bundle.FunctionGrants[0].Action != "list" {
 		t.Fatalf("function grant changed unexpectedly: %+v", bundle.FunctionGrants)
 	}

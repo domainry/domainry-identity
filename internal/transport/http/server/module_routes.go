@@ -74,11 +74,11 @@ func identityModuleSDKPrincipal(principal identitymodel.Principal, actionKey str
 	}
 	bundle := identitysdk.AccessBundle{
 		ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: identitysdk.AuthorizationRevision(principal.AuthorizationRevision),
-		Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(principal.WorkspaceID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...), SupportOrgID: principal.SupportOrgID, SupportOrgScopeIDs: append([]string(nil), principal.SupportOrgScopeIDs...)}, FunctionGrants: grants, DataPolicies: dataPolicies,
+		Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(principal.TenantID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...), SupportOrgID: principal.SupportOrgID, SupportOrgScopeIDs: append([]string(nil), principal.SupportOrgScopeIDs...)}, FunctionGrants: grants, DataPolicies: dataPolicies,
 	}
 	return identitysdk.Principal{
 		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: principal.Known,
-		WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, RoleKey: principal.Role.Key,
+		TenantID: principal.TenantID, UserID: principal.UserID, RoleKey: principal.Role.Key,
 		AuthorizationRevision: principal.AuthorizationRevision, OrgID: principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...), SupportOrgID: principal.SupportOrgID, SupportOrgScopeIDs: append([]string(nil), principal.SupportOrgScopeIDs...), ReportingScopeUserIDs: append([]string(nil), principal.ReportingScopeUserIDs...), Permissions: permissions, AccessBundle: &bundle,
 	}
 }

@@ -253,7 +253,7 @@ func (s *IdentityApplicationService) SetRoleMenus(ctx context.Context, roleID st
 	if err := s.ValidateRoleMenus(ctx, roleID, menuIDs); err != nil {
 		return err
 	}
-	// Validation resolved the same immutable workspace context successfully.
+	// Validation resolved the same immutable tenant context successfully.
 	scoped, _ := s.domainForContext(ctx)
 	return scoped.SetRoleMenus(ctx, roleID, menuIDs)
 }

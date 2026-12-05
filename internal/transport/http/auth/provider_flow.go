@@ -14,7 +14,7 @@ import (
 func (h *AuthHandler) authProviderPasswordLogin(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(r.PathValue("provider"))
 	var req struct {
-		WorkspaceID    string `json:"workspace_id"`
+		TenantID       string `json:"tenant_id"`
 		ApplicationKey string `json:"application_key"`
 		Login          string `json:"login"`
 		Password       string `json:"password"`
@@ -22,7 +22,7 @@ func (h *AuthHandler) authProviderPasswordLogin(w http.ResponseWriter, r *http.R
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID, ok := h.requireWorkspace(w, r, req.WorkspaceID)
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
@@ -32,7 +32,7 @@ func (h *AuthHandler) authProviderPasswordLogin(w http.ResponseWriter, r *http.R
 			h.writeError(w, r, http.StatusBadRequest, "identity.application_scope_invalid")
 			return
 		}
-		registered, err := h.applicationRegistered(r.Context(), workspaceID, applicationKey)
+		registered, err := h.applicationRegistered(r.Context(), tenantID, applicationKey)
 		if err != nil {
 			h.writeServiceError(w, r, err)
 			return
@@ -47,7 +47,7 @@ func (h *AuthHandler) authProviderPasswordLogin(w http.ResponseWriter, r *http.R
 		h.writeError(w, r, http.StatusServiceUnavailable, "auth.provider_password_login_unavailable")
 		return
 	}
-	result, err := flow.LoginWithProviderPassword(requestcontext.WithWorkspaceID(r.Context(), workspaceID), workspaceID, provider, req.Login, req.Password, applicationKey, h.providerPassword)
+	result, err := flow.LoginWithProviderPassword(requestcontext.WithTenantID(r.Context(), tenantID), tenantID, provider, req.Login, req.Password, applicationKey, h.providerPassword)
 	if err != nil {
 		h.providerFailureAudit(r, provider, "password_login")
 		h.writeServiceError(w, r, err)
@@ -59,7 +59,7 @@ func (h *AuthHandler) authProviderPasswordLogin(w http.ResponseWriter, r *http.R
 func (h *AuthHandler) authProviderStart(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(r.PathValue("provider"))
 	var req struct {
-		WorkspaceID    string `json:"workspace_id"`
+		TenantID       string `json:"tenant_id"`
 		ApplicationKey string `json:"application_key"`
 		ReturnURL      string `json:"return_url"`
 		Phone          string `json:"phone"`
@@ -67,18 +67,18 @@ func (h *AuthHandler) authProviderStart(w http.ResponseWriter, r *http.Request) 
 	if r.Method == http.MethodPost && r.Body != nil && r.ContentLength != 0 && !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID := valueOrDefault(req.WorkspaceID, r.URL.Query().Get("workspace_id"))
-	workspaceID, ok := h.requireWorkspace(w, r, workspaceID)
+	tenantID := valueOrDefault(req.TenantID, r.URL.Query().Get("tenant_id"))
+	tenantID, ok := h.requireTenant(w, r, tenantID)
 	if !ok {
 		return
 	}
-	flowContext := requestcontext.WithWorkspaceID(r.Context(), workspaceID)
+	flowContext := requestcontext.WithTenantID(r.Context(), tenantID)
 	var result authprojection.AuthProviderStartResponse
 	var err error
 	if extended, ok := h.providerFlows.(authProviderApplicationFlow); ok && (strings.TrimSpace(req.ApplicationKey) != "" || strings.TrimSpace(req.ReturnURL) != "") {
-		result, err = extended.StartForApplication(flowContext, workspaceID, provider, r.Method, req.Phone, req.ApplicationKey, req.ReturnURL)
+		result, err = extended.StartForApplication(flowContext, tenantID, provider, r.Method, req.Phone, req.ApplicationKey, req.ReturnURL)
 	} else {
-		result, err = h.providerFlows.Start(flowContext, workspaceID, provider, r.Method, req.Phone)
+		result, err = h.providerFlows.Start(flowContext, tenantID, provider, r.Method, req.Phone)
 	}
 	if err != nil {
 		h.writeServiceError(w, r, err)
@@ -90,20 +90,20 @@ func (h *AuthHandler) authProviderStart(w http.ResponseWriter, r *http.Request) 
 func (h *AuthHandler) authProviderVerify(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(r.PathValue("provider"))
 	var req struct {
-		WorkspaceID string `json:"workspace_id"`
-		State       string `json:"state"`
-		Code        string `json:"code"`
+		TenantID string `json:"tenant_id"`
+		State    string `json:"state"`
+		Code     string `json:"code"`
 	}
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID, ok := h.requireWorkspace(w, r, req.WorkspaceID)
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
-	flowContext := requestcontext.WithWorkspaceID(r.Context(), workspaceID)
+	flowContext := requestcontext.WithTenantID(r.Context(), tenantID)
 	if challengeAware, ok := h.providerFlows.(authChallengeAwareProviderFlow); ok {
-		outcome, err := challengeAware.VerifyOTPOutcome(flowContext, workspaceID, provider, req.State, req.Code)
+		outcome, err := challengeAware.VerifyOTPOutcome(flowContext, tenantID, provider, req.State, req.Code)
 		if err != nil {
 			code := apperror.CodeOf(err)
 			if code == "auth.provider_state_invalid" {
@@ -123,7 +123,7 @@ func (h *AuthHandler) authProviderVerify(w http.ResponseWriter, r *http.Request)
 		h.writeJSON(w, http.StatusOK, outcome)
 		return
 	}
-	result, err := h.providerFlows.VerifyOTP(flowContext, workspaceID, provider, req.State, req.Code)
+	result, err := h.providerFlows.VerifyOTP(flowContext, tenantID, provider, req.State, req.Code)
 	if err != nil && apperror.CodeOf(err) == "auth.provider_state_invalid" {
 		h.providerFailureAudit(r, provider, "otp_verify")
 		h.writeError(w, r, http.StatusForbidden, "auth.provider_state_invalid")
@@ -140,7 +140,7 @@ func (h *AuthHandler) authProviderVerify(w http.ResponseWriter, r *http.Request)
 func (h *AuthHandler) authProviderExchange(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(r.PathValue("provider"))
 	var req struct {
-		WorkspaceID    string `json:"workspace_id"`
+		TenantID       string `json:"tenant_id"`
 		ApplicationKey string `json:"application_key"`
 		Code           string `json:"code"`
 		IDToken        string `json:"id_token"`
@@ -148,7 +148,7 @@ func (h *AuthHandler) authProviderExchange(w http.ResponseWriter, r *http.Reques
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID, ok := h.requireWorkspace(w, r, req.WorkspaceID)
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
@@ -162,7 +162,7 @@ func (h *AuthHandler) authProviderExchange(w http.ResponseWriter, r *http.Reques
 	if strings.TrimSpace(req.IDToken) != "" {
 		credential = req.IDToken
 	}
-	result, err := flow.ExchangeCode(requestcontext.WithWorkspaceID(r.Context(), workspaceID), workspaceID, provider, credential, req.ApplicationKey, adapter)
+	result, err := flow.ExchangeCode(requestcontext.WithTenantID(r.Context(), tenantID), tenantID, provider, credential, req.ApplicationKey, adapter)
 	if err != nil {
 		code := apperror.CodeOf(err)
 		if code == "auth.provider_not_configured" || code == "auth.provider_exchange_not_supported" || code == "auth.provider_code_required" {
@@ -188,11 +188,11 @@ func (h *AuthHandler) authProviderCallback(w http.ResponseWriter, r *http.Reques
 	if state == "" {
 		state = strings.TrimSpace(input.Values["RelayState"])
 	}
-	workspaceID, allowed := h.requireMutableFederatedLogin(w, r, provider, state)
+	tenantID, allowed := h.requireMutableFederatedLogin(w, r, provider, state)
 	if !allowed {
 		return
 	}
-	result, challenge, err := h.providerFlows.ExchangeAndCompleteCallbackWithChallenge(r.Context(), workspaceID, provider, state, input, h.providerCallback)
+	result, challenge, err := h.providerFlows.ExchangeAndCompleteCallbackWithChallenge(r.Context(), tenantID, provider, state, input, h.providerCallback)
 	code := apperror.CodeOf(err)
 	if err != nil && (code == "auth.provider_not_configured" || code == "auth.provider_callback_not_supported") {
 		h.writeServiceError(w, r, err)

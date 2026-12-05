@@ -8,7 +8,7 @@ import (
 )
 
 type AuthMutationReceipt struct {
-	ID, WorkspaceID, UseCase, TargetID, IdempotencyKey  string
+	ID, TenantID, UseCase, TargetID, IdempotencyKey     string
 	RequestFingerprint, Status                          string
 	Result                                              json.RawMessage
 	LeaseOwner, LeaseExpiresAt                          string

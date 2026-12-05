@@ -216,15 +216,15 @@ func (r *identityScopedRepository) GetIdentityEntitlementBatchReceipt(_ context.
 	return receipt, found, nil
 }
 
-func (r *identityScopedRepository) GetIdentityEntitlementBatchReceiptWithinDataScope(ctx context.Context, workspaceID, idempotencyKey string, _ identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	return r.GetIdentityEntitlementBatchReceipt(ctx, workspaceID, idempotencyKey)
+func (r *identityScopedRepository) GetIdentityEntitlementBatchReceiptWithinDataScope(ctx context.Context, tenantID, idempotencyKey string, _ identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	return r.GetIdentityEntitlementBatchReceipt(ctx, tenantID, idempotencyKey)
 }
 func (r *identityScopedRepository) ApplyIdentityEntitlementBatch(_ context.Context, mutation identitymodel.IdentityEntitlementBatchMutation) (identitymodel.IdentityEntitlementBatchReceipt, error) {
 	if r.receipts == nil {
 		r.receipts = map[string]identitymodel.IdentityEntitlementBatchReceipt{}
 	}
 	receipt := identitymodel.IdentityEntitlementBatchReceipt{
-		OperationID: "receipt-" + mutation.IdempotencyKey, WorkspaceID: mutation.WorkspaceID, ActorID: mutation.ActorID,
+		OperationID: "receipt-" + mutation.IdempotencyKey, TenantID: mutation.TenantID, ActorID: mutation.ActorID,
 		IdempotencyKey: mutation.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint, Items: mutation.Items, CreatedAt: "now",
 	}
 	r.assignments = append(r.assignments, mutation.Assignments...)
@@ -313,8 +313,8 @@ func (r *identityScopedRepository) GetIdentityAccessReviewItem(_ context.Context
 	return identitymodel.IdentityAccessReviewItem{}, false, nil
 }
 
-func (r *identityScopedRepository) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, workspaceID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	item, found, err := r.GetIdentityAccessReviewItem(ctx, workspaceID, itemID)
+func (r *identityScopedRepository) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, tenantID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	item, found, err := r.GetIdentityAccessReviewItem(ctx, tenantID, itemID)
 	if err != nil || !found {
 		return item, found, err
 	}
@@ -331,11 +331,11 @@ func (r *identityScopedRepository) GetIdentityAccessReviewDecisionReceipt(_ cont
 	return receipt, found, nil
 }
 
-func (r *identityScopedRepository) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, workspaceID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	if _, found, err := r.GetIdentityAccessReviewItemWithinDataScope(ctx, workspaceID, itemID, scope); err != nil || !found {
+func (r *identityScopedRepository) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, tenantID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+	if _, found, err := r.GetIdentityAccessReviewItemWithinDataScope(ctx, tenantID, itemID, scope); err != nil || !found {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, err
 	}
-	return r.GetIdentityAccessReviewDecisionReceipt(ctx, workspaceID, itemID, idempotencyKey)
+	return r.GetIdentityAccessReviewDecisionReceipt(ctx, tenantID, itemID, idempotencyKey)
 }
 
 func (r *identityScopedRepository) ApplyIdentityAccessReviewDecision(_ context.Context, mutation identitymodel.IdentityAccessReviewDecisionMutation) (identitymodel.IdentityAccessReviewDecisionReceipt, error) {
@@ -347,17 +347,17 @@ func (r *identityScopedRepository) ApplyIdentityAccessReviewDecision(_ context.C
 		receipt.Replayed = true
 		return receipt, nil
 	}
-	item, _, _ := r.GetIdentityAccessReviewItem(context.Background(), mutation.WorkspaceID, mutation.ItemID)
+	item, _, _ := r.GetIdentityAccessReviewItem(context.Background(), mutation.TenantID, mutation.ItemID)
 	item.Status, item.Decision, item.ReviewerID, item.Reason, item.Version = "decided", mutation.Request.Decision, mutation.ReviewerID, mutation.Request.Reason, item.Version+1
 	receipt := identitymodel.IdentityAccessReviewDecisionReceipt{
-		OperationID: "receipt-" + mutation.Request.IdempotencyKey, WorkspaceID: mutation.WorkspaceID, ItemID: mutation.ItemID,
+		OperationID: "receipt-" + mutation.Request.IdempotencyKey, TenantID: mutation.TenantID, ItemID: mutation.ItemID,
 		IdempotencyKey: mutation.Request.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint, Item: item, CreatedAt: "now",
 	}
 	r.reviewReceipts[key] = receipt
 	return receipt, nil
 }
 func (r *identityScopedRepository) ApplyIdentityAccessReviewDecisionWithinDataScope(ctx context.Context, mutation identitymodel.IdentityAccessReviewDecisionMutation, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	if _, found, err := r.GetIdentityAccessReviewItemWithinDataScope(ctx, mutation.WorkspaceID, mutation.ItemID, scope); err != nil || !found {
+	if _, found, err := r.GetIdentityAccessReviewItemWithinDataScope(ctx, mutation.TenantID, mutation.ItemID, scope); err != nil || !found {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, err
 	}
 	receipt, err := r.ApplyIdentityAccessReviewDecision(ctx, mutation)

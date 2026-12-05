@@ -13,7 +13,7 @@ import (
 )
 
 func (s *IdentityDomainService) ListOrganizationUnits(ctx context.Context) ([]identitymodel.IdentityOrganizationUnit, error) {
-	return s.repo.ListIdentityOrganizationUnits(ctx, s.workspace)
+	return s.repo.ListIdentityOrganizationUnits(ctx, s.tenant)
 }
 
 func (s *IdentityDomainService) ListOrganizationUnitsWithinDataScope(ctx context.Context, actor identitymodel.Principal, permissionKey string) ([]identitymodel.IdentityOrganizationUnit, error) {
@@ -22,7 +22,7 @@ func (s *IdentityDomainService) ListOrganizationUnitsWithinDataScope(ctx context
 		return nil, internalError("identity organization-unit data-scope repository unavailable", nil)
 	}
 	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
-	return repository.ListIdentityOrganizationUnitsWithinDataScope(ctx, s.workspace, filter)
+	return repository.ListIdentityOrganizationUnitsWithinDataScope(ctx, s.tenant, filter)
 }
 
 func (s *IdentityDomainService) OrganizationUnitByIDWithinDataScope(ctx context.Context, organizationUnitID string, actor identitymodel.Principal, permissionKey string) (identitymodel.IdentityOrganizationUnit, bool, error) {
@@ -31,7 +31,7 @@ func (s *IdentityDomainService) OrganizationUnitByIDWithinDataScope(ctx context.
 		return identitymodel.IdentityOrganizationUnit{}, false, internalError("identity organization-unit data-scope repository unavailable", nil)
 	}
 	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
-	return repository.GetIdentityOrganizationUnitWithinDataScope(ctx, s.workspace, strings.TrimSpace(organizationUnitID), filter)
+	return repository.GetIdentityOrganizationUnitWithinDataScope(ctx, s.tenant, strings.TrimSpace(organizationUnitID), filter)
 }
 
 func (s *IdentityDomainService) UpsertOrganizationUnit(ctx context.Context, organizationUnit identitymodel.IdentityOrganizationUnit) error {
@@ -39,7 +39,7 @@ func (s *IdentityDomainService) UpsertOrganizationUnit(ctx context.Context, orga
 	if err != nil {
 		return err
 	}
-	return s.repo.UpsertIdentityOrganizationUnitsAtomically(ctx, s.workspace, updates)
+	return s.repo.UpsertIdentityOrganizationUnitsAtomically(ctx, s.tenant, updates)
 }
 
 // PrepareOrganizationUnitForAtomicDelivery applies the canonical hierarchy
@@ -75,7 +75,7 @@ func (s *IdentityDomainService) UpsertOrganizationUnitWithinDataScope(ctx contex
 		return err
 	}
 	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
-	allowed, err := repository.UpsertIdentityOrganizationUnitsWithinDataScopeAtomically(ctx, s.workspace, updates, filter)
+	allowed, err := repository.UpsertIdentityOrganizationUnitsWithinDataScopeAtomically(ctx, s.tenant, updates, filter)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func (s *IdentityDomainService) prepareOrganizationUnitUpsert(ctx context.Contex
 	if organizationUnit.Status == "" {
 		organizationUnit.Status = identitymodel.IdentityStatusActive
 	}
-	organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.workspace)
+	organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +228,7 @@ func identityOrganizationUnitSubtreeUpdates(root identitymodel.IdentityOrganizat
 }
 
 func (s *IdentityDomainService) ListUsers(ctx context.Context) ([]identitymodel.IdentityUser, error) {
-	return s.repo.ListIdentityUsers(ctx, s.workspace)
+	return s.repo.ListIdentityUsers(ctx, s.tenant)
 }
 
 func (s *IdentityDomainService) ListUsersWithinDataScope(ctx context.Context, actor identitymodel.Principal, permissionKey string) ([]identitymodel.IdentityUser, error) {
@@ -237,7 +237,7 @@ func (s *IdentityDomainService) ListUsersWithinDataScope(ctx context.Context, ac
 		return nil, internalError("identity user data-scope repository unavailable", nil)
 	}
 	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
-	return repository.ListIdentityUsersWithinDataScope(ctx, s.workspace, filter)
+	return repository.ListIdentityUsersWithinDataScope(ctx, s.tenant, filter)
 }
 
 func (s *IdentityDomainService) UserByID(ctx context.Context, userID string) (identitymodel.IdentityUser, bool, error) {
@@ -250,7 +250,7 @@ func (s *IdentityDomainService) UserByIDWithinDataScope(ctx context.Context, use
 		return identitymodel.IdentityUser{}, false, internalError("identity user data-scope repository unavailable", nil)
 	}
 	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
-	return repository.GetIdentityUserWithinDataScope(ctx, s.workspace, strings.TrimSpace(userID), filter)
+	return repository.GetIdentityUserWithinDataScope(ctx, s.tenant, strings.TrimSpace(userID), filter)
 }
 
 func (s *IdentityDomainService) UserByLogin(ctx context.Context, login string) (identitymodel.IdentityUser, bool, error) {
@@ -258,7 +258,7 @@ func (s *IdentityDomainService) UserByLogin(ctx context.Context, login string) (
 	if login == "" {
 		return identitymodel.IdentityUser{}, false, nil
 	}
-	users, err := s.repo.ListIdentityUsers(ctx, s.workspace)
+	users, err := s.repo.ListIdentityUsers(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
 	}
@@ -271,7 +271,7 @@ func (s *IdentityDomainService) UserByLogin(ctx context.Context, login string) (
 }
 
 func (s *IdentityDomainService) UpsertUser(ctx context.Context, user identitymodel.IdentityUser) error {
-	existing, hadExisting, err := s.repo.GetIdentityUser(ctx, s.workspace, strings.TrimSpace(user.UserID))
+	existing, hadExisting, err := s.repo.GetIdentityUser(ctx, s.tenant, strings.TrimSpace(user.UserID))
 	if err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func (s *IdentityDomainService) UpsertUser(ctx context.Context, user identitymod
 		}
 		updates = append(updates, descendants...)
 	}
-	return s.repo.UpsertIdentityUsersAtomically(ctx, s.workspace, updates)
+	return s.repo.UpsertIdentityUsersAtomically(ctx, s.tenant, updates)
 }
 
 func (s *IdentityDomainService) CreateUserWithinDataScope(ctx context.Context, user identitymodel.IdentityUser, actor identitymodel.Principal, permissionKey string) error {
@@ -295,7 +295,7 @@ func (s *IdentityDomainService) CreateUserWithinDataScope(ctx context.Context, u
 	if user.UserID == "" {
 		return badRequest("backend.identity.user_required", "user", "")
 	}
-	if _, found, err := s.repo.GetIdentityUser(ctx, s.workspace, user.UserID); err != nil {
+	if _, found, err := s.repo.GetIdentityUser(ctx, s.tenant, user.UserID); err != nil {
 		return err
 	} else if found {
 		return conflict("backend.identity.user_already_exists", "user", user.UserID)
@@ -306,7 +306,7 @@ func (s *IdentityDomainService) CreateUserWithinDataScope(ctx context.Context, u
 		if user.OrgID == "" || !identityStringValueIn(filter.OwnerOrgIDs, user.OrgID) {
 			return forbidden("auth.permission_denied")
 		}
-		organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.workspace)
+		organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.tenant)
 		if err != nil {
 			return err
 		}
@@ -329,7 +329,7 @@ func (s *IdentityDomainService) CreateUserWithinDataScope(ctx context.Context, u
 	if !ok {
 		return internalError("identity user create repository unavailable", nil)
 	}
-	return repository.CreateIdentityUser(ctx, s.workspace, prepared)
+	return repository.CreateIdentityUser(ctx, s.tenant, prepared)
 }
 
 func identityStringValueIn(values []string, expected string) bool {
@@ -349,7 +349,7 @@ func (s *IdentityDomainService) UpdateUserWithinDataScope(ctx context.Context, u
 	if !ok {
 		return internalError("identity user data-scope repository unavailable", nil)
 	}
-	existing, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.workspace, user.UserID, filter)
+	existing, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.tenant, user.UserID, filter)
 	if err != nil {
 		return err
 	}
@@ -372,7 +372,7 @@ func (s *IdentityDomainService) UpdateUserWithinDataScope(ctx context.Context, u
 	if !ok {
 		return internalError("identity user data-scope mutation repository unavailable", nil)
 	}
-	updated, err := mutationRepository.UpdateIdentityUsersWithinDataScopeAtomically(ctx, s.workspace, updates, filter)
+	updated, err := mutationRepository.UpdateIdentityUsersWithinDataScopeAtomically(ctx, s.tenant, updates, filter)
 	if err != nil {
 		return err
 	}
@@ -420,7 +420,7 @@ func (s *IdentityDomainService) prepareUser(ctx context.Context, user identitymo
 	if err := s.validation.FirstConfigurationError(issues); err != nil {
 		return identitymodel.IdentityUser{}, err
 	}
-	users, err := s.repo.ListIdentityUsers(ctx, s.workspace)
+	users, err := s.repo.ListIdentityUsers(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityUser{}, err
 	}
@@ -466,7 +466,7 @@ func (s *IdentityDomainService) prepareUser(ctx context.Context, user identitymo
 // reporting-path projections that must move with it. The caller persists the
 // returned set in one transaction with its other Identity-owned effects.
 func (s *IdentityDomainService) PrepareUserForAtomicDelivery(ctx context.Context, user identitymodel.IdentityUser) (identitymodel.IdentityUser, []identitymodel.IdentityUser, error) {
-	existing, found, err := s.repo.GetIdentityUser(ctx, s.workspace, strings.TrimSpace(user.UserID))
+	existing, found, err := s.repo.GetIdentityUser(ctx, s.tenant, strings.TrimSpace(user.UserID))
 	if err != nil {
 		return identitymodel.IdentityUser{}, nil, err
 	}
@@ -508,7 +508,7 @@ func (s *IdentityDomainService) rebuildUserReportingPathReferences(ctx context.C
 	if oldPath == "" || newPath == "" || oldPath == newPath {
 		return nil, nil
 	}
-	users, err := s.repo.ListIdentityUsers(ctx, s.workspace)
+	users, err := s.repo.ListIdentityUsers(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -525,11 +525,11 @@ func (s *IdentityDomainService) rebuildUserReportingPathReferences(ctx context.C
 }
 
 // UpdateUserLocale changes only the authenticated user's locale through a
-// workspace-scoped compare-and-swap.
-func (s *IdentityDomainService) UpdateUserLocale(ctx context.Context, workspaceID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, error) {
-	workspace, err := identitymodel.NewWorkspaceCommandScope(workspaceID)
+// tenant-scoped compare-and-swap.
+func (s *IdentityDomainService) UpdateUserLocale(ctx context.Context, tenantID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, error) {
+	tenant, err := identitymodel.NewTenantCommandScope(tenantID)
 	if err != nil {
-		return identitymodel.IdentityUser{}, forbidden("backend.workspace_scope_required")
+		return identitymodel.IdentityUser{}, forbidden("backend.tenant_scope_required")
 	}
 	userID = strings.TrimSpace(userID)
 	locale = strings.TrimSpace(locale)
@@ -546,14 +546,14 @@ func (s *IdentityDomainService) UpdateUserLocale(ctx context.Context, workspaceI
 	if !ok {
 		return identitymodel.IdentityUser{}, internalError("update identity user locale", fmt.Errorf("identity locale repository is unavailable"))
 	}
-	updated, matched, err := localeRepo.UpdateIdentityUserLocale(ctx, workspace.WorkspaceID().String(), userID, locale, expectedVersion)
+	updated, matched, err := localeRepo.UpdateIdentityUserLocale(ctx, tenant.TenantID().String(), userID, locale, expectedVersion)
 	if err != nil {
 		return identitymodel.IdentityUser{}, err
 	}
 	if matched {
 		return updated, nil
 	}
-	if _, found, err := s.repo.GetIdentityUser(ctx, workspace.WorkspaceID().String(), userID); err != nil {
+	if _, found, err := s.repo.GetIdentityUser(ctx, tenant.TenantID().String(), userID); err != nil {
 		return identitymodel.IdentityUser{}, err
 	} else if !found {
 		return identitymodel.IdentityUser{}, notFound("backend.identity.user_not_found", "user", userID)
@@ -592,13 +592,13 @@ func (s *IdentityDomainService) removeUser(ctx context.Context, userID string, f
 		if !ok {
 			return internalError("identity user data-scope repository unavailable", nil)
 		}
-		if _, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.workspace, userID, filter); err != nil {
+		if _, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.tenant, userID, filter); err != nil {
 			return err
 		} else if !found {
 			return notFound("backend.identity.user_not_found", "user", userID)
 		}
 	}
-	bindings, err := s.repo.ListIdentityProfileBindingsByUser(ctx, s.workspace, userID)
+	bindings, err := s.repo.ListIdentityProfileBindingsByUser(ctx, s.tenant, userID)
 	if err != nil {
 		return err
 	}
@@ -613,7 +613,7 @@ func (s *IdentityDomainService) removeUser(ctx context.Context, userID string, f
 			"profiles", strings.Join(profiles, ","),
 		)
 	}
-	users, err := s.repo.ListIdentityUsers(ctx, s.workspace)
+	users, err := s.repo.ListIdentityUsers(ctx, s.tenant)
 	if err != nil {
 		return err
 	}
@@ -623,13 +623,13 @@ func (s *IdentityDomainService) removeUser(ctx context.Context, userID string, f
 		}
 	}
 	if filter.Unrestricted {
-		return s.repo.RemoveIdentityUser(ctx, s.workspace, userID)
+		return s.repo.RemoveIdentityUser(ctx, s.tenant, userID)
 	}
 	mutationRepository, ok := s.repo.(identityrepository.IdentityUserDataScopeMutationRepository)
 	if !ok {
 		return internalError("identity user data-scope mutation repository unavailable", nil)
 	}
-	removed, err := mutationRepository.RemoveIdentityUserWithinDataScope(ctx, s.workspace, userID, filter)
+	removed, err := mutationRepository.RemoveIdentityUserWithinDataScope(ctx, s.tenant, userID, filter)
 	if err != nil {
 		return err
 	}
@@ -663,17 +663,17 @@ func (s *IdentityDomainService) userDeletionImpact(ctx context.Context, userID s
 		if !ok {
 			return identitymodel.IdentityUserDeletionImpact{}, internalError("identity user data-scope repository unavailable", nil)
 		}
-		if _, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.workspace, userID, filter); err != nil {
+		if _, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.tenant, userID, filter); err != nil {
 			return identitymodel.IdentityUserDeletionImpact{}, err
 		} else if !found {
 			return identitymodel.IdentityUserDeletionImpact{}, notFound("backend.identity.user_not_found", "user", userID)
 		}
 	}
-	bindings, err := s.repo.ListIdentityProfileBindingsByUser(ctx, s.workspace, userID)
+	bindings, err := s.repo.ListIdentityProfileBindingsByUser(ctx, s.tenant, userID)
 	if err != nil {
 		return identitymodel.IdentityUserDeletionImpact{}, err
 	}
-	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, userID)
+	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, userID)
 	if err != nil {
 		return identitymodel.IdentityUserDeletionImpact{}, err
 	}
@@ -697,7 +697,7 @@ func (s *IdentityDomainService) userDeletionImpact(ctx context.Context, userID s
 }
 
 func (s *IdentityDomainService) SetUserStatus(ctx context.Context, userID string, status identitymodel.IdentityStatus) error {
-	return s.repo.SetIdentityUserStatus(ctx, s.workspace, userID, status)
+	return s.repo.SetIdentityUserStatus(ctx, s.tenant, userID, status)
 }
 
 func (s *IdentityDomainService) SetUserStatusWithinDataScope(ctx context.Context, userID string, status identitymodel.IdentityStatus, actor identitymodel.Principal, permissionKey string) error {
@@ -707,7 +707,7 @@ func (s *IdentityDomainService) SetUserStatusWithinDataScope(ctx context.Context
 	if !ok {
 		return internalError("identity user data-scope repository unavailable", nil)
 	}
-	if _, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.workspace, userID, filter); err != nil {
+	if _, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.tenant, userID, filter); err != nil {
 		return err
 	} else if !found {
 		return notFound("backend.identity.user_not_found", "user", userID)
@@ -716,7 +716,7 @@ func (s *IdentityDomainService) SetUserStatusWithinDataScope(ctx context.Context
 	if !ok {
 		return internalError("identity user data-scope mutation repository unavailable", nil)
 	}
-	updated, err := mutationRepository.SetIdentityUserStatusWithinDataScope(ctx, s.workspace, userID, status, filter)
+	updated, err := mutationRepository.SetIdentityUserStatusWithinDataScope(ctx, s.tenant, userID, status, filter)
 	if err != nil {
 		return err
 	}
@@ -727,7 +727,7 @@ func (s *IdentityDomainService) SetUserStatusWithinDataScope(ctx context.Context
 }
 
 func (s *IdentityDomainService) userByID(ctx context.Context, userID string) (identitymodel.IdentityUser, bool, error) {
-	users, err := s.repo.ListIdentityUsers(ctx, s.workspace)
+	users, err := s.repo.ListIdentityUsers(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
 	}

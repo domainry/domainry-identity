@@ -6,7 +6,7 @@ import "time"
 // privacy orchestrator when Identity evaluates a subject-erasure request.
 type LegalHold struct {
 	ID            string
-	WorkspaceID   string
+	TenantID      string
 	Owner         string
 	ResourceType  string
 	ResourceID    string

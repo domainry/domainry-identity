@@ -17,7 +17,7 @@ type IdentityEntitlementBatchItem struct {
 }
 
 type IdentityEntitlementBatchMutation struct {
-	WorkspaceID        string                         `json:"workspace_id"`
+	TenantID           string                         `json:"tenant_id"`
 	ActorID            string                         `json:"actor_id"`
 	IdempotencyKey     string                         `json:"idempotency_key"`
 	RequestFingerprint string                         `json:"request_fingerprint"`
@@ -27,7 +27,7 @@ type IdentityEntitlementBatchMutation struct {
 
 type IdentityEntitlementBatchReceipt struct {
 	OperationID        string                         `json:"operation_id"`
-	WorkspaceID        string                         `json:"workspace_id"`
+	TenantID           string                         `json:"tenant_id"`
 	ActorID            string                         `json:"actor_id"`
 	IdempotencyKey     string                         `json:"idempotency_key"`
 	RequestFingerprint string                         `json:"request_fingerprint"`

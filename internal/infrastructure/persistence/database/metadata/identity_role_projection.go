@@ -21,7 +21,7 @@ func (r MetadataStore) applyIdentityRoleProjectionMutation(ctx context.Context, 
 	if publication == nil {
 		return fmt.Errorf("role metadata mutation requires a source publication scope")
 	}
-	workspaceID, err := identitymodel.NewWorkspaceID(publication.WorkspaceID)
+	tenantID, err := identitymodel.NewTenantID(publication.TenantID)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (r MetadataStore) applyIdentityRoleProjectionMutation(ctx context.Context, 
 			Set("updated_at", timevalue.Millis(now)).
 			Where(query.And(
 				query.Equal("scope_type", string(identitymodel.IdentityRoleScopeTenant)),
-				query.Equal("workspace_id", workspaceID.String()),
+				query.Equal("tenant_id", tenantID.String()),
 				query.Equal("role_key", roleKey),
 			)).Build()
 		if err != nil {
@@ -84,8 +84,8 @@ func (r MetadataStore) applyIdentityRoleProjectionMutation(ctx context.Context, 
 			return fmt.Errorf("generate role projection id: %w", err)
 		}
 		statement, arguments, err = query.NewInsertBuilder(r.store.SQLRenderer, "_identity_roles").
-			Columns("role_id", "workspace_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status", "created_at", "updated_at").
-			Values(roleID, workspaceID.String(), string(identitymodel.IdentityRoleScopeTenant), "tenant:"+workspaceID.String(), roleKey, label, strings.TrimSpace(role.Description), string(definitionJSON), string(identitymodel.IdentityStatusActive), timevalue.Millis(now), timevalue.Millis(now)).Build()
+			Columns("role_id", "tenant_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status", "created_at", "updated_at").
+			Values(roleID, tenantID.String(), string(identitymodel.IdentityRoleScopeTenant), "tenant:"+tenantID.String(), roleKey, label, strings.TrimSpace(role.Description), string(definitionJSON), string(identitymodel.IdentityStatusActive), timevalue.Millis(now), timevalue.Millis(now)).Build()
 		if err != nil {
 			return fmt.Errorf("build role projection projection %s insert: %w", roleKey, err)
 		}
@@ -97,7 +97,7 @@ func (r MetadataStore) applyIdentityRoleProjectionMutation(ctx context.Context, 
 		statement, arguments, err := query.NewUpdateBuilder(r.store.SQLRenderer, "_identity_roles").
 			Set("status", string(identitymodel.IdentityStatusDisabled)).Set("updated_at", timevalue.Millis(now)).Where(query.And(
 			query.Equal("scope_type", string(identitymodel.IdentityRoleScopeTenant)),
-			query.Equal("workspace_id", workspaceID.String()),
+			query.Equal("tenant_id", tenantID.String()),
 			query.Equal("role_key", roleKey),
 		)).Build()
 		if err != nil {

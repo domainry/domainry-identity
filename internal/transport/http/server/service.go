@@ -135,7 +135,7 @@ func NewWithStore(ctx context.Context, cfg config.Config, store *database.Identi
 		return nil, fmt.Errorf("prepare Identity schema: %w", err)
 	}
 	core, err := identitycomposition.New(ctx, cfg, store, identitycomposition.Options{
-		Clock: options.Clock, WorkspaceID: cfg.IdentityWorkspaceID,
+		Clock: options.Clock, TenantID: cfg.IdentityTenantID,
 		AuditFactory: options.AuditFactory, MetadataFactory: options.MetadataFactory,
 		ModuleProviders: append([]actioncontract.Provider(nil), options.ModuleProviders...),
 	})
@@ -167,7 +167,7 @@ func NewWithStore(ctx context.Context, cfg config.Config, store *database.Identi
 			return nil, credentialErr
 		}
 		usageApplication := identitysdk.ApplicationRef{
-			WorkspaceID:    identitysdk.WorkspaceID(cfg.IdentityWorkspaceID),
+			TenantID:       identitysdk.TenantID(cfg.IdentityTenantID),
 			ApplicationKey: identitysdk.ApplicationKey(strings.TrimSpace(cfg.IdentityActionUsageApplicationKey)),
 		}
 		if _, registerErr := core.Binding.Applications().Register(ctx, identitysdk.ApplicationRegistration{Application: usageApplication}); registerErr != nil {
@@ -209,10 +209,10 @@ func NewWithStore(ctx context.Context, cfg config.Config, store *database.Identi
 }
 
 func runtimeActionUsageCredentialID(cfg config.Config) (string, error) {
-	workspaceID := strings.TrimSpace(cfg.IdentityWorkspaceID)
+	tenantID := strings.TrimSpace(cfg.IdentityTenantID)
 	applicationKey := strings.TrimSpace(cfg.IdentityActionUsageApplicationKey)
 	credentialID := strings.TrimSpace(cfg.IdentityActionUsageCredentialID)
-	credentialScope := url.PathEscape(workspaceID) + "/" + url.PathEscape(applicationKey) + "#" + url.PathEscape(credentialID)
+	credentialScope := url.PathEscape(tenantID) + "/" + url.PathEscape(applicationKey) + "#" + url.PathEscape(credentialID)
 	if strings.TrimSpace(cfg.IdentityApplicationServiceCredentials[credentialScope]) == "" {
 		return "", fmt.Errorf("Runtime Action usage service credential scope %q is unavailable", credentialScope)
 	}
@@ -249,8 +249,8 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		ManagementRateLimitPerMinute: cfg.HTTPManagementRateLimitPerMinute,
 		OperationsRateLimitPerMinute: cfg.HTTPOpsRateLimitPerMinute,
 	})
-	httpSupport.initializedWorkspaceID = cfg.IdentityWorkspaceID
-	if core.WorkspaceResolver != nil {
+	httpSupport.initializedTenantID = cfg.IdentityTenantID
+	if core.TenantResolver != nil {
 		httpSupport.hostTokenVerifier = core.Binding.Tokens()
 	}
 	httpSupport.writesFrozen = core.Store.IdentityWritesFrozen
@@ -296,11 +296,11 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		if r == nil {
 			return
 		}
-		if principal.WorkspaceID == "" {
-			principal.WorkspaceID = requestcontext.WorkspaceID(r.Context())
+		if principal.TenantID == "" {
+			principal.TenantID = requestcontext.TenantID(r.Context())
 		}
-		if principal.WorkspaceID == "" {
-			principal.WorkspaceID = strings.TrimSpace(cfg.IdentityWorkspaceID)
+		if principal.TenantID == "" {
+			principal.TenantID = strings.TrimSpace(cfg.IdentityTenantID)
 		}
 		if principal.RequestID == "" {
 			principal.RequestID = requestcontext.RequestID(r.Context())
@@ -324,8 +324,8 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		securityAudit(r, principal, event, summary, metadata)
 	}
 	authHandler := authhttp.NewAuthHandler(authhttp.AuthDependencies{
-		FeishuEventPolicy: identityprovider.FeishuEventPolicy{Enabled: cfg.AuthFeishuOffboardingEnabled, AppID: cfg.AuthFeishuOffboardingAppID, TenantKey: cfg.AuthFeishuOffboardingTenantKey, WorkspaceID: cfg.AuthFeishuOffboardingWorkspaceID, VerificationToken: cfg.AuthFeishuEventVerificationToken, EncryptKey: cfg.AuthFeishuEventEncryptKey},
-		FeishuOffboarding: authapplication.FeishuOffboardingService{Auth: core.Auth, Identity: core.Identity, WorkspaceID: cfg.AuthFeishuOffboardingWorkspaceID},
+		FeishuEventPolicy: identityprovider.FeishuEventPolicy{Enabled: cfg.AuthFeishuOffboardingEnabled, AppID: cfg.AuthFeishuOffboardingAppID, TenantKey: cfg.AuthFeishuOffboardingTenantKey, TenantID: cfg.AuthFeishuOffboardingTenantID, VerificationToken: cfg.AuthFeishuEventVerificationToken, EncryptKey: cfg.AuthFeishuEventEncryptKey},
+		FeishuOffboarding: authapplication.FeishuOffboardingService{Auth: core.Auth, Identity: core.Identity, TenantID: cfg.AuthFeishuOffboardingTenantID},
 		Passwords:         core.Auth, ExternalAccounts: core.Auth, RoleRequests: core.Identity,
 		ProviderConfiguration: core.ProviderConfiguration, ProviderFlows: core.ProviderFlows, ProviderCallback: identityprovider.CallbackAdapter{}, ProviderPassword: identityprovider.LDAPPasswordAdapter{},
 		Principal: httpSupport.principal, WriteJSON: httpSupport.writeJSON, WriteError: httpSupport.writeError,
@@ -337,19 +337,19 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 			})
 		},
 		SecurityAudit: anonymousSecurityAudit, SecurityAuditForPrincipal: principalSecurityAudit,
-		WritesFrozen: core.Store.IdentityWritesFrozen, FederatedLoginWorkspace: core.AuthStore.FederatedLoginWorkspace,
-		ApplicationRegistered: func(applicationCtx context.Context, workspaceID, applicationKey string) (bool, error) {
-			if core.WorkspaceResolver == nil {
-				if strings.TrimSpace(workspaceID) != core.Applications.WorkspaceID() {
+		WritesFrozen: core.Store.IdentityWritesFrozen, FederatedLoginTenant: core.AuthStore.FederatedLoginTenant,
+		ApplicationRegistered: func(applicationCtx context.Context, tenantID, applicationKey string) (bool, error) {
+			if core.TenantResolver == nil {
+				if strings.TrimSpace(tenantID) != core.Applications.TenantID() {
 					return false, nil
 				}
 				return core.Applications.Registered(applicationCtx, applicationKey)
 			}
-			resolved, err := core.WorkspaceResolver.ResolveWorkspace(applicationCtx, identitysdk.WorkspaceID(workspaceID))
-			if err != nil || string(resolved) != workspaceID || applicationKey != cfg.AuthAudience {
+			resolved, err := core.TenantResolver.ResolveTenant(applicationCtx, identitysdk.TenantID(tenantID))
+			if err != nil || string(resolved) != tenantID || applicationKey != cfg.AuthAudience {
 				return false, nil
 			}
-			applications, err := core.Applications.ForWorkspace(workspaceID)
+			applications, err := core.Applications.ForTenant(tenantID)
 			if err != nil {
 				return false, err
 			}
@@ -436,14 +436,14 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		WriteServiceError: httpSupport.writeServiceError,
 	}, applicationCredentials, browserApplications)
 	if _, err := core.Binding.Applications().Register(ctx, identitysdk.ApplicationRegistration{
-		Application:  identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(cfg.IdentityBrowserApplicationKey)},
+		Application:  identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.IdentityBrowserApplicationKey)},
 		RedirectURLs: append([]string(nil), cfg.IdentityBrowserReturnURLs...),
 	}); err != nil {
 		return nil, fmt.Errorf("register Identity browser application: %w", err)
 	}
 	browserGateway, err := browsergateway.New(core.Binding, browsergateway.Config{
-		ApplicationKey:     identitysdk.ApplicationKey(cfg.IdentityBrowserApplicationKey),
-		DefaultWorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), MaxRequestBodySize: int64(cfg.HTTPPublicMaxJSONBodyBytes),
+		ApplicationKey:  identitysdk.ApplicationKey(cfg.IdentityBrowserApplicationKey),
+		DefaultTenantID: identitysdk.TenantID(cfg.IdentityTenantID), MaxRequestBodySize: int64(cfg.HTTPPublicMaxJSONBodyBytes),
 		Cookie: browsergateway.CookieConfig{Path: "/browser/auth", Secure: cfg.IsProduction(), SameSite: http.SameSiteLaxMode, MaxAge: cfg.AuthRefreshTTL},
 	})
 	if err != nil {
@@ -735,7 +735,7 @@ func (s *Server) EmbeddedRemoteSDKRoutes() ([]modulehttp.Route, error) {
 			return nil, fmt.Errorf("Identity Remote SDK route %q has no canonical Action", pattern)
 		}
 		if definition.Authorization.Strategy == actioncontract.AuthorizationSigned {
-			// The Remote SDK handler authenticates the exact Workspace/application
+			// The Remote SDK handler authenticates the exact Tenant/application
 			// static credential through ApplicationCredentialRegistry. An embedded
 			// Runtime must not interpret the standalone descriptor audience marker
 			// as a Runtime-issued application-service token audience and wrap the
@@ -752,7 +752,7 @@ func (s *Server) EmbeddedRemoteSDKRoutes() ([]modulehttp.Route, error) {
 }
 
 // EmbeddedSCIMRoutes returns the SCIM protocol routes enabled for the module.
-// Each handler authenticates its own workspace-scoped provisioning bearer;
+// Each handler authenticates its own tenant-scoped provisioning bearer;
 // the embedding Runtime must therefore mount these anonymous outer Actions
 // without substituting a human session or application-service verifier.
 func (s *Server) EmbeddedSCIMRoutes() ([]modulehttp.Route, error) {

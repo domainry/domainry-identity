@@ -10,7 +10,7 @@ import (
 
 func validIdentityEntitlementBatchMutation() identitymodel.IdentityEntitlementBatchMutation {
 	return identitymodel.IdentityEntitlementBatchMutation{
-		WorkspaceID:        "workspace",
+		TenantID:           "tenant",
 		ActorID:            " actor ",
 		IdempotencyKey:     " batch-key ",
 		RequestFingerprint: " fingerprint ",
@@ -52,7 +52,7 @@ func TestApplyIdentityEntitlementBatchUsesChunkedWrites(t *testing.T) {
 }
 
 func identityEntitlementBatchReceiptJSON() string {
-	return `{"operation_id":"receipt","workspace_id":"workspace","actor_id":"actor","idempotency_key":"batch-key","request_fingerprint":"fingerprint","items":[],"created_at":1700000000000}`
+	return `{"operation_id":"receipt","tenant_id":"tenant","actor_id":"actor","idempotency_key":"batch-key","request_fingerprint":"fingerprint","items":[],"created_at":1700000000000}`
 }
 
 func TestApplyIdentityEntitlementBatchValidationAndFailureStages(t *testing.T) {
@@ -60,7 +60,7 @@ func TestApplyIdentityEntitlementBatchValidationAndFailureStages(t *testing.T) {
 	invalid := []identitymodel.IdentityEntitlementBatchMutation{
 		func() identitymodel.IdentityEntitlementBatchMutation {
 			value := base
-			value.WorkspaceID = ""
+			value.TenantID = ""
 			return value
 		}(),
 		func() identitymodel.IdentityEntitlementBatchMutation { value := base; value.ActorID = ""; return value }(),
@@ -115,7 +115,7 @@ func TestApplyIdentityEntitlementBatchValidationAndFailureStages(t *testing.T) {
 func TestGetIdentityEntitlementBatchReceiptRemainingFailures(t *testing.T) {
 	store, closeDB := scriptedEntitlementOperations(&identitySQLState{})
 	if _, _, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "", "key"); err == nil {
-		t.Fatal("blank workspace accepted")
+		t.Fatal("blank tenant accepted")
 	}
 	closeDB()
 
@@ -127,13 +127,13 @@ func TestGetIdentityEntitlementBatchReceiptRemainingFailures(t *testing.T) {
 		}}},
 	} {
 		store, closeDB = scriptedEntitlementOperations(state)
-		if _, _, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "workspace", " key "); err == nil {
+		if _, _, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "tenant", " key "); err == nil {
 			t.Fatal("receipt load failure ignored")
 		}
 		closeDB()
 	}
 	store, closeDB = scriptedEntitlementOperations(&identitySQLState{})
-	if _, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "workspace", "missing"); err != nil || found {
+	if _, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "tenant", "missing"); err != nil || found {
 		t.Fatalf("missing receipt found=%v error=%v", found, err)
 	}
 	closeDB()
@@ -141,7 +141,7 @@ func TestGetIdentityEntitlementBatchReceiptRemainingFailures(t *testing.T) {
 		columns: []string{"id", "operation_id", "resource_id", "request_fingerprint", "requested_by", "result_json", "created_at", "status"},
 		rows:    [][]driver.Value{{int64(1), "receipt", "receipt", "fingerprint", "actor", identityEntitlementBatchReceiptJSON(), int64(1_700_000_000_000), "succeeded"}},
 	}}})
-	receipt, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "workspace", "batch-key")
+	receipt, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "tenant", "batch-key")
 	if err != nil || !found || receipt.RequestFingerprint != "fingerprint" {
 		t.Fatalf("receipt=%#v found=%v error=%v", receipt, found, err)
 	}

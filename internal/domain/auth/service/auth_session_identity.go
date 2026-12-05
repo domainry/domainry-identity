@@ -39,7 +39,7 @@ func (s *AuthDomainService) Me(ctx context.Context, accessToken string) (authpro
 	permissions := identitymodel.RolePermissionKeys(principal.Role.Permissions)
 	slices.Sort(permissions)
 	permissions = slices.Compact(permissions)
-	mustChangePassword, err := s.RequiresPasswordChange(ctx, claims.WorkspaceID, user.UserID)
+	mustChangePassword, err := s.RequiresPasswordChange(ctx, claims.TenantID, user.UserID)
 	if err != nil {
 		return authprojection.AuthMeResponse{}, err
 	}
@@ -63,17 +63,17 @@ func (s *AuthDomainService) PrincipalFromBearer(ctx context.Context, authorizati
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
-	workspace, err := identitymodel.NewWorkspaceID(claims.WorkspaceID)
+	tenant, err := identitymodel.NewTenantID(claims.TenantID)
 	if err != nil {
-		return identitymodel.Principal{}, forbidden("auth.workspace_scope_required")
+		return identitymodel.Principal{}, forbidden("auth.tenant_scope_required")
 	}
-	workspaceID := workspace.String()
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
+	tenantID := tenant.String()
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
 	principal, err := s.authorization.ResolvePrincipal(ctx, claims.Subject)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
-	principal.WorkspaceID = workspaceID
+	principal.TenantID = tenantID
 	principal.RequestID = requestID
 	return principal, nil
 }

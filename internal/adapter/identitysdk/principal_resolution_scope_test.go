@@ -72,7 +72,7 @@ func TestPrincipalResolutionScopeEndsBeforeRevokedToolExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	end()
-	if err := f.repo.RemoveIdentityUserRole(f.ctx, "workspace-primary", "subject", "reader-id"); err != nil {
+	if err := f.repo.RemoveIdentityUserRole(f.ctx, "tenant-primary", "subject", "reader-id"); err != nil {
 		t.Fatal(err)
 	}
 	for _, check := range []context.Context{ctx, f.ctx} {
@@ -125,7 +125,7 @@ func TestPrincipalReadScopeRechecksCurrentOwnerBeforeRelease(t *testing.T) {
 			}
 			switch scenario {
 			case "revoked":
-				if err := f.repo.RemoveIdentityUserRole(f.ctx, "workspace-primary", "subject", "reader-id"); err != nil {
+				if err := f.repo.RemoveIdentityUserRole(f.ctx, "tenant-primary", "subject", "reader-id"); err != nil {
 					t.Fatal(err)
 				}
 			case "policy-changed":

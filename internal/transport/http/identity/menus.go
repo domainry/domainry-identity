@@ -120,7 +120,7 @@ func (h *IdentityHandler) LocalizedMenus(r *http.Request, menus []identitymodel.
 	if locale == "" {
 		return menus
 	}
-	values, err := h.localization.LocalizedTextsForLocale(r.Context(), requestcontext.WorkspaceID(r.Context()), locale)
+	values, err := h.localization.LocalizedTextsForLocale(r.Context(), requestcontext.TenantID(r.Context()), locale)
 	if err != nil || len(values) == 0 {
 		return menus
 	}
@@ -153,7 +153,7 @@ func (h *IdentityHandler) localizedIdentityPermissions(r *http.Request, permissi
 	for index := range out {
 		applyIdentityPermissionDefinitionLocale(&out[index], locale)
 	}
-	values, err := h.localization.LocalizedTextsForLocale(r.Context(), requestcontext.WorkspaceID(r.Context()), locale)
+	values, err := h.localization.LocalizedTextsForLocale(r.Context(), requestcontext.TenantID(r.Context()), locale)
 	if err != nil || len(values) == 0 {
 		return out
 	}
@@ -176,7 +176,7 @@ func (h *IdentityHandler) localizedIdentityPermissions(r *http.Request, permissi
 }
 
 // PermissionDefinition localization is source-owned and travels with the
-// permission catalog. Workspace metadata remains an optional override, not
+// permission catalog. Tenant metadata remains an optional override, not
 // the primary translation store for Runtime and module permissions.
 func applyIdentityPermissionDefinitionLocale(permission *identitymodel.IdentityPermissionDefinition, locale string) {
 	text, found := identityPermissionTextForLocale(permission.I18n, locale)

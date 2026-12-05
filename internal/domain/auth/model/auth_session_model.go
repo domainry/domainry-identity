@@ -3,7 +3,7 @@ package authmodel
 type AuthSession struct {
 	SessionID string `json:"session_id"`
 
-	WorkspaceID           string     `json:"workspace_id"`
+	TenantID              string     `json:"tenant_id"`
 	AccessToken           string     `json:"access_token"`
 	RefreshToken          string     `json:"refresh_token,omitempty"`
 	TokenType             string     `json:"token_type"`

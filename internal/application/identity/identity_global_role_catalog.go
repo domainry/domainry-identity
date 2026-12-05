@@ -18,20 +18,20 @@ import (
 // catalog into installation-global rows. Tenant role authoring uses the
 // metadata publication path and never enters this boundary.
 type IdentityGlobalRoleCatalogApplicationService struct {
-	repository  identityrepository.IdentityRepository
-	identity    *IdentityApplicationService
-	workspaceID string
+	repository identityrepository.IdentityRepository
+	identity   *IdentityApplicationService
+	tenantID   string
 }
 
-func NewIdentityGlobalRoleCatalogApplicationService(repository identityrepository.IdentityRepository, identity *IdentityApplicationService, workspaceID string) (*IdentityGlobalRoleCatalogApplicationService, error) {
+func NewIdentityGlobalRoleCatalogApplicationService(repository identityrepository.IdentityRepository, identity *IdentityApplicationService, tenantID string) (*IdentityGlobalRoleCatalogApplicationService, error) {
 	if repository == nil || identity == nil {
 		return nil, fmt.Errorf("Identity global role catalog dependencies are required")
 	}
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	return &IdentityGlobalRoleCatalogApplicationService{repository: repository, identity: identity, workspaceID: workspace.String()}, nil
+	return &IdentityGlobalRoleCatalogApplicationService{repository: repository, identity: identity, tenantID: tenant.String()}, nil
 }
 
 func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx context.Context, catalog identitysdk.ProjectRoleCatalog) (identitysdk.ProjectRoleCatalogReceipt, error) {
@@ -46,11 +46,11 @@ func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx contex
 	if err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
 	}
-	existing, err := service.repository.ListIdentityRoles(ctx, service.workspaceID)
+	existing, err := service.repository.ListIdentityRoles(ctx, service.tenantID)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
 	}
-	menus, err := service.repository.ListIdentityMenus(ctx, service.workspaceID)
+	menus, err := service.repository.ListIdentityMenus(ctx, service.tenantID)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
 	}
@@ -82,7 +82,7 @@ func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx contex
 		if role.RoleID == "" {
 			role.RoleID = globalCatalogRoleID(sourceOwner, definition.Key)
 		}
-		role.WorkspaceID = ""
+		role.TenantID = ""
 		role.ScopeType = identitymodel.IdentityRoleScopeGlobal
 		role.SourceOwner = sourceOwner
 		role.Key = definition.Key
@@ -90,7 +90,7 @@ func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx contex
 		role.Description = definition.Description
 		role.Definition = definition
 		role.Status = identitymodel.IdentityStatusActive
-		if err := service.repository.UpsertIdentityRole(ctx, service.workspaceID, role); err != nil {
+		if err := service.repository.UpsertIdentityRole(ctx, service.tenantID, role); err != nil {
 			return identitysdk.ProjectRoleCatalogReceipt{}, fmt.Errorf("reconcile global role %s: %w", definition.Key, err)
 		}
 		requestedMenus := inputsByKey[definition.Key].MenuKeys
@@ -108,7 +108,7 @@ func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx contex
 			}
 		}
 		sort.Strings(resolvedMenus)
-		if err := service.repository.SetIdentityRoleMenus(ctx, service.workspaceID, role.RoleID, resolvedMenus); err != nil {
+		if err := service.repository.SetIdentityRoleMenus(ctx, service.tenantID, role.RoleID, resolvedMenus); err != nil {
 			return identitysdk.ProjectRoleCatalogReceipt{}, fmt.Errorf("reconcile global role menus %s: %w", definition.Key, err)
 		}
 	}
@@ -117,14 +117,14 @@ func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx contex
 			continue
 		}
 		role.Status = identitymodel.IdentityStatusDisabled
-		if err := service.repository.UpsertIdentityRole(ctx, service.workspaceID, role); err != nil {
+		if err := service.repository.UpsertIdentityRole(ctx, service.tenantID, role); err != nil {
 			return identitysdk.ProjectRoleCatalogReceipt{}, fmt.Errorf("retire global role %s: %w", role.Key, err)
 		}
-		if err := service.repository.SetIdentityRoleMenus(ctx, service.workspaceID, role.RoleID, nil); err != nil {
+		if err := service.repository.SetIdentityRoleMenus(ctx, service.tenantID, role.RoleID, nil); err != nil {
 			return identitysdk.ProjectRoleCatalogReceipt{}, err
 		}
 	}
-	all, err := service.repository.ListIdentityRoles(ctx, service.workspaceID)
+	all, err := service.repository.ListIdentityRoles(ctx, service.tenantID)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
 	}

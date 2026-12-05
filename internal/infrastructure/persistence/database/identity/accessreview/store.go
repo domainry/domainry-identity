@@ -61,7 +61,7 @@ type accessReviewDecisionScopeContext struct {
 }
 
 func (s *Store) CreateIdentityAccessReview(ctx context.Context, review identitymodel.IdentityAccessReview) error {
-	workspaceID, err := identityWorkspaceID(review.WorkspaceID)
+	tenantID, err := identityTenantID(review.TenantID)
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func (s *Store) CreateIdentityAccessReview(ctx context.Context, review identitym
 		return err
 	}
 	defer tx.Rollback()
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", workspaceID).
+	statement, arguments, err := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", tenantID).
 		Columns("review_id", "period_start", "period_end", "due_at", "status", "created_by", "created_at", "updated_at").
 		Values(review.ReviewID, timevalue.Millis(review.PeriodStart), timevalue.Millis(review.PeriodEnd), timevalue.Millis(review.DueAt), review.Status, review.CreatedBy, timevalue.Millis(review.CreatedAt), timevalue.Millis(review.UpdatedAt)).Build()
 	if err != nil {
@@ -82,7 +82,7 @@ func (s *Store) CreateIdentityAccessReview(ctx context.Context, review identitym
 	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
 		return normalizeAccessReviewCreateError(err)
 	}
-	items := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", workspaceID).
+	items := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", tenantID).
 		Columns("review_item_id", "review_id", "user_id", "role_id", "role_key", "binding_key", "profile_id", "risk_level", "priority", "priority_reasons_json", "last_used_at", "status", "decision", "replacement_role_id", "expires_at", "reviewer_id", "reason", "decided_at", "version", "created_at", "updated_at")
 	for _, item := range review.Items {
 
@@ -117,7 +117,7 @@ func (s *Store) CreateIdentityAccessReviewWithinDataScope(ctx context.Context, r
 }
 
 func (s *Store) createReviewWithinDataScope(ctx context.Context, review *identitymodel.IdentityAccessReview, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := identityWorkspaceID(review.WorkspaceID)
+	tenantID, err := identityTenantID(review.TenantID)
 	if err != nil {
 		return false, err
 	}
@@ -129,7 +129,7 @@ func (s *Store) createReviewWithinDataScope(ctx context.Context, review *identit
 		return false, err
 	}
 	defer tx.Rollback()
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", workspaceID).
+	statement, arguments, err := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", tenantID).
 		Columns("review_id", "period_start", "period_end", "due_at", "status", "created_by", "created_at", "updated_at").
 		Values(review.ReviewID, timevalue.Millis(review.PeriodStart), timevalue.Millis(review.PeriodEnd), timevalue.Millis(review.DueAt), review.Status, review.CreatedBy, timevalue.Millis(review.CreatedAt), timevalue.Millis(review.UpdatedAt)).Build()
 	if err != nil {
@@ -138,11 +138,11 @@ func (s *Store) createReviewWithinDataScope(ctx context.Context, review *identit
 	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
 		return false, normalizeAccessReviewCreateError(err)
 	}
-	columns := []string{"workspace_id", "review_item_id", "review_id", "user_id", "role_id", "role_key", "binding_key", "profile_id", "risk_level", "priority", "priority_reasons_json", "last_used_at", "status", "decision", "replacement_role_id", "expires_at", "reviewer_id", "reason", "decided_at", "version", "created_at", "updated_at"}
+	columns := []string{"tenant_id", "review_item_id", "review_id", "user_id", "role_id", "role_key", "binding_key", "profile_id", "risk_level", "priority", "priority_reasons_json", "last_used_at", "status", "decision", "replacement_role_id", "expires_at", "reviewer_id", "reason", "decided_at", "version", "created_at", "updated_at"}
 	for _, item := range review.Items {
 		priorityReasonsJSON, _ := json.Marshal(item.PriorityReasons)
 		values := []any{
-			workspaceID, item.ReviewItemID, review.ReviewID, item.UserID, item.RoleID, item.RoleKey,
+			tenantID, item.ReviewItemID, review.ReviewID, item.UserID, item.RoleID, item.RoleKey,
 			nullIfBlank(item.BindingKey), nullIfBlank(item.ProfileID), item.RiskLevel, item.Priority,
 			string(priorityReasonsJSON), timevalue.Millis(item.LastUsedAt), item.Status, nullIfBlank(string(item.Decision)),
 			nullIfBlank(item.ReplacementRoleID), timevalue.Millis(item.ExpiresAt), nullIfBlank(item.ReviewerID),
@@ -156,7 +156,7 @@ func (s *Store) createReviewWithinDataScope(ctx context.Context, review *identit
 		if !scope.Unrestricted {
 			predicates = append(predicates, identitydatascope.UserPredicate(scope, query.Column("user_id"), query.Column("org_id")))
 		}
-		source := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+		source := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 			Projections(projections...).Where(query.And(predicates...)).Limit(1)
 		statement, arguments, err = query.NewInsertBuilder(s.backend.SQLRenderer(), "_identity_access_review_items").
 			Columns(columns...).FromSelect(source).Build()
@@ -185,7 +185,7 @@ func (s *Store) createReviewWithinDataScope(ctx context.Context, review *identit
 }
 
 func (s *Store) loadCreatedReviewIDs(ctx context.Context, tx *sql.Tx, review *identitymodel.IdentityAccessReview) error {
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", review.WorkspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", review.TenantID).
 		Columns("id").Where(query.Equal("review_id", review.ReviewID)).Build()
 	if err != nil {
 		return err
@@ -193,7 +193,7 @@ func (s *Store) loadCreatedReviewIDs(ctx context.Context, tx *sql.Tx, review *id
 	if err := tx.QueryRowContext(ctx, statement, arguments...).Scan(&review.ID); err != nil {
 		return fmt.Errorf("read created access review identity: %w", err)
 	}
-	statement, arguments, err = query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", review.WorkspaceID).
+	statement, arguments, err = query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", review.TenantID).
 		Columns("id", "review_item_id").Where(query.Equal("review_id", review.ReviewID)).Build()
 	if err != nil {
 		return err
@@ -239,16 +239,16 @@ func normalizeAccessReviewCreateError(err error) error {
 	return err
 }
 
-func (s *Store) ListIdentityAccessReviews(ctx context.Context, workspaceID, status string) ([]identitymodel.IdentityAccessReview, error) {
-	return s.ListIdentityAccessReviewsWithinDataScope(ctx, workspaceID, status, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) ListIdentityAccessReviews(ctx context.Context, tenantID, status string) ([]identitymodel.IdentityAccessReview, error) {
+	return s.ListIdentityAccessReviewsWithinDataScope(ctx, tenantID, status, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, workspaceID, status string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReview, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *Store) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, tenantID, status string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReview, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	builder := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", workspaceID).
+	builder := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", tenantID).
 		Columns("id", "review_id", "period_start", "period_end", "due_at", "status", "created_by", "created_at", "updated_at").
 		OrderBy(query.Descending("created_at"), query.Ascending("id"))
 	predicates := []query.Predicate{}
@@ -257,9 +257,9 @@ func (s *Store) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, wo
 	}
 	if !scope.Unrestricted {
 		predicates = append(predicates, query.Exists("_identity_access_review_items", query.And(
-			query.Equal("workspace_id", workspaceID),
+			query.Equal("tenant_id", tenantID),
 			query.EqualExpressions(query.Column("review_id"), query.TableColumn("_identity_access_reviews", "review_id")),
-			identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_access_review_items", "user_id"), scope),
+			identitydatascope.UserExists(tenantID, query.TableColumn("_identity_access_review_items", "user_id"), scope),
 		)))
 	}
 	if len(predicates) > 0 {
@@ -282,7 +282,7 @@ func (s *Store) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, wo
 			rows.Close()
 			return nil, err
 		}
-		review.WorkspaceID, review.Status = workspaceID, identitymodel.IdentityAccessReviewStatus(reviewStatus)
+		review.TenantID, review.Status = tenantID, identitymodel.IdentityAccessReviewStatus(reviewStatus)
 		review.PeriodStart, review.PeriodEnd = timevalue.String(periodStart), timevalue.String(periodEnd)
 		review.DueAt, review.CreatedAt, review.UpdatedAt = timevalue.String(dueAt), timevalue.String(createdAt), timevalue.String(updatedAt)
 		out = append(out, review)
@@ -292,7 +292,7 @@ func (s *Store) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, wo
 		return nil, err
 	}
 	for index := range out {
-		items, err := s.ListItemsWithinDataScope(ctx, workspaceID, out[index].ReviewID, scope)
+		items, err := s.ListItemsWithinDataScope(ctx, tenantID, out[index].ReviewID, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -301,45 +301,45 @@ func (s *Store) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, wo
 	return out, nil
 }
 
-func (s *Store) GetIdentityAccessReviewItem(ctx context.Context, workspaceID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *Store) GetIdentityAccessReviewItem(ctx context.Context, tenantID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewItem{}, false, err
 	}
-	return s.LoadItem(ctx, s.backend.DB(), workspaceID, strings.TrimSpace(itemID))
+	return s.LoadItem(ctx, s.backend.DB(), tenantID, strings.TrimSpace(itemID))
 }
 
-func (s *Store) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, workspaceID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *Store) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, tenantID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewItem{}, false, err
 	}
-	return s.LoadItemWithinDataScope(ctx, s.backend.DB(), workspaceID, strings.TrimSpace(itemID), scope)
+	return s.LoadItemWithinDataScope(ctx, s.backend.DB(), tenantID, strings.TrimSpace(itemID), scope)
 }
 
-func (s *Store) GetIdentityAccessReviewDecisionReceipt(ctx context.Context, workspaceID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *Store) GetIdentityAccessReviewDecisionReceipt(ctx context.Context, tenantID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, err
 	}
-	return s.LoadReceipt(ctx, s.backend.DB(), workspaceID, strings.TrimSpace(itemID), strings.TrimSpace(idempotencyKey))
+	return s.LoadReceipt(ctx, s.backend.DB(), tenantID, strings.TrimSpace(itemID), strings.TrimSpace(idempotencyKey))
 }
 
-func (s *Store) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, workspaceID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *Store) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, tenantID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, err
 	}
-	return s.loadReceipt(ctx, s.backend.DB(), workspaceID, strings.TrimSpace(itemID), strings.TrimSpace(idempotencyKey), scope)
+	return s.loadReceipt(ctx, s.backend.DB(), tenantID, strings.TrimSpace(itemID), strings.TrimSpace(idempotencyKey), scope)
 }
 
 func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation identitymodel.IdentityAccessReviewDecisionMutation) (identitymodel.IdentityAccessReviewDecisionReceipt, error) {
 	decisionScope, scopedDecision := ctx.Value(accessReviewDecisionScopeContextKey{}).(accessReviewDecisionScopeContext)
-	workspaceID, err := identityWorkspaceID(mutation.WorkspaceID)
+	tenantID, err := identityTenantID(mutation.TenantID)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 	}
-	mutation.WorkspaceID = workspaceID
+	mutation.TenantID = tenantID
 	mutation.ItemID = strings.TrimSpace(mutation.ItemID)
 	mutation.ReviewerID = strings.TrimSpace(mutation.ReviewerID)
 	mutation.Request.IdempotencyKey = strings.TrimSpace(mutation.Request.IdempotencyKey)
@@ -357,11 +357,11 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 	defer tx.Rollback()
 	loadReceipt := s.LoadReceipt
 	if scopedDecision {
-		loadReceipt = func(ctx context.Context, queryer Queryer, workspaceID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-			return s.loadReceipt(ctx, queryer, workspaceID, itemID, idempotencyKey, decisionScope.filter)
+		loadReceipt = func(ctx context.Context, queryer Queryer, tenantID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+			return s.loadReceipt(ctx, queryer, tenantID, itemID, idempotencyKey, decisionScope.filter)
 		}
 	}
-	if receipt, found, err := loadReceipt(ctx, tx, workspaceID, mutation.ItemID, mutation.Request.IdempotencyKey); err != nil {
+	if receipt, found, err := loadReceipt(ctx, tx, tenantID, mutation.ItemID, mutation.Request.IdempotencyKey); err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 	} else if found {
 		if decisionScope.allowed != nil {
@@ -375,11 +375,11 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 	}
 	loadItem := s.LoadItem
 	if scopedDecision {
-		loadItem = func(ctx context.Context, queryer Queryer, workspaceID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
-			return s.LoadItemWithinDataScope(ctx, queryer, workspaceID, itemID, decisionScope.filter)
+		loadItem = func(ctx context.Context, queryer Queryer, tenantID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
+			return s.LoadItemWithinDataScope(ctx, queryer, tenantID, itemID, decisionScope.filter)
 		}
 	}
-	item, found, err := loadItem(ctx, tx, workspaceID, mutation.ItemID)
+	item, found, err := loadItem(ctx, tx, tenantID, mutation.ItemID)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 	}
@@ -392,7 +392,7 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 	if item.Status != "pending" || item.Version != mutation.Request.ExpectedVersion {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, &apperror.AppError{Kind: apperror.KindConflict, Code: "backend.identity.access_review_concurrent_decision"}
 	}
-	assignment, assignmentFound, err := s.LoadAssignment(ctx, tx, workspaceID, item.UserID, item.RoleID)
+	assignment, assignmentFound, err := s.LoadAssignment(ctx, tx, tenantID, item.UserID, item.RoleID)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 	}
@@ -401,7 +401,7 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 	case identitymodel.IdentityAccessReviewKeep:
 	case identitymodel.IdentityAccessReviewRevoke:
 		if assignmentFound {
-			if err := s.deleteIdentityAccessReviewAssignment(ctx, tx, workspaceID, item.UserID, item.RoleID, decisionScope.filter, scopedDecision); err != nil {
+			if err := s.deleteIdentityAccessReviewAssignment(ctx, tx, tenantID, item.UserID, item.RoleID, decisionScope.filter, scopedDecision); err != nil {
 				return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 			}
 		}
@@ -413,17 +413,17 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 		if replacement == "" || replacement == item.RoleID {
 			return identitymodel.IdentityAccessReviewDecisionReceipt{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.identity.access_review_replacement_role_required"}
 		}
-		if _, found, err := s.LoadRole(ctx, tx, workspaceID, replacement); err != nil {
+		if _, found, err := s.LoadRole(ctx, tx, tenantID, replacement); err != nil {
 			return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 		} else if !found {
 			return identitymodel.IdentityAccessReviewDecisionReceipt{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.identity.role_not_found"}
 		}
-		if err := s.deleteIdentityAccessReviewAssignment(ctx, tx, workspaceID, item.UserID, item.RoleID, decisionScope.filter, scopedDecision); err != nil {
+		if err := s.deleteIdentityAccessReviewAssignment(ctx, tx, tenantID, item.UserID, item.RoleID, decisionScope.filter, scopedDecision); err != nil {
 			return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 		}
 		assignment.RoleID, assignment.Source, assignment.GrantedBy, assignment.GrantReason = replacement, "access_review", mutation.ReviewerID, mutation.Request.Reason
 		assignment.CreatedAt, assignment.UpdatedAt = now, now
-		if err := s.writeAccessReviewRoleAssignment(ctx, tx, workspaceID, assignment, decisionScope.filter, scopedDecision); err != nil {
+		if err := s.writeAccessReviewRoleAssignment(ctx, tx, tenantID, assignment, decisionScope.filter, scopedDecision); err != nil {
 			return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 		}
 	case identitymodel.IdentityAccessReviewSetExpiry:
@@ -433,7 +433,7 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 		expiresAt := strings.TrimSpace(mutation.Request.ExpiresAt)
 		assignment.ExpiresAt, assignment.ValidUntil = &expiresAt, expiresAt
 		assignment.Source, assignment.GrantedBy, assignment.GrantReason = "access_review", mutation.ReviewerID, mutation.Request.Reason
-		if err := s.writeAccessReviewRoleAssignment(ctx, tx, workspaceID, assignment, decisionScope.filter, scopedDecision); err != nil {
+		if err := s.writeAccessReviewRoleAssignment(ctx, tx, tenantID, assignment, decisionScope.filter, scopedDecision); err != nil {
 			return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 		}
 	default:
@@ -443,9 +443,9 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 	item.ReviewerID, item.Reason, item.DecidedAt, item.UpdatedAt, item.Version = mutation.ReviewerID, strings.TrimSpace(mutation.Request.Reason), now, now, item.Version+1
 	itemPredicates := []query.Predicate{query.Equal("review_item_id", item.ReviewItemID), query.Equal("status", "pending"), query.Equal("version", mutation.Request.ExpectedVersion)}
 	if scopedDecision && !decisionScope.filter.Unrestricted {
-		itemPredicates = append(itemPredicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_access_review_items", "user_id"), decisionScope.filter))
+		itemPredicates = append(itemPredicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_access_review_items", "user_id"), decisionScope.filter))
 	}
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", workspaceID).
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", tenantID).
 		Set("status", item.Status).Set("decision", item.Decision).Set("replacement_role_id", nullIfBlank(item.ReplacementRoleID)).
 		Set("expires_at", timevalue.Millis(item.ExpiresAt)).Set("reviewer_id", item.ReviewerID).Set("reason", item.Reason).
 		Set("decided_at", timevalue.Millis(item.DecidedAt)).Set("updated_at", timevalue.Millis(item.UpdatedAt)).Set("version", item.Version).
@@ -464,7 +464,7 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, &apperror.AppError{Kind: apperror.KindConflict, Code: "backend.identity.access_review_concurrent_decision"}
 	}
 	var pending int
-	statement, arguments, err = query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", workspaceID).
+	statement, arguments, err = query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", tenantID).
 		Projections(query.Project(query.CountAll())).Where(query.And(query.Equal("review_id", item.ReviewID), query.Equal("status", "pending"))).Build()
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, fmt.Errorf("build pending identity access review count: %w", err)
@@ -476,7 +476,7 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 	if pending == 0 {
 		reviewStatus = identitymodel.IdentityAccessReviewCompleted
 	}
-	statement, arguments, err = query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", workspaceID).
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_access_reviews", tenantID).
 		Set("status", reviewStatus).Set("updated_at", timevalue.Millis(now)).Where(query.Equal("review_id", item.ReviewID)).Build()
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, fmt.Errorf("build identity access review status update: %w", err)
@@ -484,13 +484,13 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 	}
-	operationID, err := entityid.Derive("op", "identity.access-review-decision", workspaceID, item.ReviewItemID, mutation.Request.IdempotencyKey)
+	operationID, err := entityid.Derive("op", "identity.access-review-decision", tenantID, item.ReviewItemID, mutation.Request.IdempotencyKey)
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, err
 	}
 	receipt := identitymodel.IdentityAccessReviewDecisionReceipt{
 		OperationID: operationID,
-		WorkspaceID: workspaceID, ItemID: item.ReviewItemID, IdempotencyKey: mutation.Request.IdempotencyKey,
+		TenantID:    tenantID, ItemID: item.ReviewItemID, IdempotencyKey: mutation.Request.IdempotencyKey,
 		RequestFingerprint: mutation.RequestFingerprint, Item: item, CreatedAt: now,
 	}
 
@@ -504,7 +504,7 @@ func (s *Store) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation 
 		reason = "decide identity access review item"
 	}
 	if err := operationreceipt.InsertSucceeded(ctx, tx, s.backend.SQLRenderer(), operationreceipt.Succeeded{
-		OperationID: receipt.OperationID, WorkspaceID: workspaceID, Owner: accessReviewOperationOwner, Kind: accessReviewOperationKind,
+		OperationID: receipt.OperationID, TenantID: tenantID, Owner: accessReviewOperationOwner, Kind: accessReviewOperationKind,
 		ActionKey: "identity.access_review_items.decide", ResourceType: "identity_access_review_item", ResourceID: item.ReviewItemID,
 		IdempotencyKey: receipt.IdempotencyKey, RequestFingerprint: receipt.RequestFingerprint, RequestedBy: mutation.ReviewerID,
 		Reason: reason, ResultJSON: resultJSON, RelatedIDsJSON: relatedIDsJSON, CompletedAt: receipt.CreatedAt,
@@ -524,14 +524,14 @@ func (s *Store) ApplyIdentityAccessReviewDecisionWithinDataScope(ctx context.Con
 	return receipt, allowed, err
 }
 
-func (s *Store) writeAccessReviewRoleAssignment(ctx context.Context, tx *sql.Tx, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter, scoped bool) error {
+func (s *Store) writeAccessReviewRoleAssignment(ctx context.Context, tx *sql.Tx, tenantID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter, scoped bool) error {
 	if !scoped {
-		return s.writeRoleAssignment(ctx, tx, workspaceID, assignment)
+		return s.writeRoleAssignment(ctx, tx, tenantID, assignment)
 	}
 	if s.writeScopedRoleAssignment == nil {
 		return fmt.Errorf("scoped identity role assignment writer is unavailable")
 	}
-	allowed, err := s.writeScopedRoleAssignment(ctx, tx, workspaceID, assignment, scope)
+	allowed, err := s.writeScopedRoleAssignment(ctx, tx, tenantID, assignment, scope)
 	if err != nil {
 		return err
 	}
@@ -541,12 +541,12 @@ func (s *Store) writeAccessReviewRoleAssignment(ctx context.Context, tx *sql.Tx,
 	return nil
 }
 
-func (s *Store) deleteIdentityAccessReviewAssignment(ctx context.Context, tx *sql.Tx, workspaceID, userID, roleID string, scope identitymodel.IdentityDataScopeFilter, scoped bool) error {
+func (s *Store) deleteIdentityAccessReviewAssignment(ctx context.Context, tx *sql.Tx, tenantID, userID, roleID string, scope identitymodel.IdentityDataScopeFilter, scoped bool) error {
 	predicates := []query.Predicate{query.Equal("user_id", userID), query.Equal("role_id", roleID)}
 	if scoped && !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_user_role_assignments", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_user_role_assignments", "user_id"), scope))
 	}
-	statement, arguments, err := query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).
+	statement, arguments, err := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).
 		Where(query.And(predicates...)).Build()
 	if err != nil {
 		return fmt.Errorf("build identity access review assignment delete: %w", err)
@@ -555,16 +555,16 @@ func (s *Store) deleteIdentityAccessReviewAssignment(ctx context.Context, tx *sq
 	return err
 }
 
-func (s *Store) ListItems(ctx context.Context, workspaceID, reviewID string) ([]identitymodel.IdentityAccessReviewItem, error) {
-	return s.ListItemsWithinDataScope(ctx, workspaceID, reviewID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) ListItems(ctx context.Context, tenantID, reviewID string) ([]identitymodel.IdentityAccessReviewItem, error) {
+	return s.ListItemsWithinDataScope(ctx, tenantID, reviewID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) ListItemsWithinDataScope(ctx context.Context, workspaceID, reviewID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReviewItem, error) {
+func (s *Store) ListItemsWithinDataScope(ctx context.Context, tenantID, reviewID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReviewItem, error) {
 	predicates := []query.Predicate{query.Equal("review_id", reviewID)}
 	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_access_review_items", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_access_review_items", "user_id"), scope))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", tenantID).
 		Columns("review_item_id").Where(query.And(predicates...)).OrderBy(query.Ascending("id")).Build()
 	if err != nil {
 		return nil, fmt.Errorf("build identity access review item identifiers: %w", err)
@@ -587,7 +587,7 @@ func (s *Store) ListItemsWithinDataScope(ctx context.Context, workspaceID, revie
 	}
 	out := make([]identitymodel.IdentityAccessReviewItem, 0, len(ids))
 	for _, id := range ids {
-		item, found, err := s.LoadItemWithinDataScope(ctx, s.backend.DB(), workspaceID, id, scope)
+		item, found, err := s.LoadItemWithinDataScope(ctx, s.backend.DB(), tenantID, id, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -598,20 +598,20 @@ func (s *Store) ListItemsWithinDataScope(ctx context.Context, workspaceID, revie
 	return out, nil
 }
 
-func (s *Store) LoadItem(ctx context.Context, queryer Queryer, workspaceID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	return s.loadItem(ctx, queryer, workspaceID, itemID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) LoadItem(ctx context.Context, queryer Queryer, tenantID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	return s.loadItem(ctx, queryer, tenantID, itemID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) LoadItemWithinDataScope(ctx context.Context, queryer Queryer, workspaceID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	return s.loadItem(ctx, queryer, workspaceID, itemID, scope)
+func (s *Store) LoadItemWithinDataScope(ctx context.Context, queryer Queryer, tenantID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	return s.loadItem(ctx, queryer, tenantID, itemID, scope)
 }
 
-func (s *Store) loadItem(ctx context.Context, queryer Queryer, workspaceID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
+func (s *Store) loadItem(ctx context.Context, queryer Queryer, tenantID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
 	predicates := []query.Predicate{query.Equal("review_item_id", itemID)}
 	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_access_review_items", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_access_review_items", "user_id"), scope))
 	}
-	statement, arguments, buildErr := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", workspaceID).
+	statement, arguments, buildErr := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_access_review_items", tenantID).
 		Columns("id", "review_item_id", "review_id", "user_id", "role_id", "role_key", "binding_key", "profile_id", "risk_level", "priority", "priority_reasons_json", "last_used_at", "status", "decision", "replacement_role_id", "expires_at", "reviewer_id", "reason", "decided_at", "version", "created_at", "updated_at").
 		Where(query.And(predicates...)).Build()
 	if buildErr != nil {
@@ -644,15 +644,15 @@ func (s *Store) loadItem(ctx context.Context, queryer Queryer, workspaceID, item
 	return item, true, nil
 }
 
-func (s *Store) LoadReceipt(ctx context.Context, queryer Queryer, workspaceID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	return s.loadReceipt(ctx, queryer, workspaceID, itemID, idempotencyKey, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) LoadReceipt(ctx context.Context, queryer Queryer, tenantID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+	return s.loadReceipt(ctx, queryer, tenantID, itemID, idempotencyKey, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) loadReceipt(ctx context.Context, queryer Queryer, workspaceID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+func (s *Store) loadReceipt(ctx context.Context, queryer Queryer, tenantID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
 	if !s.backend.OperationsPersistenceBound() {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, fmt.Errorf("identity shared Operations persistence is not bound")
 	}
-	operation, found, err := operationreceipt.Load(ctx, queryer, s.backend.SQLRenderer(), workspaceID, accessReviewOperationOwner, accessReviewOperationKind, idempotencyKey)
+	operation, found, err := operationreceipt.Load(ctx, queryer, s.backend.SQLRenderer(), tenantID, accessReviewOperationOwner, accessReviewOperationKind, idempotencyKey)
 	if err != nil || !found {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, found, err
 	}
@@ -660,12 +660,12 @@ func (s *Store) loadReceipt(ctx context.Context, queryer Queryer, workspaceID, i
 	if err != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, err
 	}
-	if receipt.OperationID != operation.OperationID || receipt.WorkspaceID != workspaceID || receipt.ItemID != itemID ||
+	if receipt.OperationID != operation.OperationID || receipt.TenantID != tenantID || receipt.ItemID != itemID ||
 		receipt.IdempotencyKey != idempotencyKey || operation.ResourceID != itemID {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, fmt.Errorf("identity shared access review operation scope mismatch")
 	}
 	if !scope.Unrestricted {
-		if _, allowed, loadErr := s.LoadItemWithinDataScope(ctx, queryer, workspaceID, itemID, scope); loadErr != nil || !allowed {
+		if _, allowed, loadErr := s.LoadItemWithinDataScope(ctx, queryer, tenantID, itemID, scope); loadErr != nil || !allowed {
 			return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, loadErr
 		}
 	}
@@ -691,8 +691,8 @@ func uniqueAccessReviewStrings(values []string) []string {
 	return result
 }
 
-func (s *Store) LoadAssignment(ctx context.Context, queryer Queryer, workspaceID, userID, roleID string) (identitymodel.IdentityUserRoleAssignment, bool, error) {
-	statement, arguments, buildErr := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).
+func (s *Store) LoadAssignment(ctx context.Context, queryer Queryer, tenantID, userID, roleID string) (identitymodel.IdentityUserRoleAssignment, bool, error) {
+	statement, arguments, buildErr := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).
 		Columns("binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "expires_at", "created_at", "updated_at").
 		Where(query.And(query.Equal("user_id", userID), query.Equal("role_id", roleID))).Build()
 	if buildErr != nil {
@@ -722,30 +722,30 @@ func (s *Store) LoadAssignment(ctx context.Context, queryer Queryer, workspaceID
 	return assignment, true, nil
 }
 
-func (s *Store) LoadRole(ctx context.Context, queryer Queryer, workspaceID, roleID string) (identitymodel.IdentityRole, bool, error) {
+func (s *Store) LoadRole(ctx context.Context, queryer Queryer, tenantID, roleID string) (identitymodel.IdentityRole, bool, error) {
 	statement, arguments, buildErr := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_roles").
-		Columns("id", "role_id", "workspace_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status").
+		Columns("id", "role_id", "tenant_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status").
 		Where(query.And(
 			query.Equal("role_id", roleID),
 			query.Or(
 				query.Equal("scope_type", string(identitymodel.IdentityRoleScopeGlobal)),
-				query.And(query.Equal("scope_type", string(identitymodel.IdentityRoleScopeTenant)), query.Equal("workspace_id", workspaceID)),
+				query.And(query.Equal("scope_type", string(identitymodel.IdentityRoleScopeTenant)), query.Equal("tenant_id", tenantID)),
 			),
 		)).Build()
 	if buildErr != nil {
 		return identitymodel.IdentityRole{}, false, buildErr
 	}
 	var role identitymodel.IdentityRole
-	var persistedWorkspace sql.NullString
+	var persistedTenant sql.NullString
 	var scopeType, definitionJSON, status string
-	err := queryer.QueryRowContext(ctx, statement, arguments...).Scan(&role.ID, &role.RoleID, &persistedWorkspace, &scopeType, &role.SourceOwner, &role.Key, &role.Label, &role.Description, &definitionJSON, &status)
+	err := queryer.QueryRowContext(ctx, statement, arguments...).Scan(&role.ID, &role.RoleID, &persistedTenant, &scopeType, &role.SourceOwner, &role.Key, &role.Label, &role.Description, &definitionJSON, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identitymodel.IdentityRole{}, false, nil
 	}
 	if err != nil {
 		return identitymodel.IdentityRole{}, false, err
 	}
-	role.WorkspaceID = persistedWorkspace.String
+	role.TenantID = persistedTenant.String
 	role.ScopeType = identitymodel.IdentityRoleScope(scopeType)
 	if err := json.Unmarshal([]byte(definitionJSON), &role.Definition); err != nil {
 		return identitymodel.IdentityRole{}, false, err
@@ -754,12 +754,12 @@ func (s *Store) LoadRole(ctx context.Context, queryer Queryer, workspaceID, role
 	return role, true, nil
 }
 
-func identityWorkspaceID(value string) (string, error) {
-	workspace, err := identitymodel.NewWorkspaceID(value)
+func identityTenantID(value string) (string, error) {
+	tenant, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String(), nil
+	return tenant.String(), nil
 }
 
 func nullIfBlank(value string) any {

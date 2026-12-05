@@ -28,12 +28,12 @@ func TestVerifiedFeishuOffboardingArchivesOnlyLinkedUserAndIsIdempotent(t *testi
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "offboarding.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "domainry.template.json"))
 	cfg.AuthFeishuOffboardingEnabled = true
 	cfg.AuthFeishuOffboardingAppID = "test-app"
 	cfg.AuthFeishuOffboardingTenantKey = "test-tenant"
-	cfg.AuthFeishuOffboardingWorkspaceID = "workspace-primary"
+	cfg.AuthFeishuOffboardingTenantID = "tenant-primary"
 	cfg.AuthFeishuEventVerificationToken = "test-token"
 	cfg.AuthFeishuEventEncryptKey = "test-encryption-key"
 	server, err := New(t.Context(), cfg, testServerAssemblyOptions())
@@ -41,13 +41,13 @@ func TestVerifiedFeishuOffboardingArchivesOnlyLinkedUserAndIsIdempotent(t *testi
 		t.Fatal(err)
 	}
 	defer server.CloseContext(t.Context())
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-primary")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-primary")
 	for _, id := range []string{"departed", "unlinked-same-email", "untouched"} {
 		if err := server.core.Identity.UpsertUser(ctx, identitymodel.IdentityUser{UserID: id, Name: id, Email: id + "@example.test", Status: identitymodel.IdentityStatusActive}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := server.core.Auth.BindExternalAccount(ctx, "workspace-primary", "departed", authmodel.AuthExternalIdentityAssertion{Provider: "feishu", Subject: "union-departed"}); err != nil {
+	if _, err := server.core.Auth.BindExternalAccount(ctx, "tenant-primary", "departed", authmodel.AuthExternalIdentityAssertion{Provider: "feishu", Subject: "union-departed"}); err != nil {
 		t.Fatal(err)
 	}
 	event := identityprovider.FeishuEvent{Schema: "2.0"}
@@ -117,11 +117,11 @@ func TestVerifiedFeishuOffboardingArchivesOnlyLinkedUserAndIsIdempotent(t *testi
 	if user.Version != version {
 		t.Fatal("duplicate event mutated account again")
 	}
-	linked, found, err := server.core.Auth.LinkedExternalIdentityUser(ctx, "workspace-primary", "feishu", "union-departed")
+	linked, found, err := server.core.Auth.LinkedExternalIdentityUser(ctx, "tenant-primary", "feishu", "union-departed")
 	if err != nil || !found || linked != "departed" {
 		t.Fatal("external identity tombstone lost")
 	}
-	if _, err := server.core.Auth.ExternalLogin(ctx, "workspace-primary", authmodel.AuthExternalIdentityAssertion{Provider: "feishu", Subject: "union-departed"}, true); err == nil {
+	if _, err := server.core.Auth.ExternalLogin(ctx, "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "feishu", Subject: "union-departed"}, true); err == nil {
 		t.Fatal("deleted Feishu account was recreated or logged in")
 	}
 	for _, id := range []string{"unlinked-same-email", "untouched"} {

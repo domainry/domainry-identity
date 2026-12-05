@@ -292,7 +292,7 @@ func TestProfileBindingApplicationBoundaryFailures(t *testing.T) {
 		principal identitymodel.Principal
 		code      string
 	}{
-		{name: "unknown principal", service: profileBindingTestService(&profileBindingRepositoryStub{}, validRecord, true), request: request, principal: identitymodel.Principal{}, code: "backend.workspace_scope_required"},
+		{name: "unknown principal", service: profileBindingTestService(&profileBindingRepositoryStub{}, validRecord, true), request: request, principal: identitymodel.Principal{}, code: "backend.tenant_scope_required"},
 		{name: "invalid operation", service: profileBindingTestService(&profileBindingRepositoryStub{}, validRecord, true), request: func() IdentityProfileBindingCommandRequest {
 			value := request
 			value.Operation = "invalid"
@@ -327,7 +327,7 @@ func TestProfileBindingApplicationBoundaryFailures(t *testing.T) {
 
 func TestProfileBindingReadIsLimitedToManagerOrBoundIdentity(t *testing.T) {
 	repository := &profileBindingRepositoryStub{
-		binding: identitymodel.IdentityProfileBinding{WorkspaceID: "workspace", ObjectKey: "member_profile", ProfileID: "member-1", IdentityUserID: "member-user"},
+		binding: identitymodel.IdentityProfileBinding{TenantID: "tenant", ObjectKey: "member_profile", ProfileID: "member-1", IdentityUserID: "member-user"},
 		found:   true,
 	}
 	service := profileBindingTestService(repository, nil, true)
@@ -340,7 +340,7 @@ func TestProfileBindingReadIsLimitedToManagerOrBoundIdentity(t *testing.T) {
 		{name: "manager", principal: profileBindingPrincipal("admin", "identity.profile_bindings.get")},
 		{name: "another exact Permission is not an alias", principal: profileBindingPrincipal("admin", "identity.roles.list"), code: "backend.identity.profile_binding_read_denied"},
 		{name: "different identity", principal: profileBindingPrincipal("other", "member.self"), code: "backend.identity.profile_binding_read_denied"},
-		{name: "unknown", principal: identitymodel.Principal{}, code: "backend.workspace_scope_required"},
+		{name: "unknown", principal: identitymodel.Principal{}, code: "backend.tenant_scope_required"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, found, err := service.Get(t.Context(), "member_profile", "member-1", test.principal)
@@ -582,20 +582,20 @@ func TestProfileBindingClaimVerificationAndDefinitionDependencyEdges(t *testing.
 	service := profileBindingTestService(&profileBindingRepositoryStub{}, map[string]any{}, true)
 	extension, _, _ := service.profileBindingDefinition("member_profile", "member")
 	record := map[string]any{"email": "member@example.com", "phone": "+12025550123", "external_subject": "subject"}
-	if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "email", ""); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
+	if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "email", ""); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
 		t.Fatalf("blank proof=%v", err)
 	}
 	identity := service.dependencies.Identity
 	service.dependencies.Identity = nil
-	if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
+	if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
 		t.Fatalf("nil identity=%v", err)
 	}
 	service.dependencies.Identity = identity
-	if err := service.verifyProfileClaim(t.Context(), extension, map[string]any{}, "workspace", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
+	if err := service.verifyProfileClaim(t.Context(), extension, map[string]any{}, "tenant", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
 		t.Fatalf("blank profile value=%v", err)
 	}
 	service.dependencies.Identity = profileBindingIdentityStub{err: errors.New("identity")}
-	if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "email", "member@example.com"); !errors.Is(err, service.dependencies.Identity.(profileBindingIdentityStub).err) {
+	if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "email", "member@example.com"); !errors.Is(err, service.dependencies.Identity.(profileBindingIdentityStub).err) {
 		t.Fatalf("claim identity error=%v", err)
 	}
 	for name, user := range map[string]identitymodel.IdentityUser{
@@ -607,32 +607,32 @@ func TestProfileBindingClaimVerificationAndDefinitionDependencyEdges(t *testing.
 			users["member-user"] = user
 		}
 		service.dependencies.Identity = profileBindingIdentityStub{users: users}
-		if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_identity_invalid" {
+		if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_identity_invalid" {
 			t.Fatalf("%s user=%v", name, err)
 		}
 	}
 	service.dependencies.Identity = profileBindingIdentityStub{users: map[string]identitymodel.IdentityUser{
 		"member-user": {UserID: "member-user", Email: "other@example.com", Phone: "+10000000000", Status: identitymodel.IdentityStatusActive},
 	}}
-	if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
+	if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "email", "member@example.com"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
 		t.Fatalf("email mismatch=%v", err)
 	}
-	if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "phone", "+12025550123"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
+	if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "phone", "+12025550123"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
 		t.Fatalf("phone mismatch=%v", err)
 	}
 	service.dependencies.Identity = identity
 	service.dependencies.ExternalClaims = nil
-	if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "external_idp_subject", "subject"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
+	if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "external_idp_subject", "subject"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
 		t.Fatalf("nil external claims=%v", err)
 	}
 	service.dependencies.ExternalClaims = profileBindingExternalClaimStub{err: errors.New("external")}
-	if err := service.verifyProfileClaim(t.Context(), extension, record, "workspace", "member-user", "external_idp_subject", "subject"); !errors.Is(err, service.dependencies.ExternalClaims.(profileBindingExternalClaimStub).err) {
+	if err := service.verifyProfileClaim(t.Context(), extension, record, "tenant", "member-user", "external_idp_subject", "subject"); !errors.Is(err, service.dependencies.ExternalClaims.(profileBindingExternalClaimStub).err) {
 		t.Fatalf("external error=%v", err)
 	}
 	customExtension := extension
 	customExtension.BindingLifecycle.ClaimProofs = append(customExtension.BindingLifecycle.ClaimProofs, identitymodel.IdentityProfileClaimProof{Type: "custom", FieldKey: "custom"})
 	record["custom"] = "value"
-	if err := service.verifyProfileClaim(t.Context(), customExtension, record, "workspace", "member-user", "custom", "value"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
+	if err := service.verifyProfileClaim(t.Context(), customExtension, record, "tenant", "member-user", "custom", "value"); apperror.CodeOf(err) != "backend.identity.profile_claim_proof_invalid" {
 		t.Fatalf("unsupported proof type=%v", err)
 	}
 
@@ -683,7 +683,7 @@ func profileBindingTestServiceWithoutRepository(record map[string]any) *Identity
 }
 
 func profileBindingPrincipal(userID, permission string) identitymodel.Principal {
-	return identitymodel.Principal{Known: true, UserID: userID, WorkspaceID: "workspace", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(permission)}}
+	return identitymodel.Principal{Known: true, UserID: userID, TenantID: "tenant", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(permission)}}
 }
 
 func profileBindingCommand(operation identitymodel.IdentityProfileBindingOperation) IdentityProfileBindingCommandRequest {

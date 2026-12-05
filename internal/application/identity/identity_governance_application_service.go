@@ -38,7 +38,7 @@ func (validator *IdentityGovernanceApplicationService) Validate(ctx context.Cont
 		return identitycontract.IdentityGovernanceValidationResult{}, internalError("validate identity governance", nil)
 	}
 	issues := make([]identitycontract.IdentityGovernanceValidationIssue, 0)
-	configuration := validator.configuration.ForWorkspace(principal.WorkspaceID)
+	configuration := validator.configuration.ForTenant(principal.TenantID)
 	if request.User != nil {
 		userIssues, err := configuration.ValidateUserConfiguration(ctx, *request.User)
 		if err != nil {
@@ -61,7 +61,7 @@ func (validator *IdentityGovernanceApplicationService) Validate(ctx context.Cont
 		issues = append(issues, assignmentIssues...)
 	}
 	if request.Role != nil {
-		roleIssues, err := validator.validateRole(ctx, principal.WorkspaceID, *request.Role)
+		roleIssues, err := validator.validateRole(ctx, principal.TenantID, *request.Role)
 		if err != nil {
 			return identitycontract.IdentityGovernanceValidationResult{}, err
 		}
@@ -69,7 +69,7 @@ func (validator *IdentityGovernanceApplicationService) Validate(ctx context.Cont
 	}
 	roleID := strings.TrimSpace(request.RoleID)
 	if roleID != "" {
-		roleIssues, err := validator.validateRoleReference(ctx, principal.WorkspaceID, roleID)
+		roleIssues, err := validator.validateRoleReference(ctx, principal.TenantID, roleID)
 		if err != nil {
 			return identitycontract.IdentityGovernanceValidationResult{}, err
 		}
@@ -78,13 +78,13 @@ func (validator *IdentityGovernanceApplicationService) Validate(ctx context.Cont
 	issues = append(issues, validator.validatePermissions(request.Permissions)...)
 	issues = append(issues, validator.validateFieldPermissions(request.FieldPermissions)...)
 	if request.Menu != nil {
-		menuIssues, err := validator.validateMenu(ctx, principal.WorkspaceID, *request.Menu)
+		menuIssues, err := validator.validateMenu(ctx, principal.TenantID, *request.Menu)
 		if err != nil {
 			return identitycontract.IdentityGovernanceValidationResult{}, err
 		}
 		issues = append(issues, menuIssues...)
 	}
-	menuIssues, err := validator.validateMenuReferences(ctx, principal.WorkspaceID, request.MenuIDs)
+	menuIssues, err := validator.validateMenuReferences(ctx, principal.TenantID, request.MenuIDs)
 	if err != nil {
 		return identitycontract.IdentityGovernanceValidationResult{}, err
 	}
@@ -161,8 +161,8 @@ func identityGovernanceIssue(section, fieldPath, code, capability string, params
 	return identitycontract.IdentityGovernanceValidationIssue{Section: section, FieldPath: fieldPath, ErrorCode: code, MessageKey: code, CapabilityKey: capability, ContractVersion: identitycontract.IdentityAuthoringContractVersion, Params: params}
 }
 
-func (validator *IdentityGovernanceApplicationService) validateRoleReference(ctx context.Context, workspaceID, roleID string) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
-	roles, err := validator.repository.ListIdentityRoles(ctx, workspaceID)
+func (validator *IdentityGovernanceApplicationService) validateRoleReference(ctx context.Context, tenantID, roleID string) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
+	roles, err := validator.repository.ListIdentityRoles(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}

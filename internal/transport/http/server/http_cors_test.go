@@ -12,7 +12,7 @@ import (
 func TestHTTPMiddlewareUsesConfiguredCORSOrigins(t *testing.T) {
 	var observedRequestID string
 	support := newHTTPSupport(nil, []string{"https://admin.example.com"})
-	support.initializedWorkspaceID = "workspace-primary"
+	support.initializedTenantID = "tenant-primary"
 	handler := support.middleware(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		observedRequestID = requestcontext.RequestID(request.Context())
 		w.WriteHeader(http.StatusNoContent)

@@ -31,8 +31,8 @@ func (binding *moduleBinding) PublishProjectRoles(ctx context.Context, catalog i
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
 	}
 
-	workspaceID := string(binding.application.WorkspaceID)
-	existing, err := binding.runtime.IdentityStore.ListIdentityRoles(ctx, workspaceID)
+	tenantID := string(binding.application.TenantID)
+	existing, err := binding.runtime.IdentityStore.ListIdentityRoles(ctx, tenantID)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
 	}
@@ -61,10 +61,10 @@ func (binding *moduleBinding) PublishProjectRoles(ctx context.Context, catalog i
 		role.SourceOwner = sourceOwner
 		role.Definition = definition
 		role.Status = identitymodel.IdentityStatusActive
-		if err := binding.runtime.IdentityStore.UpsertIdentityRole(ctx, workspaceID, role); err != nil {
+		if err := binding.runtime.IdentityStore.UpsertIdentityRole(ctx, tenantID, role); err != nil {
 			return identitysdk.ProjectRoleCatalogReceipt{}, fmt.Errorf("sync project role %s: %w", definition.Key, err)
 		}
-		if err := binding.runtime.IdentityStore.SetIdentityRoleMenus(ctx, workspaceID, role.RoleID, menuKeysByRole[definition.Key]); err != nil {
+		if err := binding.runtime.IdentityStore.SetIdentityRoleMenus(ctx, tenantID, role.RoleID, menuKeysByRole[definition.Key]); err != nil {
 			return identitysdk.ProjectRoleCatalogReceipt{}, fmt.Errorf("sync project role menus %s: %w", definition.Key, err)
 		}
 	}
@@ -73,7 +73,7 @@ func (binding *moduleBinding) PublishProjectRoles(ctx context.Context, catalog i
 			continue
 		}
 		role.Status = identitymodel.IdentityStatusDisabled
-		if err := binding.runtime.IdentityStore.UpsertIdentityRole(ctx, workspaceID, role); err != nil {
+		if err := binding.runtime.IdentityStore.UpsertIdentityRole(ctx, tenantID, role); err != nil {
 			return identitysdk.ProjectRoleCatalogReceipt{}, fmt.Errorf("retire project role %s: %w", role.Key, err)
 		}
 	}
@@ -98,9 +98,9 @@ func (binding *moduleBinding) PublishProjectRoles(ctx context.Context, catalog i
 }
 
 // BindBootstrapProjectRoleCatalog makes application roles available to the
-// first-Workspace provisioner without writing any Workspace-owned rows. The same
+// first-Tenant provisioner without writing any Tenant-owned rows. The same
 // project-role decoder used by ordinary publication validates the catalog;
-// the host transaction remains the only place where workspace roles, users,
+// the host transaction remains the only place where tenant roles, users,
 // organizations, assignments, and credentials are persisted.
 func (binding *moduleBinding) BindBootstrapProjectRoleCatalog(ctx context.Context, catalog identitysdk.ProjectRoleCatalog) error {
 	if binding == nil || binding.runtime == nil || binding.runtime.Identity == nil || binding.runtime.IdentityStore == nil {
@@ -129,7 +129,7 @@ func (binding *moduleBinding) BindBootstrapProjectRoleCatalog(ctx context.Contex
 	if err != nil {
 		return err
 	}
-	bootstrapCatalog, err := newWorkspaceBootstrapRoleCatalog(catalog.Roles, definitions, catalog.InitialWorkspaceAdministratorRoleKey)
+	bootstrapCatalog, err := newTenantBootstrapRoleCatalog(catalog.Roles, definitions, catalog.InitialTenantAdministratorRoleKey)
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func (binding *moduleBinding) BindBootstrapProjectRoleCatalog(ctx context.Contex
 		}
 	}
 	// Application-owned role definitions intentionally win on collisions, just
-	// as they do after the ordinary workspace-bound binding is opened.
+	// as they do after the ordinary tenant-bound binding is opened.
 	for _, definition := range definitions {
 		byKey[definition.Key] = definition
 	}

@@ -9,15 +9,15 @@ import (
 func TestMemoryIdentityStoreUserBatchAndProfileBindingEdges(t *testing.T) {
 	store := NewMemoryIdentityStore()
 	if _, err := store.ListIdentityProfileBindingsByUser(t.Context(), "", "user-1"); err == nil {
-		t.Fatal("expected invalid workspace error")
+		t.Fatal("expected invalid tenant error")
 	}
-	if bindings, err := store.ListIdentityProfileBindingsByUser(t.Context(), "workspace-a", "user-1"); err != nil || len(bindings) != 0 {
+	if bindings, err := store.ListIdentityProfileBindingsByUser(t.Context(), "tenant-a", "user-1"); err != nil || len(bindings) != 0 {
 		t.Fatalf("bindings=%#v err=%v", bindings, err)
 	}
 	if err := store.UpsertIdentityUsersAtomically(t.Context(), "", nil); err == nil {
-		t.Fatal("expected invalid workspace error")
+		t.Fatal("expected invalid tenant error")
 	}
-	if err := store.UpsertIdentityUsersAtomically(t.Context(), "workspace-a", []identitymodel.IdentityUser{{}}); err == nil {
+	if err := store.UpsertIdentityUsersAtomically(t.Context(), "tenant-a", []identitymodel.IdentityUser{{}}); err == nil {
 		t.Fatal("expected missing user id error")
 	}
 
@@ -25,19 +25,19 @@ func TestMemoryIdentityStoreUserBatchAndProfileBindingEdges(t *testing.T) {
 		{UserID: "user-1"},
 		{UserID: "user-2", Status: identitymodel.IdentityStatusDisabled, AccountType: identitymodel.IdentityAccountService},
 	}
-	if err := store.UpsertIdentityUsersAtomically(t.Context(), "workspace-a", users); err != nil {
+	if err := store.UpsertIdentityUsersAtomically(t.Context(), "tenant-a", users); err != nil {
 		t.Fatal(err)
 	}
-	first, found, err := store.GetIdentityUser(t.Context(), "workspace-a", "user-1")
+	first, found, err := store.GetIdentityUser(t.Context(), "tenant-a", "user-1")
 	if err != nil || !found || first.Status != identitymodel.IdentityStatusActive || first.AccountType != identitymodel.IdentityAccountHuman || first.Version != 1 {
 		t.Fatalf("first=%#v found=%t err=%v", first, found, err)
 	}
-	if err := store.UpsertIdentityUsersAtomically(t.Context(), "workspace-a", []identitymodel.IdentityUser{{
+	if err := store.UpsertIdentityUsersAtomically(t.Context(), "tenant-a", []identitymodel.IdentityUser{{
 		UserID: "user-1", Status: identitymodel.IdentityStatusDisabled, AccountType: identitymodel.IdentityAccountAutomation,
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	updated, found, err := store.GetIdentityUser(t.Context(), "workspace-a", "user-1")
+	updated, found, err := store.GetIdentityUser(t.Context(), "tenant-a", "user-1")
 	if err != nil || !found || updated.Version != 2 || updated.CreatedAt != first.CreatedAt || updated.Status != identitymodel.IdentityStatusDisabled || updated.AccountType != identitymodel.IdentityAccountAutomation {
 		t.Fatalf("updated=%#v found=%t err=%v", updated, found, err)
 	}
@@ -46,15 +46,15 @@ func TestMemoryIdentityStoreUserBatchAndProfileBindingEdges(t *testing.T) {
 func TestMemoryIdentityStoreUserRoleAssignmentAtomicEdges(t *testing.T) {
 	store := NewMemoryIdentityStore()
 	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "", identitymodel.IdentityUser{UserID: "user-1"}, nil); err == nil {
-		t.Fatal("expected invalid workspace error")
+		t.Fatal("expected invalid tenant error")
 	}
-	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "workspace-a", identitymodel.IdentityUser{}, nil); err == nil {
+	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "tenant-a", identitymodel.IdentityUser{}, nil); err == nil {
 		t.Fatal("expected missing user id error")
 	}
-	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "workspace-a", identitymodel.IdentityUser{UserID: "user-1"}, []identitymodel.IdentityUserRoleAssignment{{UserID: "other", RoleID: "role-a"}}); err == nil {
+	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "tenant-a", identitymodel.IdentityUser{UserID: "user-1"}, []identitymodel.IdentityUserRoleAssignment{{UserID: "other", RoleID: "role-a"}}); err == nil {
 		t.Fatal("expected mismatched user id error")
 	}
-	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "workspace-a", identitymodel.IdentityUser{UserID: "user-1"}, []identitymodel.IdentityUserRoleAssignment{{UserID: "user-1"}}); err == nil {
+	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "tenant-a", identitymodel.IdentityUser{UserID: "user-1"}, []identitymodel.IdentityUserRoleAssignment{{UserID: "user-1"}}); err == nil {
 		t.Fatal("expected missing role id error")
 	}
 
@@ -62,10 +62,10 @@ func TestMemoryIdentityStoreUserRoleAssignmentAtomicEdges(t *testing.T) {
 		{UserID: "user-1", RoleID: "role-a"},
 		{UserID: "user-1", RoleID: "role-b", Source: "sync", Status: "disabled"},
 	}
-	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "workspace-a", identitymodel.IdentityUser{UserID: "user-1"}, assignments); err != nil {
+	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "tenant-a", identitymodel.IdentityUser{UserID: "user-1"}, assignments); err != nil {
 		t.Fatal(err)
 	}
-	prefix, _ := identityWorkspacePrefix("workspace-a")
+	prefix, _ := identityTenantPrefix("tenant-a")
 	if got := store.userRoles[prefix+"user-1\x00role-a"]; got.Source != "manual" || got.Status != "active" {
 		t.Fatalf("default assignment=%#v", got)
 	}
@@ -77,10 +77,10 @@ func TestMemoryIdentityStoreUserRoleAssignmentAtomicEdges(t *testing.T) {
 		t.Fatalf("created user=%#v", created)
 	}
 
-	otherPrefix, _ := identityWorkspacePrefix("workspace-b")
+	otherPrefix, _ := identityTenantPrefix("tenant-b")
 	store.userRoles[prefix+"other\x00role-x"] = identitymodel.IdentityUserRoleAssignment{UserID: "other", RoleID: "role-x"}
 	store.userRoles[otherPrefix+"user-1\x00role-y"] = identitymodel.IdentityUserRoleAssignment{UserID: "user-1", RoleID: "role-y"}
-	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "workspace-a", identitymodel.IdentityUser{
+	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "tenant-a", identitymodel.IdentityUser{
 		UserID: "user-1", Status: identitymodel.IdentityStatusDisabled, AccountType: identitymodel.IdentityAccountService,
 	}, []identitymodel.IdentityUserRoleAssignment{{UserID: "user-1", RoleID: "role-c"}}); err != nil {
 		t.Fatal(err)
@@ -93,9 +93,9 @@ func TestMemoryIdentityStoreUserRoleAssignmentAtomicEdges(t *testing.T) {
 		t.Fatal("stale assignment was not removed")
 	}
 	if _, ok := store.userRoles[prefix+"other\x00role-x"]; !ok {
-		t.Fatal("same-workspace other-user assignment was removed")
+		t.Fatal("same-tenant other-user assignment was removed")
 	}
 	if _, ok := store.userRoles[otherPrefix+"user-1\x00role-y"]; !ok {
-		t.Fatal("other-workspace assignment was removed")
+		t.Fatal("other-tenant assignment was removed")
 	}
 }

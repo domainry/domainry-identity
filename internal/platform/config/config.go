@@ -112,7 +112,7 @@ type Config struct {
 	AuthFeishuOffboardingEnabled                bool
 	AuthFeishuOffboardingAppID                  string
 	AuthFeishuOffboardingTenantKey              string
-	AuthFeishuOffboardingWorkspaceID            string
+	AuthFeishuOffboardingTenantID               string
 	AuthFeishuEventVerificationToken            string
 	AuthFeishuEventEncryptKey                   string
 	IdentityApplicationServiceCredentials       map[string]string
@@ -123,7 +123,7 @@ type Config struct {
 	IdentityApplicationRateLimitPerMinute       int
 	IdentityOperationsAccessToken               string
 	IdentitySCIMBearerTokens                    map[string]string
-	IdentityWorkspaceID                         string
+	IdentityTenantID                            string
 	IdentityBrowserApplicationKey               string
 	IdentityBrowserReturnURLs                   []string
 	IdentityGlobalBrowserApplications           map[string][]string
@@ -233,7 +233,7 @@ func FromEnv() Config {
 		AuthFeishuOffboardingEnabled:                boolEnv("AUTH_FEISHU_OFFBOARDING_ENABLED", false),
 		AuthFeishuOffboardingAppID:                  strings.TrimSpace(os.Getenv("AUTH_FEISHU_OFFBOARDING_APP_ID")),
 		AuthFeishuOffboardingTenantKey:              strings.TrimSpace(os.Getenv("AUTH_FEISHU_OFFBOARDING_TENANT_KEY")),
-		AuthFeishuOffboardingWorkspaceID:            strings.TrimSpace(os.Getenv("AUTH_FEISHU_OFFBOARDING_WORKSPACE_ID")),
+		AuthFeishuOffboardingTenantID:               strings.TrimSpace(os.Getenv("AUTH_FEISHU_OFFBOARDING_TENANT_ID")),
 		AuthFeishuEventVerificationToken:            strings.TrimSpace(os.Getenv("AUTH_FEISHU_EVENT_VERIFICATION_TOKEN")),
 		AuthFeishuEventEncryptKey:                   strings.TrimSpace(os.Getenv("AUTH_FEISHU_EVENT_ENCRYPT_KEY")),
 		IdentityApplicationServiceCredentials:       keyMapEnv("IDENTITY_APPLICATION_SERVICE_CREDENTIALS"),
@@ -244,7 +244,7 @@ func FromEnv() Config {
 		IdentityApplicationRateLimitPerMinute:       intEnv("IDENTITY_APPLICATION_RATE_LIMIT_PER_MINUTE", 1200),
 		IdentityOperationsAccessToken:               strings.TrimSpace(os.Getenv("IDENTITY_OPERATIONS_ACCESS_TOKEN")),
 		IdentitySCIMBearerTokens:                    keyMapEnv("IDENTITY_SCIM_BEARER_TOKENS"),
-		IdentityWorkspaceID:                         strings.TrimSpace(os.Getenv("IDENTITY_WORKSPACE_ID")),
+		IdentityTenantID:                            strings.TrimSpace(os.Getenv("IDENTITY_TENANT_ID")),
 		IdentityBrowserApplicationKey:               env("IDENTITY_BROWSER_APPLICATION_KEY", "domainry-identity-admin"),
 		IdentityBrowserReturnURLs:                   csvEnv("IDENTITY_BROWSER_RETURN_URLS", defaultIdentityBrowserReturnURLs(environment)),
 		IdentityGlobalBrowserApplications:           keyListMapEnv("IDENTITY_GLOBAL_BROWSER_APPLICATIONS"),
@@ -316,20 +316,20 @@ func (c Config) ValidateSecurity() error {
 		return fmt.Errorf("IDENTITY_OPERATIONS_ACCESS_TOKEN must be set in production")
 	}
 	seenSCIMTokens := map[string]string{}
-	for workspaceID, token := range c.IdentitySCIMBearerTokens {
-		workspaceID, token = strings.TrimSpace(workspaceID), strings.TrimSpace(token)
-		if _, err := identitymodel.NewWorkspaceID(workspaceID); err != nil {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS workspace %q is invalid", workspaceID)
+	for tenantID, token := range c.IdentitySCIMBearerTokens {
+		tenantID, token = strings.TrimSpace(tenantID), strings.TrimSpace(token)
+		if _, err := identitymodel.NewTenantID(tenantID); err != nil {
+			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS tenant %q is invalid", tenantID)
 		}
 		if len(token) < 32 {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS token for %s must contain at least 32 characters in production", workspaceID)
+			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS token for %s must contain at least 32 characters in production", tenantID)
 		}
-		if previousWorkspace, duplicate := seenSCIMTokens[token]; duplicate {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS must not reuse one token for %s and %s", previousWorkspace, workspaceID)
+		if previousTenant, duplicate := seenSCIMTokens[token]; duplicate {
+			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS must not reuse one token for %s and %s", previousTenant, tenantID)
 		}
-		seenSCIMTokens[token] = workspaceID
+		seenSCIMTokens[token] = tenantID
 		if token == strings.TrimSpace(c.IdentityOperationsAccessToken) || token == strings.TrimSpace(c.AuthJWTSecret) || token == strings.TrimSpace(c.IdentityDataSecretKey) {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS token for %s must be distinct from operations, JWT, and data secrets", workspaceID)
+			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS token for %s must be distinct from operations, JWT, and data secrets", tenantID)
 		}
 	}
 	if c.IdentityApplicationRateLimitPerMinute <= 0 {
@@ -482,7 +482,7 @@ func (c Config) validateRuntimeActionUsageConfiguration() error {
 	if strings.TrimSpace(c.IdentityActionUsageApplicationKey) == "" || strings.TrimSpace(c.IdentityActionUsageRuntimeAudience) == "" || strings.TrimSpace(c.IdentityActionUsageCredentialID) == "" {
 		return fmt.Errorf("IDENTITY_ACTION_USAGE_APPLICATION_KEY, IDENTITY_ACTION_USAGE_RUNTIME_AUDIENCE, and IDENTITY_ACTION_USAGE_CREDENTIAL_ID are required when Runtime Action usage query is configured")
 	}
-	credentialScope := runtimeActionUsageCredentialScope(c.IdentityWorkspaceID, c.IdentityActionUsageApplicationKey, c.IdentityActionUsageCredentialID)
+	credentialScope := runtimeActionUsageCredentialScope(c.IdentityTenantID, c.IdentityActionUsageApplicationKey, c.IdentityActionUsageCredentialID)
 	if strings.TrimSpace(c.IdentityApplicationServiceCredentials[credentialScope]) == "" {
 		return fmt.Errorf("IDENTITY_APPLICATION_SERVICE_CREDENTIALS must contain Runtime Action usage scope %q", credentialScope)
 	}

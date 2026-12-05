@@ -26,7 +26,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	databasePath := filepath.Join(t.TempDir(), "identity-handler-delivery.db")
 	cfg := config.FromEnv()
 	cfg.Environment, cfg.DatabaseDriver, cfg.DBPath = "development", "sqlite", databasePath
-	cfg.IdentityWorkspaceID, cfg.AuthAudience = "workspace-primary", "runtime-app"
+	cfg.IdentityTenantID, cfg.AuthAudience = "tenant-primary", "runtime-app"
 	cfg.AuthJWTSecret, cfg.AuthDefaultPassword = "handler-delivery-signing-secret", "AdminPassword1!"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	manifest, err := loadManifest(cfg.ManifestPath)
@@ -78,7 +78,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 			_ = store.Close()
 			t.Fatal(err)
 		}
-		core, err := NewWithManifest(t.Context(), cfg, store, manifest, testAssemblyOptions(Options{WorkspaceID: cfg.IdentityWorkspaceID}))
+		core, err := NewWithManifest(t.Context(), cfg, store, manifest, testAssemblyOptions(Options{TenantID: cfg.IdentityTenantID}))
 		if err != nil {
 			_ = store.Close()
 			t.Fatal(err)
@@ -87,7 +87,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 		return core, store
 	}
 	core, store := open()
-	application := identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
+	application := identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
 	if _, err := core.Binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,28 +105,28 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 		t.Fatal("Identity Binding does not expose Workflow workload identity")
 	}
 	if _, err := workloadBinding.WorkflowWorkloads().ApplyWorkflowWorkloadBindings(t.Context(), identitysdk.ApplyWorkflowWorkloadBindingsRequest{
-		Application: identitysdk.ApplicationScope{WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey},
+		Application: identitysdk.ApplicationScope{TenantID: application.TenantID, ApplicationKey: application.ApplicationKey},
 		ReleaseID:   workloadReleaseID, ReleaseDigest: workloadDigest, Bindings: []identitysdk.WorkflowWorkloadBindingSpec{workloadSpec},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	workloadAuthority := &identitysdk.HandlerWorkloadAuthority{
-		WorkspaceID: application.WorkspaceID, SubjectID: identitysdk.WorkflowWorkloadSubjectID(workloadSpec.WorkflowKey), RoleKey: workloadSpec.RoleKey,
+		TenantID: application.TenantID, SubjectID: identitysdk.WorkflowWorkloadSubjectID(workloadSpec.WorkflowKey), RoleKey: workloadSpec.RoleKey,
 		WorkflowKey: workloadSpec.WorkflowKey, DefinitionVersionID: workloadSpec.DefinitionVersionID, DefinitionVersion: workloadSpec.DefinitionVersion,
 		ReleaseID: workloadReleaseID, ReleaseDigest: workloadDigest, TaskID: "handler-task-1", SourceEventID: "handler-event-1",
 	}
-	workloadContext := identityscope.WithScope(requestcontext.WithWorkspaceID(t.Context(), string(application.WorkspaceID)), identitysdk.ApplicationScope{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey,
+	workloadContext := identityscope.WithScope(requestcontext.WithTenantID(t.Context(), string(application.TenantID)), identitysdk.ApplicationScope{
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey,
 	})
 	adminSession, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: cfg.AuthDefaultPassword,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: cfg.AuthDefaultPassword,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = adminSession
 	handlerSession, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "handler_operator@example.com", Password: cfg.AuthDefaultPassword,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "handler_operator@example.com", Password: cfg.AuthDefaultPassword,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -157,14 +157,14 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 		t.Fatalf("replayed=%+v err=%v", replayed, err)
 	}
 	var persistedResult string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM _operations WHERE workspace_id = ? AND owner = 'identity' AND kind = 'identity.handler_delivery' AND idempotency_key = ?`, cfg.IdentityWorkspaceID, create.IdempotencyKey).Scan(&persistedResult); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json FROM _operations WHERE tenant_id = ? AND owner = 'identity' AND kind = 'identity.handler_delivery' AND idempotency_key = ?`, cfg.IdentityTenantID, create.IdempotencyKey).Scan(&persistedResult); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(persistedResult, created.InitialCredential.InitialPassword) || strings.Contains(strings.ToLower(persistedResult), "password") || strings.Contains(persistedResult, "$2") {
 		t.Fatalf("credential persisted in HandlerDelivery receipt: %s", persistedResult)
 	}
 	var createAudits int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND event = ? AND object_key = ? AND record_id = ?`, cfg.IdentityWorkspaceID, "identity.handler_delivery.create", "identity_user", "employee-1").Scan(&createAudits); err != nil || createAudits != 1 {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND event = ? AND object_key = ? AND record_id = ?`, cfg.IdentityTenantID, "identity.handler_delivery.create", "identity_user", "employee-1").Scan(&createAudits); err != nil || createAudits != 1 {
 		t.Fatalf("create audit count=%d err=%v", createAudits, err)
 	}
 	reused := create
@@ -187,7 +187,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	}
 
 	staffSession, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "nightpos_staff@example.com", Password: cfg.AuthDefaultPassword,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "nightpos_staff@example.com", Password: cfg.AuthDefaultPassword,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -222,17 +222,17 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 		t.Fatalf("resolve-only staff grant reached HandlerDelivery write: %v", err)
 	}
 
-	narrowPrincipal, err := core.Identity.ResolvePrincipal(requestcontext.WithWorkspaceID(t.Context(), cfg.IdentityWorkspaceID), "handler_operator_user")
+	narrowPrincipal, err := core.Identity.ResolvePrincipal(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), "handler_operator_user")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.Identity.CreateUserWithinDataScope(requestcontext.WithWorkspaceID(t.Context(), cfg.IdentityWorkspaceID), identitymodel.IdentityUser{
+	if err := core.Identity.CreateUserWithinDataScope(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), identitymodel.IdentityUser{
 		UserID: "crud-bypass", Name: "CRUD bypass", Email: "crud-bypass@example.test", Status: identitymodel.IdentityStatusActive,
 	}, narrowPrincipal, identitycontract.IdentityUsersCreatePermission); apperror.CodeOf(err) != "auth.permission_denied" {
 		t.Fatalf("purpose-specific Handler grant reached generic CRUD: %v", err)
 	}
 	crudSession, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "crud_operator@example.com", Password: cfg.AuthDefaultPassword,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "crud_operator@example.com", Password: cfg.AuthDefaultPassword,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +249,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 		t.Fatalf("HandlerDelivery bypassed role ceiling: %v", err)
 	}
 	for _, rejectedID := range []string{"missing-login-mode", "staff-write", "crud-bypass", "crud-only-user", "role-ceiling-user"} {
-		if _, found, err := core.Identity.FindUser(requestcontext.WithWorkspaceID(t.Context(), cfg.IdentityWorkspaceID), rejectedID); err != nil || found {
+		if _, found, err := core.Identity.FindUser(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), rejectedID); err != nil || found {
 			t.Fatalf("rejected mutation left user %q found=%v err=%v", rejectedID, found, err)
 		}
 	}
@@ -261,7 +261,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	if err != nil || noLoginResult.InitialCredential != nil {
 		t.Fatalf("no-login result=%+v err=%v", noLoginResult, err)
 	}
-	if _, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityWorkspaceID, "employee-no-login"); err != nil || found {
+	if _, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-no-login"); err != nil || found {
 		t.Fatalf("no-login credential found=%v err=%v", found, err)
 	}
 
@@ -279,31 +279,31 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := core.Identity.FindUser(requestcontext.WithWorkspaceID(t.Context(), cfg.IdentityWorkspaceID), "employee-rollback"); err != nil || found {
+	if _, found, err := core.Identity.FindUser(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), "employee-rollback"); err != nil || found {
 		t.Fatalf("host rollback left user found=%v err=%v", found, err)
 	}
 	var rollbackReceipts, rollbackAudits int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE workspace_id = ? AND owner = 'identity' AND kind = 'identity.handler_delivery' AND idempotency_key = ?`, cfg.IdentityWorkspaceID, rolledBack.IdempotencyKey).Scan(&rollbackReceipts); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE tenant_id = ? AND owner = 'identity' AND kind = 'identity.handler_delivery' AND idempotency_key = ?`, cfg.IdentityTenantID, rolledBack.IdempotencyKey).Scan(&rollbackReceipts); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND record_id = ?`, cfg.IdentityWorkspaceID, "employee-rollback").Scan(&rollbackAudits); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND record_id = ?`, cfg.IdentityTenantID, "employee-rollback").Scan(&rollbackAudits); err != nil {
 		t.Fatal(err)
 	}
 	if rollbackReceipts != 0 || rollbackAudits != 0 {
 		t.Fatalf("host rollback left receipt=%d audit=%d", rollbackReceipts, rollbackAudits)
 	}
 	var rollbackCredentials int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_credentials WHERE workspace_id = ? AND user_id = ?`, cfg.IdentityWorkspaceID, "employee-rollback").Scan(&rollbackCredentials); err != nil || rollbackCredentials != 0 {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_credentials WHERE tenant_id = ? AND user_id = ?`, cfg.IdentityTenantID, "employee-rollback").Scan(&rollbackCredentials); err != nil || rollbackCredentials != 0 {
 		t.Fatalf("host rollback left credential=%d err=%v", rollbackCredentials, err)
 	}
 
 	employeeSession, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "employee-1@example.test", Password: created.InitialCredential.InitialPassword,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "employee-1@example.test", Password: created.InitialCredential.InitialPassword,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentialBefore, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityWorkspaceID, "employee-1")
+	credentialBefore, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-1")
 	if err != nil || !found || credentialBefore.PasswordHash == "" {
 		t.Fatalf("created credential found=%v credential=%+v err=%v", found, credentialBefore, err)
 	}
@@ -323,10 +323,10 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	if err != nil || disabled.User.Status != "disabled" || disabled.RevokedSessions != 1 {
 		t.Fatalf("disabled=%+v err=%v", disabled, err)
 	}
-	if state, err := core.AuthStore.AuthSessionState(t.Context(), cfg.IdentityWorkspaceID, "employee-1", string(employeeSession.SessionID), time.Now()); err != nil || state != authrepository.AuthSessionStateRevoked {
+	if state, err := core.AuthStore.AuthSessionState(t.Context(), cfg.IdentityTenantID, "employee-1", string(employeeSession.SessionID), time.Now()); err != nil || state != authrepository.AuthSessionStateRevoked {
 		t.Fatalf("session state=%q err=%v", state, err)
 	}
-	credentialAfter, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityWorkspaceID, "employee-1")
+	credentialAfter, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-1")
 	if err != nil || !found || credentialAfter.PasswordHash != credentialBefore.PasswordHash {
 		t.Fatalf("update/disable changed credential found=%v before=%+v after=%+v err=%v", found, credentialBefore, credentialAfter, err)
 	}
@@ -341,11 +341,11 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	if err != nil || !restartReplay.Replayed || restartReplay.DeliveryID != created.DeliveryID || restartReplay.InitialCredential != nil {
 		t.Fatalf("restart replay=%+v err=%v", restartReplay, err)
 	}
-	credentialAfterRestart, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityWorkspaceID, "employee-1")
+	credentialAfterRestart, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-1")
 	if err != nil || !found || credentialAfterRestart.PasswordHash != credentialBefore.PasswordHash {
 		t.Fatalf("restart replay rotated credential found=%v before=%+v after=%+v err=%v", found, credentialBefore, credentialAfterRestart, err)
 	}
-	if _, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityWorkspaceID, "employee-no-login"); err != nil || found {
+	if _, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-no-login"); err != nil || found {
 		t.Fatalf("restart synthesized no-login credential found=%v err=%v", found, err)
 	}
 }

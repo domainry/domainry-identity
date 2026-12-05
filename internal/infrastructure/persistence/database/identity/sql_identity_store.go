@@ -119,10 +119,10 @@ func NewSQLIdentityStoreWithSchema(ctx context.Context, db *sql.DB, schemaDB ide
 	return store, nil
 }
 
-func identityWorkspaceID(value string) (string, error) {
-	workspace, err := identitymodel.NewWorkspaceID(value)
+func identityTenantID(value string) (string, error) {
+	tenant, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String(), nil
+	return tenant.String(), nil
 }

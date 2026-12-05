@@ -9,8 +9,8 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func (s *MemoryIdentityStore) ListIdentityOrganizationUnits(ctx context.Context, workspaceID string) ([]identitymodel.IdentityOrganizationUnit, error) {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+func (s *MemoryIdentityStore) ListIdentityOrganizationUnits(ctx context.Context, tenantID string) ([]identitymodel.IdentityOrganizationUnit, error) {
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -41,8 +41,8 @@ func (s *MemoryIdentityStore) ListIdentityOrganizationUnits(ctx context.Context,
 	return out, nil
 }
 
-func (s *MemoryIdentityStore) ListIdentityOrganizationUnitsWithinDataScope(ctx context.Context, workspaceID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityOrganizationUnit, error) {
-	items, err := s.ListIdentityOrganizationUnits(ctx, workspaceID)
+func (s *MemoryIdentityStore) ListIdentityOrganizationUnitsWithinDataScope(ctx context.Context, tenantID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityOrganizationUnit, error) {
+	items, err := s.ListIdentityOrganizationUnits(ctx, tenantID)
 	if err != nil || scope.Unrestricted {
 		return items, err
 	}
@@ -59,8 +59,8 @@ func (s *MemoryIdentityStore) ListIdentityOrganizationUnitsWithinDataScope(ctx c
 	return result, nil
 }
 
-func (s *MemoryIdentityStore) GetIdentityOrganizationUnitWithinDataScope(ctx context.Context, workspaceID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnit, bool, error) {
-	items, err := s.ListIdentityOrganizationUnitsWithinDataScope(ctx, workspaceID, scope)
+func (s *MemoryIdentityStore) GetIdentityOrganizationUnitWithinDataScope(ctx context.Context, tenantID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnit, bool, error) {
+	items, err := s.ListIdentityOrganizationUnitsWithinDataScope(ctx, tenantID, scope)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, err
 	}
@@ -79,14 +79,14 @@ func identityOrganizationUnitParentID(value *string) string {
 	return *value
 }
 
-func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnit(ctx context.Context, workspaceID string, organizationUnit identitymodel.IdentityOrganizationUnit) error {
-	return s.UpsertIdentityOrganizationUnitsAtomically(ctx, workspaceID, []identitymodel.IdentityOrganizationUnit{organizationUnit})
+func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnit(ctx context.Context, tenantID string, organizationUnit identitymodel.IdentityOrganizationUnit) error {
+	return s.UpsertIdentityOrganizationUnitsAtomically(ctx, tenantID, []identitymodel.IdentityOrganizationUnit{organizationUnit})
 }
 
-func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnitsAtomically(_ context.Context, workspaceID string, organizationUnits []identitymodel.IdentityOrganizationUnit) error {
+func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnitsAtomically(_ context.Context, tenantID string, organizationUnits []identitymodel.IdentityOrganizationUnit) error {
 	prepared := make(map[string]identitymodel.IdentityOrganizationUnit, len(organizationUnits))
 	for _, organizationUnit := range organizationUnits {
-		key, err := identityWorkspaceKey(workspaceID, organizationUnit.OrganizationUnitID)
+		key, err := identityTenantKey(tenantID, organizationUnit.OrganizationUnitID)
 		if err != nil {
 			return err
 		}
@@ -107,13 +107,13 @@ func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnitsAtomically(_ contex
 	return nil
 }
 
-func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnitsWithinDataScopeAtomically(ctx context.Context, workspaceID string, organizationUnits []identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnitsWithinDataScopeAtomically(ctx context.Context, tenantID string, organizationUnits []identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	if !scope.Unrestricted {
 		allowed := map[string]bool{}
 		for _, id := range scope.Normalized().OwnerOrgIDs {
 			allowed[id] = true
 		}
-		current, err := s.ListIdentityOrganizationUnits(ctx, workspaceID)
+		current, err := s.ListIdentityOrganizationUnits(ctx, tenantID)
 		if err != nil {
 			return false, err
 		}
@@ -131,5 +131,5 @@ func (s *MemoryIdentityStore) UpsertIdentityOrganizationUnitsWithinDataScopeAtom
 			}
 		}
 	}
-	return true, s.UpsertIdentityOrganizationUnitsAtomically(ctx, workspaceID, organizationUnits)
+	return true, s.UpsertIdentityOrganizationUnitsAtomically(ctx, tenantID, organizationUnits)
 }

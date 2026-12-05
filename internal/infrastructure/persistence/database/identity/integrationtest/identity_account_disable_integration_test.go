@@ -25,40 +25,40 @@ func TestDisableIdentityAccountRevokesSessionsAtomicallyAndPreservesBusinessFact
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpsertIdentityUser(t.Context(), "workspace-primary", identitymodel.IdentityUser{UserID: "user-1", Name: "Dual Identity", WorkerNo: "E-1", WorkerType: identitymodel.IdentityWorkerEmployee, WorkStatus: identitymodel.IdentityWorkActive, Status: identitymodel.IdentityStatusActive}); err != nil {
+	if err := store.UpsertIdentityUser(t.Context(), "tenant-primary", identitymodel.IdentityUser{UserID: "user-1", Name: "Dual Identity", WorkerNo: "E-1", WorkerType: identitymodel.IdentityWorkerEmployee, WorkStatus: identitymodel.IdentityWorkActive, Status: identitymodel.IdentityStatusActive}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `INSERT INTO _identity_profile_bindings
-		(workspace_id, binding_key, object_key, profile_id, identity_user_id, status, version, created_at, updated_at)
-		VALUES ('workspace-primary','member','member_profile','member-1','user-1','active',1,1,1)`); err != nil {
+		(tenant_id, binding_key, object_key, profile_id, identity_user_id, status, version, created_at, updated_at)
+		VALUES ('tenant-primary','member','member_profile','member-1','user-1','active',1,1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `INSERT INTO _identity_auth_refresh_tokens
-		(workspace_id, user_id, session_id, token_hash, expires_at, created_at, updated_at)
+		(tenant_id, user_id, session_id, token_hash, expires_at, created_at, updated_at)
 		VALUES
-		('workspace-primary','user-1','b-console-session','hash-b',32503680000000,1,1),
-		('workspace-primary','user-1','c-portal-session','hash-c',32503680000000,1,1),
-		('workspace-primary','other-user','other-session','hash-other',32503680000000,1,1)`); err != nil {
+		('tenant-primary','user-1','b-console-session','hash-b',32503680000000,1,1),
+		('tenant-primary','user-1','c-portal-session','hash-c',32503680000000,1,1),
+		('tenant-primary','other-user','other-session','hash-other',32503680000000,1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `CREATE TRIGGER fail_account_session_revoke BEFORE UPDATE ON _identity_auth_refresh_tokens
 		BEGIN SELECT RAISE(ABORT, 'injected session revoke failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DisableIdentityAccount(t.Context(), "workspace-primary", "user-1"); err == nil {
+	if _, err := store.DisableIdentityAccount(t.Context(), "tenant-primary", "user-1"); err == nil {
 		t.Fatal("injected session revoke failure was ignored")
 	}
 	assertIdentityAccountDisableState(t, identityStore, "active", false, "active")
 	if _, err := identityStore.DB().ExecContext(t.Context(), `DROP TRIGGER fail_account_session_revoke`); err != nil {
 		t.Fatal(err)
 	}
-	revoked, err := store.DisableIdentityAccount(t.Context(), "workspace-primary", "user-1")
+	revoked, err := store.DisableIdentityAccount(t.Context(), "tenant-primary", "user-1")
 	if err != nil || revoked != 2 {
 		t.Fatalf("revoked=%d err=%v", revoked, err)
 	}
 	assertIdentityAccountDisableState(t, identityStore, "disabled", true, "active")
 	application := identityapplication.NewIdentityApplicationService(store, nil)
-	if err := application.EnableUser(requestcontext.WithWorkspaceID(t.Context(), "workspace-primary"), "user-1"); err != nil {
+	if err := application.EnableUser(requestcontext.WithTenantID(t.Context(), "tenant-primary"), "user-1"); err != nil {
 		t.Fatal(err)
 	}
 	assertIdentityAccountDisableState(t, identityStore, "active", true, "active")
@@ -74,14 +74,14 @@ func assertIdentityAccountDisableState(t *testing.T, store *persistence.Identity
 	if err := store.DB().QueryRow(`SELECT
 		SUM(CASE WHEN revoked_at = 0 THEN 1 ELSE 0 END),
 		SUM(CASE WHEN revoked_at <> 0 THEN 1 ELSE 0 END)
-		FROM _identity_auth_refresh_tokens WHERE workspace_id='workspace-primary' AND user_id='user-1'`).Scan(&activeTargetSessions, &revokedTargetSessions); err != nil {
+		FROM _identity_auth_refresh_tokens WHERE tenant_id='tenant-primary' AND user_id='user-1'`).Scan(&activeTargetSessions, &revokedTargetSessions); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DB().QueryRow(`SELECT COUNT(*) FROM _identity_auth_refresh_tokens
 		WHERE token_hash='hash-other' AND revoked_at <> 0`).Scan(&revokedOtherSessions); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DB().QueryRow(`SELECT status FROM _identity_profile_bindings WHERE workspace_id='workspace-primary' AND binding_key='member' AND object_key='member_profile' AND profile_id='member-1'`).Scan(&gotBinding); err != nil {
+	if err := store.DB().QueryRow(`SELECT status FROM _identity_profile_bindings WHERE tenant_id='tenant-primary' AND binding_key='member' AND object_key='member_profile' AND profile_id='member-1'`).Scan(&gotBinding); err != nil {
 		t.Fatal(err)
 	}
 	wantActive, wantRevoked := 2, 0

@@ -11,11 +11,11 @@ import (
 type sdkExternalAccounts struct{ binding *sdkBinding }
 
 func (adapter sdkExternalAccounts) ListExternalAccounts(ctx context.Context, request identitysdk.ListExternalAccountsRequest) ([]identitysdk.ExternalAccount, error) {
-	claims, err := sdkActionAssurance{binding: adapter.binding}.userClaims(ctx, request.WorkspaceID, request.AccessToken)
+	claims, err := sdkActionAssurance{binding: adapter.binding}.userClaims(ctx, request.TenantID, request.AccessToken)
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := adapter.binding.auth.ListExternalAccounts(requestcontext.WithWorkspaceID(ctx, claims.WorkspaceID), claims.WorkspaceID, claims.Subject)
+	accounts, err := adapter.binding.auth.ListExternalAccounts(requestcontext.WithTenantID(ctx, claims.TenantID), claims.TenantID, claims.Subject)
 	if err != nil {
 		return nil, sdkBoundaryError(err)
 	}
@@ -30,17 +30,17 @@ func (adapter sdkExternalAccounts) ListExternalAccounts(ctx context.Context, req
 }
 
 func (adapter sdkExternalAccounts) StartExternalAccountLink(ctx context.Context, request identitysdk.StartExternalAccountLinkRequest) (identitysdk.ProviderChallenge, error) {
-	claims, err := sdkActionAssurance{binding: adapter.binding}.userClaims(ctx, request.WorkspaceID, request.AccessToken)
+	claims, err := sdkActionAssurance{binding: adapter.binding}.userClaims(ctx, request.TenantID, request.AccessToken)
 	if err != nil {
 		return identitysdk.ProviderChallenge{}, err
 	}
-	workspaceID := identitysdk.WorkspaceID(claims.WorkspaceID)
-	application := identitysdk.ApplicationRef{WorkspaceID: workspaceID, ApplicationKey: request.ApplicationKey}
+	tenantID := identitysdk.TenantID(claims.TenantID)
+	application := identitysdk.ApplicationRef{TenantID: tenantID, ApplicationKey: request.ApplicationKey}
 	if !application.ApplicationKey.Valid() {
 		return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_invalid"}
 	}
-	flowContext := requestcontext.WithWorkspaceID(ctx, claims.WorkspaceID)
-	if err := adapter.binding.requireMutableWorkspace(flowContext, workspaceID); err != nil {
+	flowContext := requestcontext.WithTenantID(ctx, claims.TenantID)
+	if err := adapter.binding.requireMutableTenant(flowContext, tenantID); err != nil {
 		return identitysdk.ProviderChallenge{}, err
 	}
 	if found, err := adapter.binding.applicationRegistered(flowContext, application); err != nil {
@@ -52,7 +52,7 @@ func (adapter sdkExternalAccounts) StartExternalAccountLink(ctx context.Context,
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
 	}
 	result, err := adapter.binding.flows.StartExternalAccountLinkForApplication(
-		flowContext, claims.WorkspaceID, claims.Subject, strings.TrimSpace(request.Provider), string(request.ApplicationKey), request.ReturnURL,
+		flowContext, claims.TenantID, claims.Subject, strings.TrimSpace(request.Provider), string(request.ApplicationKey), request.ReturnURL,
 	)
 	if err != nil {
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
@@ -61,16 +61,16 @@ func (adapter sdkExternalAccounts) StartExternalAccountLink(ctx context.Context,
 }
 
 func (adapter sdkExternalAccounts) UnbindExternalAccount(ctx context.Context, request identitysdk.UnbindExternalAccountRequest) error {
-	claims, err := sdkActionAssurance{binding: adapter.binding}.userClaims(ctx, request.WorkspaceID, request.AccessToken)
+	claims, err := sdkActionAssurance{binding: adapter.binding}.userClaims(ctx, request.TenantID, request.AccessToken)
 	if err != nil {
 		return err
 	}
-	workspaceID := identitysdk.WorkspaceID(claims.WorkspaceID)
-	flowContext := requestcontext.WithWorkspaceID(ctx, claims.WorkspaceID)
-	if err := adapter.binding.requireMutableWorkspace(flowContext, workspaceID); err != nil {
+	tenantID := identitysdk.TenantID(claims.TenantID)
+	flowContext := requestcontext.WithTenantID(ctx, claims.TenantID)
+	if err := adapter.binding.requireMutableTenant(flowContext, tenantID); err != nil {
 		return err
 	}
-	return sdkBoundaryError(adapter.binding.auth.UnbindExternalAccount(flowContext, claims.WorkspaceID, claims.Subject, request.Provider, request.AccountID))
+	return sdkBoundaryError(adapter.binding.auth.UnbindExternalAccount(flowContext, claims.TenantID, claims.Subject, request.Provider, request.AccountID))
 }
 
 var _ identitysdk.ExternalAccountManager = sdkExternalAccounts{}

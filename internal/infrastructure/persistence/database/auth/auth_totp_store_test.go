@@ -25,7 +25,7 @@ func newTOTPRepository(t *testing.T) AuthStore {
 	return NewAuthStoreWithKeyProvider(identities, store.SecretKeyProvider())
 }
 func totpChallenge(state, purpose string, now time.Time) authmodel.AuthProviderChallenge {
-	return authmodel.AuthProviderChallenge{WorkspaceID: "workspace-primary", UserID: "totp-user", Provider: authmodel.TOTPProvider, Type: "totp", Purpose: purpose, State: state, RequestID: "enrollment-generation", Status: authmodel.AuthChallengeStatusActive, ExpiresAt: now.Add(10 * time.Minute).Format(time.RFC3339)}
+	return authmodel.AuthProviderChallenge{TenantID: "tenant-primary", UserID: "totp-user", Provider: authmodel.TOTPProvider, Type: "totp", Purpose: purpose, State: state, RequestID: "enrollment-generation", Status: authmodel.AuthChallengeStatusActive, ExpiresAt: now.Add(10 * time.Minute).Format(time.RFC3339)}
 }
 func enrollTOTP(t *testing.T, repository AuthStore, now time.Time) {
 	t.Helper()
@@ -34,18 +34,18 @@ func enrollTOTP(t *testing.T, repository AuthStore, now time.Time) {
 	}
 }
 func consumeTOTP(ctx context.Context, repository AuthStore, state, purpose, code string, now time.Time) (authmodel.AuthProviderChallenge, bool, error) {
-	return repository.ConsumeAuthOTPTransaction(ctx, "workspace-primary", authmodel.TOTPProvider, state, code, []string{purpose}, "totp-user", 3, now)
+	return repository.ConsumeAuthOTPTransaction(ctx, "tenant-primary", authmodel.TOTPProvider, state, code, []string{purpose}, "totp-user", 3, now)
 }
 
 func TestTOTPEnrollmentEncryptionPurposeScopeReplayAndDisable(t *testing.T) {
 	repository := newTOTPRepository(t)
 	now := time.Unix(1111111109, 0).UTC()
 	enrollTOTP(t, repository, now)
-	state, err := repository.TOTPFactorState(t.Context(), "workspace-primary", "totp-user")
+	state, err := repository.TOTPFactorState(t.Context(), "tenant-primary", "totp-user")
 	if err != nil || state.Enabled {
 		t.Fatalf("pending enrollment enabled: %+v %v", state, err)
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(repository.store.SQLRenderer(), "_identity_mfa_factors", "workspace-primary").
+	statement, args, err := query.NewTenantSelectBuilder(repository.store.SQLRenderer(), "_identity_mfa_factors", "tenant-primary").
 		Columns("mfa_factor_id", "totp_secret").
 		Where(query.And(query.Equal("user_id", "totp-user"), query.Equal("factor_type", "totp"), query.Equal("provider", authmodel.TOTPProvider))).
 		Limit(1).
@@ -63,16 +63,16 @@ func TestTOTPEnrollmentEncryptionPurposeScopeReplayAndDisable(t *testing.T) {
 	if _, valid, err := consumeTOTP(t.Context(), repository, "enroll", authmodel.AuthChallengePurposeLoginMFA, "081804", now); err != nil || valid {
 		t.Fatal("enrollment accepted by login")
 	}
-	if _, valid, err := repository.ConsumeAuthOTPTransaction(t.Context(), "workspace-other", authmodel.TOTPProvider, "enroll", "081804", []string{authmodel.TOTPEnrollmentPurpose}, "totp-user", 3, now); err != nil || valid {
-		t.Fatal("cross-workspace enrollment accepted")
+	if _, valid, err := repository.ConsumeAuthOTPTransaction(t.Context(), "tenant-other", authmodel.TOTPProvider, "enroll", "081804", []string{authmodel.TOTPEnrollmentPurpose}, "totp-user", 3, now); err != nil || valid {
+		t.Fatal("cross-tenant enrollment accepted")
 	}
-	if _, valid, err := repository.ConsumeAuthOTPTransaction(t.Context(), "workspace-primary", authmodel.TOTPProvider, "enroll", "081804", []string{authmodel.TOTPEnrollmentPurpose}, "other-user", 3, now); err != nil || valid {
+	if _, valid, err := repository.ConsumeAuthOTPTransaction(t.Context(), "tenant-primary", authmodel.TOTPProvider, "enroll", "081804", []string{authmodel.TOTPEnrollmentPurpose}, "other-user", 3, now); err != nil || valid {
 		t.Fatal("cross-user enrollment accepted")
 	}
 	if _, valid, err := consumeTOTP(t.Context(), repository, "enroll", authmodel.TOTPEnrollmentPurpose, "081804", now); err != nil || !valid {
 		t.Fatalf("confirmation failed: valid=%v err=%v", valid, err)
 	}
-	state, err = repository.TOTPFactorState(t.Context(), "workspace-primary", "totp-user")
+	state, err = repository.TOTPFactorState(t.Context(), "tenant-primary", "totp-user")
 	if err != nil || !state.Enabled {
 		t.Fatalf("confirmed factor unavailable: %+v %v", state, err)
 	}
@@ -95,10 +95,10 @@ func TestTOTPEnrollmentEncryptionPurposeScopeReplayAndDisable(t *testing.T) {
 		t.Fatal("same step reused on another challenge")
 	}
 	// Administrative revocation immediately invalidates outstanding challenges.
-	if err := repository.RevokeIdentityMFAFactor(t.Context(), "workspace-primary", "totp-user", factorID); err != nil {
+	if err := repository.RevokeIdentityMFAFactor(t.Context(), "tenant-primary", "totp-user", factorID); err != nil {
 		t.Fatal(err)
 	}
-	state, err = repository.TOTPFactorState(t.Context(), "workspace-primary", "totp-user")
+	state, err = repository.TOTPFactorState(t.Context(), "tenant-primary", "totp-user")
 	if err != nil || state.Enabled {
 		t.Fatal("revocation did not take effect")
 	}

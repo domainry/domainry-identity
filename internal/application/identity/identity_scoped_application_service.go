@@ -33,11 +33,11 @@ type IdentityUserDeletionInspector interface {
 }
 
 func (s *IdentityApplicationService) domainForContext(ctx context.Context) (*identitydomain.IdentityDomainService, error) {
-	workspaceID := requestcontext.WorkspaceID(ctx)
-	if _, err := identitymodel.NewWorkspaceID(workspaceID); err != nil {
-		return nil, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", err, nil)
+	tenantID := requestcontext.TenantID(ctx)
+	if _, err := identitymodel.NewTenantID(tenantID); err != nil {
+		return nil, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", err, nil)
 	}
-	return s.IdentityDomainService.ForWorkspace(workspaceID)
+	return s.IdentityDomainService.ForTenant(tenantID)
 }
 
 func (s *IdentityApplicationService) ListMenus(ctx context.Context) ([]identitymodel.IdentityMenu, error) {
@@ -302,7 +302,7 @@ func (s *IdentityApplicationService) UserDeletionImpact(ctx context.Context, use
 	if s.userDeletionInspector == nil {
 		return identitymodel.IdentityUserDeletionImpact{}, apperror.New(apperror.KindUnavailable, "backend.identity.user_deletion_inspector_unavailable", nil, nil)
 	}
-	inspection, err := s.userDeletionInspector.InspectIdentityUserDeletion(ctx, scoped.WorkspaceID(), strings.TrimSpace(userID))
+	inspection, err := s.userDeletionInspector.InspectIdentityUserDeletion(ctx, scoped.TenantID(), strings.TrimSpace(userID))
 	if err != nil {
 		return identitymodel.IdentityUserDeletionImpact{}, err
 	}
@@ -328,7 +328,7 @@ func (s *IdentityApplicationService) UserDeletionImpactWithinDataScope(ctx conte
 	if s.userDeletionInspector == nil {
 		return identitymodel.IdentityUserDeletionImpact{}, apperror.New(apperror.KindUnavailable, "backend.identity.user_deletion_inspector_unavailable", nil, nil)
 	}
-	inspection, err := s.userDeletionInspector.InspectIdentityUserDeletion(ctx, scoped.WorkspaceID(), strings.TrimSpace(userID))
+	inspection, err := s.userDeletionInspector.InspectIdentityUserDeletion(ctx, scoped.TenantID(), strings.TrimSpace(userID))
 	if err != nil {
 		return identitymodel.IdentityUserDeletionImpact{}, err
 	}
@@ -418,7 +418,7 @@ func (s *IdentityApplicationService) DisableUser(ctx context.Context, userID str
 	}
 	userID = strings.TrimSpace(userID)
 	if repository, ok := scoped.Repository().(identityrepository.IdentityAccountDisableRepository); ok {
-		return repository.DisableIdentityAccount(ctx, scoped.WorkspaceID(), userID)
+		return repository.DisableIdentityAccount(ctx, scoped.TenantID(), userID)
 	}
 	if sessions == nil {
 		return 0, &apperror.AppError{Kind: apperror.KindUnavailable, Code: "backend.identity.user_security_unavailable"}
@@ -426,7 +426,7 @@ func (s *IdentityApplicationService) DisableUser(ctx context.Context, userID str
 	if err := scoped.SetUserStatus(ctx, userID, identitymodel.IdentityStatusDisabled); err != nil {
 		return 0, err
 	}
-	return sessions.ForceLogoutUser(ctx, scoped.WorkspaceID(), userID)
+	return sessions.ForceLogoutUser(ctx, scoped.TenantID(), userID)
 }
 
 func (s *IdentityApplicationService) DisableUserWithinDataScope(ctx context.Context, userID string, actor identitymodel.Principal, permissionKey string, sessions IdentitySessionRevoker) (int, error) {
@@ -437,7 +437,7 @@ func (s *IdentityApplicationService) DisableUserWithinDataScope(ctx context.Cont
 	userID = strings.TrimSpace(userID)
 	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
 	if repository, ok := scoped.Repository().(identityrepository.IdentityAccountDataScopeDisableRepository); ok {
-		revoked, updated, disableErr := repository.DisableIdentityAccountWithinDataScope(ctx, scoped.WorkspaceID(), userID, filter)
+		revoked, updated, disableErr := repository.DisableIdentityAccountWithinDataScope(ctx, scoped.TenantID(), userID, filter)
 		if disableErr != nil {
 			return 0, disableErr
 		}
@@ -452,5 +452,5 @@ func (s *IdentityApplicationService) DisableUserWithinDataScope(ctx context.Cont
 	if sessions == nil {
 		return 0, &apperror.AppError{Kind: apperror.KindUnavailable, Code: "backend.identity.user_security_unavailable"}
 	}
-	return sessions.ForceLogoutUser(ctx, scoped.WorkspaceID(), userID)
+	return sessions.ForceLogoutUser(ctx, scoped.TenantID(), userID)
 }

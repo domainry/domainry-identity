@@ -92,8 +92,8 @@ func newAuthProviderFlowFixture(t *testing.T) *authProviderFlowFixture {
 	fixture := &authProviderFlowFixture{handler: handler, repository: repository, capture: capture, callback: callback}
 	handler.providerFlows = flows
 	handler.providerCallback = callback
-	handler.federatedLoginWorkspace = func(context.Context, string, string, time.Time) (string, bool, error) {
-		return "workspace-a", true, nil
+	handler.federatedLoginTenant = func(context.Context, string, string, time.Time) (string, bool, error) {
+		return "tenant-a", true, nil
 	}
 	handler.providerFailureAudit = func(_ *http.Request, provider, reason string) {
 		fixture.failureEvent, fixture.failureReason = provider, reason
@@ -104,7 +104,7 @@ func newAuthProviderFlowFixture(t *testing.T) *authProviderFlowFixture {
 func TestAuthProviderExchangeAcceptsLineLIFFIDToken(t *testing.T) {
 	fixture := newAuthProviderFlowFixture(t)
 	fixture.callback.assertion = authmodel.AuthExternalIdentityAssertion{Provider: "line", Subject: "line-user", ProviderSubjectVerified: true}
-	request := providerFlowRequest(http.MethodPost, "/auth/providers/line/exchange", "line", `{"workspace_id":"workspace-a","application_key":"line-mini","id_token":"liff-id-token"}`)
+	request := providerFlowRequest(http.MethodPost, "/auth/providers/line/exchange", "line", `{"tenant_id":"tenant-a","application_key":"line-mini","id_token":"liff-id-token"}`)
 	response := httptest.NewRecorder()
 	fixture.handler.authProviderExchange(response, request)
 	if session := decodeProviderFlowSession(t, response); response.Code != http.StatusOK || session.User.UserID != "user-1" || fixture.callback.input.Values["code"] != "liff-id-token" {
@@ -115,7 +115,7 @@ func TestAuthProviderExchangeAcceptsLineLIFFIDToken(t *testing.T) {
 func TestAuthProviderExchangeCompletesWeChatMiniProgramLogin(t *testing.T) {
 	fixture := newAuthProviderFlowFixture(t)
 	fixture.callback.assertion = authmodel.AuthExternalIdentityAssertion{Provider: "wechat_mini_program", Subject: "wechat-user"}
-	request := providerFlowRequest(http.MethodPost, "/auth/providers/wechat_mini_program/exchange", "wechat_mini_program", `{"workspace_id":"workspace-a","application_key":"mini-app","code":"wx-code"}`)
+	request := providerFlowRequest(http.MethodPost, "/auth/providers/wechat_mini_program/exchange", "wechat_mini_program", `{"tenant_id":"tenant-a","application_key":"mini-app","code":"wx-code"}`)
 	response := httptest.NewRecorder()
 	fixture.handler.authProviderExchange(response, request)
 	if session := decodeProviderFlowSession(t, response); response.Code != http.StatusOK || session.User.UserID != "user-1" || fixture.callback.input.Values["code"] != "wx-code" {
@@ -123,7 +123,7 @@ func TestAuthProviderExchangeCompletesWeChatMiniProgramLogin(t *testing.T) {
 	}
 
 	unsupported := httptest.NewRecorder()
-	fixture.handler.authProviderExchange(unsupported, providerFlowRequest(http.MethodPost, "/", "oidc", `{"workspace_id":"workspace-a","code":"code"}`))
+	fixture.handler.authProviderExchange(unsupported, providerFlowRequest(http.MethodPost, "/", "oidc", `{"tenant_id":"tenant-a","code":"code"}`))
 	if unsupported.Code != http.StatusUnprocessableEntity || fixture.capture.serviceErr == nil {
 		t.Fatalf("unsupported status=%d error=%v", unsupported.Code, fixture.capture.serviceErr)
 	}
@@ -167,12 +167,12 @@ func TestAuthProviderStartSupportsOIDCOTPAndRejectsInvalidRequests(t *testing.T)
 	fixture := newAuthProviderFlowFixture(t)
 
 	oidcResponse := httptest.NewRecorder()
-	fixture.handler.authProviderStart(oidcResponse, providerFlowRequest(http.MethodGet, "/auth/providers/oidc/start?workspace_id=workspace-a", " oidc ", ""))
+	fixture.handler.authProviderStart(oidcResponse, providerFlowRequest(http.MethodGet, "/auth/providers/oidc/start?tenant_id=tenant-a", " oidc ", ""))
 	if oidcResponse.Code != http.StatusOK || !strings.Contains(oidcResponse.Body.String(), `"provider":"oidc"`) || !strings.Contains(oidcResponse.Body.String(), "identity.example") || !strings.Contains(oidcResponse.Body.String(), `"state":`) {
 		t.Fatalf("OIDC status=%d body=%s", oidcResponse.Code, oidcResponse.Body.String())
 	}
 
-	otp := startProviderFlow(t, fixture, "whatsapp", `{"workspace_id":"workspace-a","phone":"+8613800000000"}`)
+	otp := startProviderFlow(t, fixture, "whatsapp", `{"tenant_id":"tenant-a","phone":"+8613800000000"}`)
 	if otp["provider"] != "whatsapp" || strings.TrimSpace(stringFromAny(otp["state"])) == "" || len(stringFromAny(otp["code"])) != 6 {
 		t.Fatalf("OTP start = %#v", otp)
 	}
@@ -182,15 +182,15 @@ func TestAuthProviderStartSupportsOIDCOTPAndRejectsInvalidRequests(t *testing.T)
 	if badJSON.Code != http.StatusBadRequest {
 		t.Fatalf("bad JSON status=%d", badJSON.Code)
 	}
-	missingWorkspace := httptest.NewRecorder()
-	fixture.handler.authProviderStart(missingWorkspace, providerFlowRequest(http.MethodGet, "/", "oidc", ""))
-	if missingWorkspace.Code != http.StatusBadRequest || fixture.capture.errorCode != "backend.workspace_scope_required" {
-		t.Fatalf("missing workspace status=%d code=%q", missingWorkspace.Code, fixture.capture.errorCode)
+	missingTenant := httptest.NewRecorder()
+	fixture.handler.authProviderStart(missingTenant, providerFlowRequest(http.MethodGet, "/", "oidc", ""))
+	if missingTenant.Code != http.StatusBadRequest || fixture.capture.errorCode != "backend.tenant_scope_required" {
+		t.Fatalf("missing tenant status=%d code=%q", missingTenant.Code, fixture.capture.errorCode)
 	}
 	for _, provider := range []string{"disabled", "unsupported"} {
 		fixture.capture.serviceErr = nil
 		response := httptest.NewRecorder()
-		fixture.handler.authProviderStart(response, providerFlowRequest(http.MethodGet, "/?workspace_id=workspace-a", provider, ""))
+		fixture.handler.authProviderStart(response, providerFlowRequest(http.MethodGet, "/?tenant_id=tenant-a", provider, ""))
 		if response.Code != http.StatusUnprocessableEntity || fixture.capture.serviceErr == nil {
 			t.Fatalf("provider=%s status=%d error=%v", provider, response.Code, fixture.capture.serviceErr)
 		}
@@ -257,7 +257,7 @@ func TestExternalAccountLinkRequiresPrincipalAndProviderProof(t *testing.T) {
 func TestAuthProviderStartAllowsNilAndEmptyPostBodies(t *testing.T) {
 	for _, nilBody := range []bool{true, false} {
 		fixture := newAuthProviderFlowFixture(t)
-		request := providerFlowRequest(http.MethodPost, "/auth/providers/oidc/start?workspace_id=workspace-a", "oidc", "")
+		request := providerFlowRequest(http.MethodPost, "/auth/providers/oidc/start?tenant_id=tenant-a", "oidc", "")
 		if nilBody {
 			request.Body = nil
 		}
@@ -271,8 +271,8 @@ func TestAuthProviderStartAllowsNilAndEmptyPostBodies(t *testing.T) {
 
 func TestAuthProviderVerifyCoversSuccessStateAndExternalLoginFailures(t *testing.T) {
 	fixture := newAuthProviderFlowFixture(t)
-	otp := startProviderFlow(t, fixture, "whatsapp", `{"workspace_id":"workspace-a","phone":"+8613800000000"}`)
-	body := `{"workspace_id":"workspace-a","state":"` + stringFromAny(otp["state"]) + `","code":"` + stringFromAny(otp["code"]) + `"}`
+	otp := startProviderFlow(t, fixture, "whatsapp", `{"tenant_id":"tenant-a","phone":"+8613800000000"}`)
+	body := `{"tenant_id":"tenant-a","state":"` + stringFromAny(otp["state"]) + `","code":"` + stringFromAny(otp["code"]) + `"}`
 	surfaceRequest := providerFlowRequest(http.MethodPost, "/", "whatsapp", body)
 	surfaceRequest.Header.Set("X-Domainry-Product-Surface", "consumer_portal")
 	success := httptest.NewRecorder()
@@ -286,20 +286,20 @@ func TestAuthProviderVerifyCoversSuccessStateAndExternalLoginFailures(t *testing
 	if badJSON.Code != http.StatusBadRequest {
 		t.Fatalf("bad JSON status=%d", badJSON.Code)
 	}
-	missingWorkspace := httptest.NewRecorder()
-	fixture.handler.authProviderVerify(missingWorkspace, providerFlowRequest(http.MethodPost, "/", "whatsapp", `{}`))
-	if missingWorkspace.Code != http.StatusBadRequest || fixture.capture.errorCode != "backend.workspace_scope_required" {
-		t.Fatalf("missing workspace status=%d code=%q", missingWorkspace.Code, fixture.capture.errorCode)
+	missingTenant := httptest.NewRecorder()
+	fixture.handler.authProviderVerify(missingTenant, providerFlowRequest(http.MethodPost, "/", "whatsapp", `{}`))
+	if missingTenant.Code != http.StatusBadRequest || fixture.capture.errorCode != "backend.tenant_scope_required" {
+		t.Fatalf("missing tenant status=%d code=%q", missingTenant.Code, fixture.capture.errorCode)
 	}
 
 	invalidState := httptest.NewRecorder()
-	fixture.handler.authProviderVerify(invalidState, providerFlowRequest(http.MethodPost, "/", "whatsapp", `{"workspace_id":"workspace-a","state":"missing","code":"000000"}`))
+	fixture.handler.authProviderVerify(invalidState, providerFlowRequest(http.MethodPost, "/", "whatsapp", `{"tenant_id":"tenant-a","state":"missing","code":"000000"}`))
 	if invalidState.Code != http.StatusForbidden || fixture.capture.errorCode != "auth.provider_state_invalid" || fixture.failureEvent != "whatsapp" || fixture.failureReason != "otp_verify" {
 		t.Fatalf("invalid state status=%d code=%q audit=%q/%q", invalidState.Code, fixture.capture.errorCode, fixture.failureEvent, fixture.failureReason)
 	}
 
-	unlinked := startProviderFlow(t, fixture, "whatsapp", `{"workspace_id":"workspace-a","phone":"+8613900000000"}`)
-	unlinkedBody := `{"workspace_id":"workspace-a","state":"` + stringFromAny(unlinked["state"]) + `","code":"` + stringFromAny(unlinked["code"]) + `"}`
+	unlinked := startProviderFlow(t, fixture, "whatsapp", `{"tenant_id":"tenant-a","phone":"+8613900000000"}`)
+	unlinkedBody := `{"tenant_id":"tenant-a","state":"` + stringFromAny(unlinked["state"]) + `","code":"` + stringFromAny(unlinked["code"]) + `"}`
 	unlinkedResponse := httptest.NewRecorder()
 	fixture.handler.authProviderVerify(unlinkedResponse, providerFlowRequest(http.MethodPost, "/", "whatsapp", unlinkedBody))
 	if unlinkedResponse.Code != http.StatusForbidden || fixture.capture.errorCode != "auth.external_account_unlinked" || fixture.failureReason != "external_login" {
@@ -309,17 +309,17 @@ func TestAuthProviderVerifyCoversSuccessStateAndExternalLoginFailures(t *testing
 
 func TestAuthProviderCallbackCompletesGETAndPOSTRelayState(t *testing.T) {
 	fixture := newAuthProviderFlowFixture(t)
-	started := startProviderFlow(t, fixture, "oidc", `{"workspace_id":"workspace-a"}`)
+	started := startProviderFlow(t, fixture, "oidc", `{"tenant_id":"tenant-a"}`)
 	state := url.QueryEscape(stringFromAny(started["state"]))
 	getResponse := httptest.NewRecorder()
 	getRequest := providerFlowRequest(http.MethodGet, "/callback?state="+state+"&code=code-1", " oidc ", "")
 	getRequest.Header.Del("X-Domainry-Product-Surface")
 	fixture.handler.authProviderCallback(getResponse, getRequest)
-	if session := decodeProviderFlowSession(t, getResponse); getResponse.Code != http.StatusOK || session.User.UserID != "user-1" || fixture.callback.called != 1 || fixture.callback.provider != "oidc" || fixture.callback.input.Method != http.MethodGet || fixture.callback.input.Values["code"] != "code-1" || fixture.callback.challenge.WorkspaceID != "workspace-a" {
+	if session := decodeProviderFlowSession(t, getResponse); getResponse.Code != http.StatusOK || session.User.UserID != "user-1" || fixture.callback.called != 1 || fixture.callback.provider != "oidc" || fixture.callback.input.Method != http.MethodGet || fixture.callback.input.Values["code"] != "code-1" || fixture.callback.challenge.TenantID != "tenant-a" {
 		t.Fatalf("GET callback status=%d session=%#v callback=%#v", getResponse.Code, session, fixture.callback)
 	}
 
-	started = startProviderFlow(t, fixture, "oidc", `{"workspace_id":"workspace-a"}`)
+	started = startProviderFlow(t, fixture, "oidc", `{"tenant_id":"tenant-a"}`)
 	form := url.Values{"RelayState": {stringFromAny(started["state"])}, "SAMLResponse": {"assertion"}}
 	postRequest := providerFlowRequest(http.MethodPost, "/callback?query=value", "oidc", form.Encode())
 	postRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -359,7 +359,7 @@ func TestAuthProviderCallbackMapsConfigurationStateExchangeAndLoginErrors(t *tes
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture.callback.err = test.err
-			started := startProviderFlow(t, fixture, "oidc", `{"workspace_id":"workspace-a"}`)
+			started := startProviderFlow(t, fixture, "oidc", `{"tenant_id":"tenant-a"}`)
 			response := httptest.NewRecorder()
 			fixture.handler.authProviderCallback(response, providerFlowRequest(http.MethodGet, "/callback?state="+url.QueryEscape(stringFromAny(started["state"])), "oidc", ""))
 			if response.Code != test.status || fixture.capture.errorCode != test.code || fixture.failureReason != test.auditKind {
@@ -372,7 +372,7 @@ func TestAuthProviderCallbackMapsConfigurationStateExchangeAndLoginErrors(t *tes
 func TestAuthProviderFlowIsIndependentOfSurface(t *testing.T) {
 	fixture := newAuthProviderFlowFixture(t)
 
-	invalidStartRequest := providerFlowRequest(http.MethodGet, "/?workspace_id=workspace-a", "oidc", "")
+	invalidStartRequest := providerFlowRequest(http.MethodGet, "/?tenant_id=tenant-a", "oidc", "")
 	invalidStartRequest.Header.Set("X-Domainry-Product-Surface", "invalid")
 	invalidStart := httptest.NewRecorder()
 	fixture.handler.authProviderStart(invalidStart, invalidStartRequest)

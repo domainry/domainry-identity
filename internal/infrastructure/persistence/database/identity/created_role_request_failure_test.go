@@ -28,7 +28,7 @@ func TestCreatedRoleRequestDoesNotReturnIdentityBeforeCommit(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store, closeDB := scriptedSQLIdentity(test.state)
 			defer closeDB()
-			created, err := store.CreateIdentityRoleRequest(t.Context(), "workspace-primary", identitymodel.IdentityRoleRequest{
+			created, err := store.CreateIdentityRoleRequest(t.Context(), "tenant-primary", identitymodel.IdentityRoleRequest{
 				ID: 9999, RoleRequestID: "request-business", UserID: "user", RoleIDs: []string{"role"},
 			})
 			if err == nil || created.ID != 0 || created.RoleRequestID != "" {

@@ -44,12 +44,12 @@ func InsertStarted(ctx context.Context, execer Execer, renderer ormdialect.Rende
 	})
 }
 
-func LoadLeasedByKey(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, workspaceID, owner, kind, idempotencyKey string) (Leased, bool, error) {
-	return sharedoperation.LoadLeasedByKey(ctx, queryer, renderer, workspaceID, owner, kind, idempotencyKey)
+func LoadLeasedByKey(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, tenantID, owner, kind, idempotencyKey string) (Leased, bool, error) {
+	return sharedoperation.LoadLeasedByKey(ctx, queryer, renderer, tenantID, owner, kind, idempotencyKey)
 }
 
-func LoadLeasedByID(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, workspaceID, owner, kind, id string) (Leased, bool, error) {
-	return sharedoperation.LoadLeasedByID(ctx, queryer, renderer, workspaceID, owner, kind, id)
+func LoadLeasedByID(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, tenantID, owner, kind, id string) (Leased, bool, error) {
+	return sharedoperation.LoadLeasedByID(ctx, queryer, renderer, tenantID, owner, kind, id)
 }
 
 func ReclaimStarted(ctx context.Context, execer Execer, renderer ormdialect.Renderer, value Reclaim) (bool, error) {

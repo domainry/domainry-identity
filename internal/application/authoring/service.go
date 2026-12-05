@@ -159,7 +159,7 @@ func (s *Service) executeManaged(ctx context.Context, principal identitymodel.Pr
 	now := s.now().UTC()
 	leaseOwner := strings.TrimSpace(s.newID())
 	receipt := Receipt{
-		OperationID: authoringReceiptID(principal.WorkspaceID, key), WorkspaceID: strings.TrimSpace(principal.WorkspaceID), UseCase: useCase,
+		OperationID: authoringReceiptID(principal.TenantID, key), TenantID: strings.TrimSpace(principal.TenantID), UseCase: useCase,
 		ResourceType: resourceType, TargetID: targetID, ActorID: strings.TrimSpace(principal.UserID), IdempotencyKey: key, RequestFingerprint: fingerprint,
 		Status: idempotency.StatusProcessing, LeaseOwner: leaseOwner, LeaseExpiresAt: now.Add(defaultLeaseTTL), FencingToken: 1,
 		CreatedAt: now, UpdatedAt: now,
@@ -195,7 +195,7 @@ func (s *Service) executeManaged(ctx context.Context, principal identitymodel.Pr
 		status = idempotency.StatusFailedTerminal
 	}
 	completed, completeErr := s.repository.Complete(ctx, Completion{
-		OperationID: claim.Receipt.OperationID, WorkspaceID: claim.Receipt.WorkspaceID, LeaseOwner: claim.Receipt.LeaseOwner,
+		OperationID: claim.Receipt.OperationID, TenantID: claim.Receipt.TenantID, LeaseOwner: claim.Receipt.LeaseOwner,
 		FencingToken: claim.Receipt.FencingToken, Status: status, Result: encoded, CompletedAt: s.now().UTC(),
 	})
 	if completeErr != nil {
@@ -234,7 +234,7 @@ func resourceHash(capabilityKey, resourceID string, value any, found bool) (stri
 	return idempotency.Fingerprint(idempotency.FingerprintInput{UseCase: capabilityKey + ".resource", ResourceType: capabilityKey, TargetID: resourceID, Payload: value})
 }
 
-func authoringReceiptID(workspaceID, key string) string {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(workspaceID) + "\x00" + strings.TrimSpace(key)))
+func authoringReceiptID(tenantID, key string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(tenantID) + "\x00" + strings.TrimSpace(key)))
 	return "identity_authoring_" + hex.EncodeToString(sum[:12])
 }

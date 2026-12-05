@@ -9,7 +9,7 @@ import (
 )
 
 // MonitoringSnapshot contains only installation-level, low-cardinality Auth
-// facts. Session, user, workspace, token, and credential identities never
+// facts. Session, user, tenant, token, and credential identities never
 // cross this boundary.
 type MonitoringSnapshot struct {
 	ActiveSessions    int64
@@ -19,7 +19,7 @@ type MonitoringSnapshot struct {
 
 // MonitoringSnapshot returns authoritative logical-session and lockout
 // counts. Refresh-token rotation can create multiple rows for one logical
-// session, so the inner query de-duplicates workspace/user/session first.
+// session, so the inner query de-duplicates tenant/user/session first.
 func (s AuthStore) MonitoringSnapshot(ctx context.Context, now time.Time) (MonitoringSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return MonitoringSnapshot{}, err
@@ -31,7 +31,7 @@ func (s AuthStore) MonitoringSnapshot(ctx context.Context, now time.Time) (Monit
 	distinctSessions := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens").
 		Distinct().
 		Projections(
-			query.Project(query.Column("workspace_id")),
+			query.Project(query.Column("tenant_id")),
 			query.Project(query.Column("user_id")),
 			query.Project(query.Column("session_id")),
 		).

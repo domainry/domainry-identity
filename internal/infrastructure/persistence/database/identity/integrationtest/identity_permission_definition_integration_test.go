@@ -36,7 +36,7 @@ func TestStandalonePermissionReconcileIsIdempotentAndSurvivesRestart(t *testing.
 			_ = store.Close()
 			t.Fatal(repositoryErr)
 		}
-		service, serviceErr := identityapplication.NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace-primary")
+		service, serviceErr := identityapplication.NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant-primary")
 		if serviceErr != nil {
 			_ = store.Close()
 			t.Fatal(serviceErr)
@@ -57,14 +57,14 @@ func TestStandalonePermissionReconcileIsIdempotentAndSurvivesRestart(t *testing.
 	if err != nil || second.Unchanged != wantCount || second.Inserted != 0 || second.Updated != 0 || second.Retired != 0 || second.PreviousSnapshotHash != first.SnapshotHash {
 		t.Fatalf("second reconcile=%+v err=%v", second, err)
 	}
-	rows, err := repository.ListIdentityPermissionDefinitions(t.Context(), "workspace-primary")
+	rows, err := repository.ListIdentityPermissionDefinitions(t.Context(), "tenant-primary")
 	if err != nil || len(rows) != wantCount {
 		t.Fatalf("permission rows=%+v err=%v", rows, err)
 	}
-	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "workspace-primary", identitycontract.IdentityActionRolesList, false); err != nil || !changed {
+	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "tenant-primary", identitycontract.IdentityActionRolesList, false); err != nil || !changed {
 		t.Fatalf("disable Identity permission changed=%t err=%v", changed, err)
 	}
-	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "workspace-primary", identitycontract.IdentityActionRolesList, false); err != nil || changed {
+	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "tenant-primary", identitycontract.IdentityActionRolesList, false); err != nil || changed {
 		t.Fatalf("idempotent disable changed=%t err=%v", changed, err)
 	}
 	if err := store.Close(); err != nil {
@@ -80,7 +80,7 @@ func TestStandalonePermissionReconcileIsIdempotentAndSurvivesRestart(t *testing.
 	if restartedService.PermissionIsExecutable(identitycontract.IdentityActionRolesList) || !restartedService.PermissionIsExecutable(identitycontract.IdentityActionPermissionsList) {
 		t.Fatal("restart runtime snapshot did not preserve disabled and enabled permission states")
 	}
-	restartedRows, err := restartedRepository.ListIdentityPermissionDefinitions(t.Context(), "workspace-primary")
+	restartedRows, err := restartedRepository.ListIdentityPermissionDefinitions(t.Context(), "tenant-primary")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestRoleAuthoringPermissionListFiltersPersistedState(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "workspace-primary", "disabled.read", false); err != nil || !changed {
+	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "tenant-primary", "disabled.read", false); err != nil || !changed {
 		t.Fatalf("disable direct permission changed=%t err=%v", changed, err)
 	}
 	planRows, err := store.DB().QueryContext(t.Context(), `EXPLAIN QUERY PLAN
@@ -164,11 +164,11 @@ func TestRoleAuthoringPermissionListFiltersPersistedState(t *testing.T) {
 		t.Fatalf("role-authoring query plan index=%t temporary_sort=%t", usedRoleAuthoringIndex, usedTemporarySort)
 	}
 
-	visible, err := repository.ListIdentityRoleAuthoringPermissionDefinitions(t.Context(), "workspace-primary")
+	visible, err := repository.ListIdentityRoleAuthoringPermissionDefinitions(t.Context(), "tenant-primary")
 	if err != nil || len(visible) != 1 || visible[0].PermissionKey != "visible.read" {
 		t.Fatalf("role-authoring definitions=%#v err=%v", visible, err)
 	}
-	complete, err := repository.ListIdentityPermissionDefinitions(t.Context(), "workspace-primary")
+	complete, err := repository.ListIdentityPermissionDefinitions(t.Context(), "tenant-primary")
 	if err != nil || len(complete) != len(definitions) {
 		t.Fatalf("complete definitions=%#v err=%v", complete, err)
 	}
@@ -188,57 +188,57 @@ func TestPermissionReconcileRetiresRestoresAndRejectsConflictingSnapshots(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition := func(workspaceID, owner, key, snapshot, hash string) identitymodel.IdentityPermissionDefinitionRecord {
-		_ = workspaceID
+	definition := func(tenantID, owner, key, snapshot, hash string) identitymodel.IdentityPermissionDefinitionRecord {
+		_ = tenantID
 		return identitymodel.IdentityPermissionDefinitionRecord{
 			PermissionKey: key, ResourceKey: "roles", OperationKey: "read",
 			Label: key, Category: "Identity", SourceKind: "builtin_http", SourceOwner: owner,
 			DefinitionHash: hash, SourceSnapshotHash: snapshot,
 		}
 	}
-	reconcile := func(workspaceID, owner, previous, snapshot string, definitions ...identitymodel.IdentityPermissionDefinitionRecord) (identitymodel.IdentityPermissionReconcileReceipt, error) {
-		_ = workspaceID
+	reconcile := func(tenantID, owner, previous, snapshot string, definitions ...identitymodel.IdentityPermissionDefinitionRecord) (identitymodel.IdentityPermissionReconcileReceipt, error) {
+		_ = tenantID
 		return repository.ReconcileIdentityPermissionDefinitions(t.Context(), identitymodel.IdentityPermissionReconcileRequest{
 			SourceOwner: owner, PreviousSnapshotHash: previous,
 			SnapshotHash: snapshot, Definitions: definitions,
 		})
 	}
 
-	const workspaceID = "workspace-primary"
+	const tenantID = "tenant-primary"
 	const owner = "identity:builtin"
-	if receipt, err := reconcile(workspaceID, owner, "", "snapshot-1",
-		definition(workspaceID, owner, "permission.one", "snapshot-1", "hash-one"),
-		definition(workspaceID, owner, "permission.two", "snapshot-1", "hash-two"),
+	if receipt, err := reconcile(tenantID, owner, "", "snapshot-1",
+		definition(tenantID, owner, "permission.one", "snapshot-1", "hash-one"),
+		definition(tenantID, owner, "permission.two", "snapshot-1", "hash-two"),
 	); err != nil || receipt.Inserted != 2 {
 		t.Fatalf("initial receipt=%+v err=%v", receipt, err)
 	}
 	// A caller that committed snapshot-1 but lost the response retries the exact
 	// original request, including its now-stale empty previous hash. Matching the
 	// current target snapshot must be idempotent rather than treated as stale.
-	if receipt, err := reconcile(workspaceID, owner, "", "snapshot-1",
-		definition(workspaceID, owner, "permission.one", "snapshot-1", "hash-one"),
-		definition(workspaceID, owner, "permission.two", "snapshot-1", "hash-two"),
+	if receipt, err := reconcile(tenantID, owner, "", "snapshot-1",
+		definition(tenantID, owner, "permission.one", "snapshot-1", "hash-one"),
+		definition(tenantID, owner, "permission.two", "snapshot-1", "hash-two"),
 	); err != nil || receipt.Unchanged != 2 || receipt.SnapshotHash != "snapshot-1" {
 		t.Fatalf("lost-response retry receipt=%+v err=%v", receipt, err)
 	}
-	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), workspaceID, "permission.two", false); err != nil || !changed {
+	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), tenantID, "permission.two", false); err != nil || !changed {
 		t.Fatalf("disable permission.two changed=%t err=%v", changed, err)
 	}
-	if receipt, err := reconcile(workspaceID, owner, "snapshot-1", "snapshot-2",
-		definition(workspaceID, owner, "permission.one", "snapshot-2", "hash-one"),
+	if receipt, err := reconcile(tenantID, owner, "snapshot-1", "snapshot-2",
+		definition(tenantID, owner, "permission.one", "snapshot-2", "hash-one"),
 	); err != nil || receipt.Retired != 1 {
 		t.Fatalf("retirement receipt=%+v err=%v", receipt, err)
 	}
-	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), workspaceID, "permission.two", true); err != nil || changed {
+	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), tenantID, "permission.two", true); err != nil || changed {
 		t.Fatalf("retired permission enablement changed=%t err=%v", changed, err)
 	}
-	if receipt, err := reconcile(workspaceID, owner, "snapshot-2", "snapshot-3",
-		definition(workspaceID, owner, "permission.one", "snapshot-3", "hash-one"),
-		definition(workspaceID, owner, "permission.two", "snapshot-3", "hash-two-restored"),
+	if receipt, err := reconcile(tenantID, owner, "snapshot-2", "snapshot-3",
+		definition(tenantID, owner, "permission.one", "snapshot-3", "hash-one"),
+		definition(tenantID, owner, "permission.two", "snapshot-3", "hash-two-restored"),
 	); err != nil || receipt.Updated != 2 {
 		t.Fatalf("restoration receipt=%+v err=%v", receipt, err)
 	}
-	rows, err := repository.ListIdentityPermissionDefinitions(t.Context(), workspaceID)
+	rows, err := repository.ListIdentityPermissionDefinitions(t.Context(), tenantID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,18 +250,18 @@ func TestPermissionReconcileRetiresRestoresAndRejectsConflictingSnapshots(t *tes
 			t.Fatal("retire and restore reset the administrator disabled state")
 		}
 	}
-	if _, err := reconcile(workspaceID, owner, "stale-snapshot", "snapshot-4",
-		definition(workspaceID, owner, "permission.one", "snapshot-4", "hash-one"),
+	if _, err := reconcile(tenantID, owner, "stale-snapshot", "snapshot-4",
+		definition(tenantID, owner, "permission.one", "snapshot-4", "hash-one"),
 	); err == nil {
 		t.Fatal("stale reconcile was accepted")
 	}
-	if _, err := reconcile(workspaceID, "module:conflict", "", "module-snapshot",
-		definition(workspaceID, "module:conflict", "a.new", "module-snapshot", "hash-new"),
-		definition(workspaceID, "module:conflict", "permission.one", "module-snapshot", "hash-conflict"),
+	if _, err := reconcile(tenantID, "module:conflict", "", "module-snapshot",
+		definition(tenantID, "module:conflict", "a.new", "module-snapshot", "hash-new"),
+		definition(tenantID, "module:conflict", "permission.one", "module-snapshot", "hash-conflict"),
 	); err == nil {
 		t.Fatal("canonical owner conflict was accepted")
 	}
-	rows, err = repository.ListIdentityPermissionDefinitions(t.Context(), workspaceID)
+	rows, err = repository.ListIdentityPermissionDefinitions(t.Context(), tenantID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,11 +272,11 @@ func TestPermissionReconcileRetiresRestoresAndRejectsConflictingSnapshots(t *tes
 	if slices.Contains(keys, "a.new") {
 		t.Fatalf("owner conflict did not roll back the transaction: %v", keys)
 	}
-	const secondWorkspace = "workspace-secondary"
-	if _, err := reconcile(secondWorkspace, "module:conflict", "", "secondary-snapshot",
-		definition(secondWorkspace, "module:conflict", "permission.one", "secondary-snapshot", "secondary-hash"),
+	const secondTenant = "tenant-secondary"
+	if _, err := reconcile(secondTenant, "module:conflict", "", "secondary-snapshot",
+		definition(secondTenant, "module:conflict", "permission.one", "secondary-snapshot", "secondary-hash"),
 	); err == nil {
-		t.Fatal("global permission owner conflict was accepted through another workspace")
+		t.Fatal("global permission owner conflict was accepted through another tenant")
 	}
 }
 
@@ -312,7 +312,7 @@ func TestPermissionReconcileParticipatesInHostTransaction(t *testing.T) {
 		_ = rolledBack.Rollback()
 		t.Fatalf("host transaction reconcile=%+v err=%v", receipt, reconcileErr)
 	}
-	inside, err := repository.ListIdentityPermissionDefinitions(rolledBackContext, "workspace-primary")
+	inside, err := repository.ListIdentityPermissionDefinitions(rolledBackContext, "tenant-primary")
 	if err != nil || len(inside) != 1 {
 		_ = rolledBack.Rollback()
 		t.Fatalf("host transaction rows=%+v err=%v", inside, err)
@@ -320,7 +320,7 @@ func TestPermissionReconcileParticipatesInHostTransaction(t *testing.T) {
 	if err := rolledBack.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	afterRollback, err := repository.ListIdentityPermissionDefinitions(t.Context(), "workspace-primary")
+	afterRollback, err := repository.ListIdentityPermissionDefinitions(t.Context(), "tenant-primary")
 	if err != nil || len(afterRollback) != 0 {
 		t.Fatalf("reconcile escaped host rollback: rows=%+v err=%v", afterRollback, err)
 	}
@@ -337,18 +337,18 @@ func TestPermissionReconcileParticipatesInHostTransaction(t *testing.T) {
 	if err := committed.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	afterCommit, err := repository.ListIdentityPermissionDefinitions(t.Context(), "workspace-primary")
+	afterCommit, err := repository.ListIdentityPermissionDefinitions(t.Context(), "tenant-primary")
 	if err != nil || len(afterCommit) != 1 || afterCommit[0].PermissionKey != "identity.roles.get" {
 		t.Fatalf("host commit rows=%+v err=%v", afterCommit, err)
 	}
-	definition, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "workspace-primary", "identity.roles.get")
+	definition, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "tenant-primary", "identity.roles.get")
 	if err != nil || !found || !definition.Enabled {
 		t.Fatalf("get committed permission=%+v found=%t err=%v", definition, found, err)
 	}
-	if crossWorkspace, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "workspace-secondary", "identity.roles.get"); err != nil || !found || crossWorkspace.PermissionKey != "identity.roles.get" {
-		t.Fatalf("global permission lookup found=%t definition=%+v err=%v", found, crossWorkspace, err)
+	if crossTenant, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "tenant-secondary", "identity.roles.get"); err != nil || !found || crossTenant.PermissionKey != "identity.roles.get" {
+		t.Fatalf("global permission lookup found=%t definition=%+v err=%v", found, crossTenant, err)
 	}
-	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "workspace-primary", "missing", false); err != nil || changed {
+	if changed, err := repository.SetIdentityPermissionDefinitionEnabled(t.Context(), "tenant-primary", "missing", false); err != nil || changed {
 		t.Fatalf("missing permission enablement changed=%t err=%v", changed, err)
 	}
 
@@ -357,11 +357,11 @@ func TestPermissionReconcileParticipatesInHostTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	enablementContext := transaction.WithExecutor(t.Context(), enablementTx)
-	if changed, setErr := repository.SetIdentityPermissionDefinitionEnabled(enablementContext, "workspace-primary", "identity.roles.get", false); setErr != nil || !changed {
+	if changed, setErr := repository.SetIdentityPermissionDefinitionEnabled(enablementContext, "tenant-primary", "identity.roles.get", false); setErr != nil || !changed {
 		_ = enablementTx.Rollback()
 		t.Fatalf("host enablement changed=%t err=%v", changed, setErr)
 	}
-	insideDefinition, found, err := repository.GetIdentityPermissionDefinition(enablementContext, "workspace-primary", "identity.roles.get")
+	insideDefinition, found, err := repository.GetIdentityPermissionDefinition(enablementContext, "tenant-primary", "identity.roles.get")
 	if err != nil || !found || insideDefinition.Enabled {
 		_ = enablementTx.Rollback()
 		t.Fatalf("host enablement read=%+v found=%t err=%v", insideDefinition, found, err)
@@ -369,7 +369,7 @@ func TestPermissionReconcileParticipatesInHostTransaction(t *testing.T) {
 	if err := enablementTx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	afterEnablementRollback, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "workspace-primary", "identity.roles.get")
+	afterEnablementRollback, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "tenant-primary", "identity.roles.get")
 	if err != nil || !found || !afterEnablementRollback.Enabled {
 		t.Fatalf("enablement escaped host rollback: permission=%+v found=%t err=%v", afterEnablementRollback, found, err)
 	}

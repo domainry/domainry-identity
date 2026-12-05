@@ -170,7 +170,7 @@ func identityProjectDataPolicyDefinitions() map[string]authoringcontract.Capabil
 	return map[string]authoringcontract.CapabilityAuthoringSchema{
 		"project_data_policy": {OneOf: []authoringcontract.CapabilityAuthoringSchema{
 			booleanNode(identitysdk.ProjectDataPolicyAnd, 2, 64), booleanNode(identitysdk.ProjectDataPolicyOr, 2, 64), booleanNode(identitysdk.ProjectDataPolicyNot, 1, 1),
-			leafNode(identitysdk.ProjectDataPolicyEq, []any{identitysdk.ProjectSubjectClaimID, identitysdk.ProjectSubjectClaimWorkspaceID, identitysdk.ProjectSubjectClaimOrgID, identitysdk.ProjectSubjectClaimSupportOrgID}),
+			leafNode(identitysdk.ProjectDataPolicyEq, []any{identitysdk.ProjectSubjectClaimID, identitysdk.ProjectSubjectClaimTenantID, identitysdk.ProjectSubjectClaimOrgID, identitysdk.ProjectSubjectClaimSupportOrgID}),
 			leafNode(identitysdk.ProjectDataPolicyIn, []any{identitysdk.ProjectSubjectClaimOrgScopeIDs, identitysdk.ProjectSubjectClaimSupportOrgScopeIDs, identitysdk.ProjectSubjectClaimReportingScopeUserIDs}),
 		}},
 	}

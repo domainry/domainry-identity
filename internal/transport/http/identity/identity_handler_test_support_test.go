@@ -39,7 +39,7 @@ func (s *identityHTTPUserSecurity) UserSecurityProfile(context.Context, string, 
 }
 
 func (s *identityHTTPUserSecurity) UserSecurityProfileGoverned(ctx context.Context, principal identitymodel.Principal, userID string) (authdomain.UserSecurityProfile, error) {
-	return s.UserSecurityProfile(ctx, principal.WorkspaceID, userID)
+	return s.UserSecurityProfile(ctx, principal.TenantID, userID)
 }
 
 func (s *identityHTTPUserSecurity) IssueInitialPassword(_ context.Context, _, userID string) (string, error) {
@@ -58,7 +58,7 @@ func (s *identityHTTPUserSecurity) UnlockUser(context.Context, string, string) e
 }
 
 func (s *identityHTTPUserSecurity) UnlockUserGoverned(ctx context.Context, principal identitymodel.Principal, userID string) error {
-	return s.UnlockUser(ctx, principal.WorkspaceID, userID)
+	return s.UnlockUser(ctx, principal.TenantID, userID)
 }
 
 func (s *identityHTTPUserSecurity) ForceLogoutUser(context.Context, string, string) (int, error) {
@@ -80,7 +80,7 @@ func (s *identityHTTPUserSecurity) RevokeMFAFactor(_ context.Context, _, _, fact
 }
 
 func (s *identityHTTPUserSecurity) RevokeMFAFactorGoverned(ctx context.Context, principal identitymodel.Principal, userID, factorID string) error {
-	return s.RevokeMFAFactor(ctx, principal.WorkspaceID, userID, factorID)
+	return s.RevokeMFAFactor(ctx, principal.TenantID, userID, factorID)
 }
 
 type identityHTTPRepository struct {
@@ -161,8 +161,8 @@ func (r *identityHTTPRepository) ListIdentityOrganizationUnitsWithinDataScope(_ 
 	return items, nil
 }
 
-func (r *identityHTTPRepository) GetIdentityOrganizationUnitWithinDataScope(ctx context.Context, workspaceID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnit, bool, error) {
-	items, err := r.ListIdentityOrganizationUnitsWithinDataScope(ctx, workspaceID, scope)
+func (r *identityHTTPRepository) GetIdentityOrganizationUnitWithinDataScope(ctx context.Context, tenantID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnit, bool, error) {
+	items, err := r.ListIdentityOrganizationUnitsWithinDataScope(ctx, tenantID, scope)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, err
 	}
@@ -189,10 +189,10 @@ func (r *identityHTTPRepository) UpsertIdentityOrganizationUnit(_ context.Contex
 	return firstIdentityHTTPError(r.upsertOrganizationUnitErr, r.err)
 }
 
-func (r *identityHTTPRepository) UpsertIdentityOrganizationUnitsAtomically(ctx context.Context, workspace string, organizationUnits []identitymodel.IdentityOrganizationUnit) error {
+func (r *identityHTTPRepository) UpsertIdentityOrganizationUnitsAtomically(ctx context.Context, tenant string, organizationUnits []identitymodel.IdentityOrganizationUnit) error {
 	before := append([]identitymodel.IdentityOrganizationUnit(nil), r.organizationUnits...)
 	for _, organizationUnit := range organizationUnits {
-		if err := r.UpsertIdentityOrganizationUnit(ctx, workspace, organizationUnit); err != nil {
+		if err := r.UpsertIdentityOrganizationUnit(ctx, tenant, organizationUnit); err != nil {
 			r.organizationUnits = before
 			return err
 		}
@@ -200,7 +200,7 @@ func (r *identityHTTPRepository) UpsertIdentityOrganizationUnitsAtomically(ctx c
 	return nil
 }
 
-func (r *identityHTTPRepository) UpsertIdentityOrganizationUnitsWithinDataScopeAtomically(ctx context.Context, workspace string, organizationUnits []identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func (r *identityHTTPRepository) UpsertIdentityOrganizationUnitsWithinDataScopeAtomically(ctx context.Context, tenant string, organizationUnits []identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	if !scope.Unrestricted {
 		allowed := map[string]bool{}
 		for _, id := range scope.Normalized().OwnerOrgIDs {
@@ -225,7 +225,7 @@ func (r *identityHTTPRepository) UpsertIdentityOrganizationUnitsWithinDataScopeA
 			}
 		}
 	}
-	return true, r.UpsertIdentityOrganizationUnitsAtomically(ctx, workspace, organizationUnits)
+	return true, r.UpsertIdentityOrganizationUnitsAtomically(ctx, tenant, organizationUnits)
 }
 
 func (r *identityHTTPRepository) ListIdentityUsers(context.Context, string) ([]identitymodel.IdentityUser, error) {
@@ -292,13 +292,13 @@ func (r *identityHTTPRepository) UpsertIdentityUser(_ context.Context, _ string,
 	r.users = append(r.users, user)
 	return nil
 }
-func (r *identityHTTPRepository) CreateIdentityUser(ctx context.Context, workspaceID string, user identitymodel.IdentityUser) error {
+func (r *identityHTTPRepository) CreateIdentityUser(ctx context.Context, tenantID string, user identitymodel.IdentityUser) error {
 	for _, existing := range r.users {
 		if existing.UserID == user.UserID {
 			return errors.New("identity user already exists")
 		}
 	}
-	return r.UpsertIdentityUser(ctx, workspaceID, user)
+	return r.UpsertIdentityUser(ctx, tenantID, user)
 }
 func (r *identityHTTPRepository) UpsertIdentityUsersAtomically(_ context.Context, _ string, users []identitymodel.IdentityUser) error {
 	if len(users) == 0 {
@@ -523,8 +523,8 @@ func (r *identityHTTPRepository) GetIdentityEntitlementBatchReceipt(_ context.Co
 	receipt, found := r.entitlementReceipts[idempotencyKey]
 	return receipt, found, r.err
 }
-func (r *identityHTTPRepository) GetIdentityEntitlementBatchReceiptWithinDataScope(ctx context.Context, workspaceID, idempotencyKey string, _ identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	return r.GetIdentityEntitlementBatchReceipt(ctx, workspaceID, idempotencyKey)
+func (r *identityHTTPRepository) GetIdentityEntitlementBatchReceiptWithinDataScope(ctx context.Context, tenantID, idempotencyKey string, _ identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	return r.GetIdentityEntitlementBatchReceipt(ctx, tenantID, idempotencyKey)
 }
 func (r *identityHTTPRepository) ApplyIdentityEntitlementBatch(_ context.Context, mutation identitymodel.IdentityEntitlementBatchMutation) (identitymodel.IdentityEntitlementBatchReceipt, error) {
 	if err := firstIdentityHTTPError(r.assignErr, r.err); err != nil {
@@ -535,7 +535,7 @@ func (r *identityHTTPRepository) ApplyIdentityEntitlementBatch(_ context.Context
 	}
 	r.assignments = append(r.assignments, mutation.Assignments...)
 	receipt := identitymodel.IdentityEntitlementBatchReceipt{
-		OperationID: "receipt-" + mutation.IdempotencyKey, WorkspaceID: mutation.WorkspaceID, ActorID: mutation.ActorID,
+		OperationID: "receipt-" + mutation.IdempotencyKey, TenantID: mutation.TenantID, ActorID: mutation.ActorID,
 		IdempotencyKey: mutation.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint, Items: mutation.Items, CreatedAt: "now",
 	}
 	r.entitlementReceipts[mutation.IdempotencyKey] = receipt
@@ -592,10 +592,10 @@ func (r *identityHTTPRepository) ApplyIdentityRoleRequestDecision(_ context.Cont
 	}
 	return r.err
 }
-func (r *identityHTTPRepository) ApplyIdentityRoleRequestDecisionWithinDataScope(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func (r *identityHTTPRepository) ApplyIdentityRoleRequestDecisionWithinDataScope(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	for _, user := range r.users {
 		if user.UserID == request.UserID && identityHTTPUserMatchesDataScope(user, scope) {
-			if err := r.ApplyIdentityRoleRequestDecision(ctx, workspaceID, request, assignments, expectedStatus); err != nil {
+			if err := r.ApplyIdentityRoleRequestDecision(ctx, tenantID, request, assignments, expectedStatus); err != nil {
 				return false, err
 			}
 			return true, nil
@@ -739,7 +739,7 @@ func newIdentityHTTPPermissionCatalog() (*identityapplication.IdentityPermission
 		keys = append(keys, records[index].PermissionKey)
 	}
 	repository := &identityHTTPPermissionRepository{records: records}
-	catalog, err := identityapplication.NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace-1")
+	catalog, err := identityapplication.NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant-1")
 	if err != nil {
 		panic(err)
 	}
@@ -767,7 +767,7 @@ func newIdentityHTTPHandler(repo *identityHTTPRepository, inspectors ...identity
 	permissionMap := service.PermissionDefinitions()
 	response := &identityHTTPResponse{}
 	permissionCatalog, permissionKeys := newIdentityHTTPPermissionCatalog()
-	principal := identitymodel.Principal{Known: true, UserID: "reviewer-1", WorkspaceID: "workspace-1", Role: identitymodel.RoleSchema{
+	principal := identitymodel.Principal{Known: true, UserID: "reviewer-1", TenantID: "tenant-1", Role: identitymodel.RoleSchema{
 		Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, permissionKeys...),
 	}}
 	return NewIdentityHandler(IdentityDependencies{

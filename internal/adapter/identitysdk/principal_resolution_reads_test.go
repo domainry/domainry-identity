@@ -30,9 +30,9 @@ type resolutionReadRepository struct {
 	duringMenus                          func(context.Context) error
 }
 
-func (r *resolutionReadRepository) ListIdentityUsers(ctx context.Context, workspace string) ([]identitymodel.IdentityUser, error) {
+func (r *resolutionReadRepository) ListIdentityUsers(ctx context.Context, tenant string) ([]identitymodel.IdentityUser, error) {
 	r.userLists++
-	return r.SQLIdentityStore.ListIdentityUsers(ctx, workspace)
+	return r.SQLIdentityStore.ListIdentityUsers(ctx, tenant)
 }
 
 type resolutionEligibility struct{ active bool }
@@ -41,37 +41,37 @@ func (r *resolutionEligibility) IdentityRoleBindingActive(context.Context, strin
 	return r.active, nil
 }
 
-func (r *resolutionReadRepository) GetIdentityUser(ctx context.Context, workspace, id string) (identitymodel.IdentityUser, bool, error) {
+func (r *resolutionReadRepository) GetIdentityUser(ctx context.Context, tenant, id string) (identitymodel.IdentityUser, bool, error) {
 	r.users++
 	if r.fail == "users" && r.users == 2 {
 		return identitymodel.IdentityUser{}, false, r.err
 	}
-	return r.SQLIdentityStore.GetIdentityUser(ctx, workspace, id)
+	return r.SQLIdentityStore.GetIdentityUser(ctx, tenant, id)
 }
 
-func (r *resolutionReadRepository) ListIdentityRoles(ctx context.Context, workspace string) ([]identitymodel.IdentityRole, error) {
+func (r *resolutionReadRepository) ListIdentityRoles(ctx context.Context, tenant string) ([]identitymodel.IdentityRole, error) {
 	r.roles++
 	if r.fail == "roles" && r.roles == 2 {
 		return nil, r.err
 	}
-	return r.SQLIdentityStore.ListIdentityRoles(ctx, workspace)
+	return r.SQLIdentityStore.ListIdentityRoles(ctx, tenant)
 }
 
-func (r *resolutionReadRepository) ListIdentityUserRoleAssignments(ctx context.Context, workspace, id string) ([]identitymodel.IdentityUserRoleAssignment, error) {
+func (r *resolutionReadRepository) ListIdentityUserRoleAssignments(ctx context.Context, tenant, id string) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	r.assignments++
 	if r.fail == "assignments" && r.assignments == 2 {
 		return nil, r.err
 	}
-	return r.SQLIdentityStore.ListIdentityUserRoleAssignments(ctx, workspace, id)
+	return r.SQLIdentityStore.ListIdentityUserRoleAssignments(ctx, tenant, id)
 }
 
-func (r *resolutionReadRepository) ListIdentityMenus(ctx context.Context, workspace string) ([]identitymodel.IdentityMenu, error) {
+func (r *resolutionReadRepository) ListIdentityMenus(ctx context.Context, tenant string) ([]identitymodel.IdentityMenu, error) {
 	if r.duringMenus != nil {
 		if err := r.duringMenus(ctx); err != nil {
 			return nil, err
 		}
 	}
-	return r.SQLIdentityStore.ListIdentityMenus(ctx, workspace)
+	return r.SQLIdentityStore.ListIdentityMenus(ctx, tenant)
 }
 
 type principalReadFixture struct {
@@ -96,14 +96,14 @@ func newPrincipalReadFixture(t *testing.T) principalReadFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlStore.UpsertIdentityUser(t.Context(), "workspace-primary", identitymodel.IdentityUser{UserID: "subject", Name: "Subject", Status: identitymodel.IdentityStatusActive}); err != nil {
+	if err := sqlStore.UpsertIdentityUser(t.Context(), "tenant-primary", identitymodel.IdentityUser{UserID: "subject", Name: "Subject", Status: identitymodel.IdentityStatusActive}); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"reader", "writer"} {
-		if err := sqlStore.UpsertIdentityRole(t.Context(), "workspace-primary", identitymodel.IdentityRole{RoleID: key + "-id", Key: key, Label: key, Status: identitymodel.IdentityStatusActive}); err != nil {
+		if err := sqlStore.UpsertIdentityRole(t.Context(), "tenant-primary", identitymodel.IdentityRole{RoleID: key + "-id", Key: key, Label: key, Status: identitymodel.IdentityStatusActive}); err != nil {
 			t.Fatal(err)
 		}
-		if err := sqlStore.AssignIdentityUserRole(t.Context(), "workspace-primary", identitymodel.IdentityUserRoleAssignment{UserID: "subject", RoleID: key + "-id", Source: "manual", Status: "active"}); err != nil {
+		if err := sqlStore.AssignIdentityUserRole(t.Context(), "tenant-primary", identitymodel.IdentityUserRoleAssignment{UserID: "subject", RoleID: key + "-id", Source: "manual", Status: "active"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -117,7 +117,7 @@ func newPrincipalReadFixture(t *testing.T) principalReadFixture {
 		{Key: "reader", Permissions: []identitymodel.RolePermission{{PermissionKey: "order.read", DataScope: identitymodel.IdentityDataScopeAll}}},
 		{Key: "writer", Permissions: []identitymodel.RolePermission{{PermissionKey: "order.write", DataScope: identitymodel.IdentityDataScopeOwner}}},
 	})
-	applications, err := authapplication.NewAuthApplicationRegistrationService(authpersistence.NewAuthStore(sqlStore), "workspace-primary")
+	applications, err := authapplication.NewAuthApplicationRegistrationService(authpersistence.NewAuthStore(sqlStore), "tenant-primary")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func newPrincipalReadFixture(t *testing.T) principalReadFixture {
 	access := identityapplication.NewIdentityEffectiveAccessApplicationService(identityapplication.IdentityEffectiveAccessDependencies{
 		Identity: identity, Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{{Key: "order"}} },
 	})
-	ctx := identityscope.WithScope(t.Context(), identitysdk.ApplicationScope{WorkspaceID: "workspace-primary", ApplicationKey: "principal-test"})
+	ctx := identityscope.WithScope(t.Context(), identitysdk.ApplicationScope{TenantID: "tenant-primary", ApplicationKey: "principal-test"})
 	return principalReadFixture{repo: repo, identity: identity, resolver: sdkPrincipalResolver{binding: &sdkBinding{identity: identity, access: access, applications: applications, clock: sdkSystemClock{}}}, ctx: ctx, grants: grants}
 }
 
@@ -168,10 +168,10 @@ func TestSDKPrincipalResolutionChecksRevocationAfterProjectionIO(t *testing.T) {
 			eligibility := &resolutionEligibility{active: true}
 			if change == "eligibility" {
 				f.identity.UseRoleBindingEligibility(eligibility)
-				if err := f.repo.RemoveIdentityUserRole(f.ctx, "workspace-primary", "subject", "reader-id"); err != nil {
+				if err := f.repo.RemoveIdentityUserRole(f.ctx, "tenant-primary", "subject", "reader-id"); err != nil {
 					t.Fatal(err)
 				}
-				if err := f.repo.AssignIdentityUserRole(f.ctx, "workspace-primary", identitymodel.IdentityUserRoleAssignment{UserID: "subject", RoleID: "reader-id", Source: "profile_binding", BindingKey: "member", ProfileID: "member-1", Status: "active"}); err != nil {
+				if err := f.repo.AssignIdentityUserRole(f.ctx, "tenant-primary", identitymodel.IdentityUserRoleAssignment{UserID: "subject", RoleID: "reader-id", Source: "profile_binding", BindingKey: "member", ProfileID: "member-1", Status: "active"}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -180,11 +180,11 @@ func TestSDKPrincipalResolutionChecksRevocationAfterProjectionIO(t *testing.T) {
 			f.repo.duringMenus = func(ioCtx context.Context) error {
 				switch change {
 				case "assignment":
-					return f.repo.RemoveIdentityUserRole(ioCtx, "workspace-primary", "subject", "reader-id")
+					return f.repo.RemoveIdentityUserRole(ioCtx, "tenant-primary", "subject", "reader-id")
 				case "user":
-					return f.repo.SetIdentityUserStatus(ioCtx, "workspace-primary", "subject", identitymodel.IdentityStatusDisabled)
+					return f.repo.SetIdentityUserStatus(ioCtx, "tenant-primary", "subject", identitymodel.IdentityStatusDisabled)
 				case "role":
-					return f.repo.UpsertIdentityRole(ioCtx, "workspace-primary", identitymodel.IdentityRole{RoleID: "reader-id", Key: "reader", Status: identitymodel.IdentityStatusDisabled})
+					return f.repo.UpsertIdentityRole(ioCtx, "tenant-primary", identitymodel.IdentityRole{RoleID: "reader-id", Key: "reader", Status: identitymodel.IdentityStatusDisabled})
 				case "permission":
 					f.grants[0].Enabled = false
 					f.identity.ReplacePermissionDefinitions(f.grants)
@@ -192,7 +192,7 @@ func TestSDKPrincipalResolutionChecksRevocationAfterProjectionIO(t *testing.T) {
 					f.identity.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "reader"}, {Key: "writer"}})
 				case "expiry":
 					expired := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
-					return f.repo.AssignIdentityUserRole(ioCtx, "workspace-primary", identitymodel.IdentityUserRoleAssignment{UserID: "subject", RoleID: "reader-id", Source: "manual", Status: "active", ExpiresAt: &expired})
+					return f.repo.AssignIdentityUserRole(ioCtx, "tenant-primary", identitymodel.IdentityUserRoleAssignment{UserID: "subject", RoleID: "reader-id", Source: "manual", Status: "active", ExpiresAt: &expired})
 				case "eligibility":
 					eligibility.active = false
 				case "users-error":
@@ -227,7 +227,7 @@ func TestSDKPrincipalResolutionChecksRevocationAfterProjectionIO(t *testing.T) {
 
 func TestSDKPrincipalResolutionExcludesDisabledRoleFromEffectiveUnion(t *testing.T) {
 	f := newPrincipalReadFixture(t)
-	if err := f.repo.UpsertIdentityRole(f.ctx, "workspace-primary", identitymodel.IdentityRole{RoleID: "writer-id", Key: "writer", Status: identitymodel.IdentityStatusDisabled}); err != nil {
+	if err := f.repo.UpsertIdentityRole(f.ctx, "tenant-primary", identitymodel.IdentityRole{RoleID: "writer-id", Key: "writer", Status: identitymodel.IdentityStatusDisabled}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := f.resolver.Resolve(f.ctx, identitysdk.PrincipalResolutionRequest{SubjectID: "subject"})
@@ -242,7 +242,7 @@ func TestSDKPrincipalResolutionNeverReusesFactsAcrossRequests(t *testing.T) {
 	if _, err := f.resolver.Resolve(f.ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.repo.RemoveIdentityUserRole(f.ctx, "workspace-primary", "subject", "reader-id"); err != nil {
+	if err := f.repo.RemoveIdentityUserRole(f.ctx, "tenant-primary", "subject", "reader-id"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.resolver.Resolve(f.ctx, request); err == nil {

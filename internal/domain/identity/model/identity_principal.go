@@ -15,7 +15,7 @@ type BusinessProfileReference struct {
 type Principal struct {
 	UserID string
 
-	WorkspaceID           string
+	TenantID              string
 	SystemScope           SystemScope
 	OrgID                 string
 	OrgScopeIDs           []string

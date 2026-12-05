@@ -8,16 +8,16 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func identityWorkspacePrefix(workspaceID string) (string, error) {
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+func identityTenantPrefix(tenantID string) (string, error) {
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String() + "\x00", nil
+	return tenant.String() + "\x00", nil
 }
 
-func identityWorkspaceKey(workspaceID string, values ...string) (string, error) {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+func identityTenantKey(tenantID string, values ...string) (string, error) {
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return "", err
 	}

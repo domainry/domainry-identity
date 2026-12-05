@@ -12,7 +12,7 @@ const (
 )
 
 type IdentityHandlerDeliveryMutation struct {
-	WorkspaceID          string
+	TenantID             string
 	ActorID              string
 	IdempotencyKey       string
 	RequestFingerprint   string
@@ -42,7 +42,7 @@ type IdentityHandlerDeliveryResult struct {
 }
 
 type IdentityHandlerDeliveryReceipt struct {
-	WorkspaceID        string
+	TenantID           string
 	ActorID            string
 	IdempotencyKey     string
 	RequestFingerprint string

@@ -187,7 +187,7 @@ type IdentityActionPermissionUsage struct {
 type IdentityRole struct {
 	ID          int64             `json:"id"`
 	RoleID      string            `json:"role_id"`
-	WorkspaceID string            `json:"workspace_id,omitempty"`
+	TenantID    string            `json:"tenant_id,omitempty"`
 	ScopeType   IdentityRoleScope `json:"scope_type"`
 	SourceOwner string            `json:"source_owner"`
 	Key         string            `json:"key"`

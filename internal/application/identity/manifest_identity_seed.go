@@ -252,18 +252,18 @@ func SyncIdentitySeeds(ctx context.Context, checkpoint manifestrepository.Identi
 	if err != nil {
 		return Seed{}, err
 	}
-	workspaceID := manifestIdentityWorkspaceID(ctx)
-	seed, err = materializeIdentitySeed(workspaceID, seed)
+	tenantID := manifestIdentityTenantID(ctx)
+	seed, err = materializeIdentitySeed(tenantID, seed)
 	if err != nil {
 		return Seed{}, err
 	}
-	seed, err = scopeGeneratedSeedLoginNames(ctx, identityStore, manifest, seed, workspaceID)
+	seed, err = scopeGeneratedSeedLoginNames(ctx, identityStore, manifest, seed, tenantID)
 	if err != nil {
 		return Seed{}, err
 	}
 	seedSignature := seedSyncSignature(manifest, seed)
 	if syncedVersion == seedSignature {
-		roles, listErr := identityStore.ListIdentityRoles(ctx, workspaceID)
+		roles, listErr := identityStore.ListIdentityRoles(ctx, tenantID)
 		if listErr != nil {
 			return Seed{}, listErr
 		}
@@ -278,15 +278,15 @@ func SyncIdentitySeeds(ctx context.Context, checkpoint manifestrepository.Identi
 	if err != nil {
 		return Seed{}, err
 	}
-	if err := identityStore.ApplyIdentityBootstrapAtomically(ctx, manifestIdentityWorkspaceID(ctx), seed.OrganizationUnits, seed.Users, seed.UserRoles); err != nil {
+	if err := identityStore.ApplyIdentityBootstrapAtomically(ctx, manifestIdentityTenantID(ctx), seed.OrganizationUnits, seed.Users, seed.UserRoles); err != nil {
 		return Seed{}, fmt.Errorf("sync manifest Identity Bootstrap atomically: %w", err)
 	}
-	declaredUserIDs := manifestDeclaredIdentityUserIDs(workspaceID, manifest)
+	declaredUserIDs := manifestDeclaredIdentityUserIDs(tenantID, manifest)
 	for _, user := range seed.Users {
 		if !declaredUserIDs[user.UserID] {
 			continue
 		}
-		if err := identityStore.UpsertIdentityUser(ctx, manifestIdentityWorkspaceID(ctx), user); err != nil {
+		if err := identityStore.UpsertIdentityUser(ctx, manifestIdentityTenantID(ctx), user); err != nil {
 			return Seed{}, fmt.Errorf("sync declared identity user %s: %w", user.UserID, err)
 		}
 	}
@@ -308,14 +308,14 @@ func SyncIdentitySeeds(ctx context.Context, checkpoint manifestrepository.Identi
 	return seed, nil
 }
 
-func materializeIdentitySeed(workspaceID string, seed Seed) (Seed, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
-	if workspaceID == "" {
-		return Seed{}, fmt.Errorf("materialize identity seed: workspace ID is required")
+func materializeIdentitySeed(tenantID string, seed Seed) (Seed, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return Seed{}, fmt.Errorf("materialize identity seed: tenant ID is required")
 	}
 	// Materialization rewrites semantic source aliases into canonical business
 	// identifiers. Clone every slice first so callers can safely materialize the
-	// same source seed for more than one workspace.
+	// same source seed for more than one tenant.
 	seed.Roles = append([]identitymodel.IdentityRole(nil), seed.Roles...)
 	seed.OrganizationUnits = append([]identitymodel.IdentityOrganizationUnit(nil), seed.OrganizationUnits...)
 	seed.Users = append([]identitymodel.IdentityUser(nil), seed.Users...)
@@ -346,7 +346,7 @@ func materializeIdentitySeed(workspaceID string, seed Seed) (Seed, error) {
 	organizationIDs := make(map[string]string, len(seed.OrganizationUnits))
 	for index := range seed.OrganizationUnits {
 		alias := strings.TrimSpace(seed.OrganizationUnits[index].OrganizationUnitID)
-		id, err := entityid.Derive("orgunit", "identity.manifest-organization-unit", workspaceID, alias)
+		id, err := entityid.Derive("orgunit", "identity.manifest-organization-unit", tenantID, alias)
 		if err != nil {
 			return Seed{}, err
 		}
@@ -371,7 +371,7 @@ func materializeIdentitySeed(workspaceID string, seed Seed) (Seed, error) {
 	userIDs := make(map[string]string, len(seed.Users))
 	for index := range seed.Users {
 		alias := strings.TrimSpace(seed.Users[index].UserID)
-		id, err := entityid.Derive("user", "identity.manifest-user", workspaceID, alias)
+		id, err := entityid.Derive("user", "identity.manifest-user", tenantID, alias)
 		if err != nil {
 			return Seed{}, err
 		}
@@ -436,12 +436,12 @@ func preserveExistingImplicitSeedUsers(ctx context.Context, identityStore identi
 	if !ok {
 		return seed, nil
 	}
-	workspaceID := manifestIdentityWorkspaceID(ctx)
-	declaredUserIDs := manifestDeclaredIdentityUserIDs(workspaceID, manifest)
+	tenantID := manifestIdentityTenantID(ctx)
+	declaredUserIDs := manifestDeclaredIdentityUserIDs(tenantID, manifest)
 	users := make([]identitymodel.IdentityUser, 0, len(seed.Users))
 	deletedIDs := map[string]bool{}
 	for _, user := range seed.Users {
-		existing, found, err := reader.GetIdentityUser(ctx, workspaceID, user.UserID)
+		existing, found, err := reader.GetIdentityUser(ctx, tenantID, user.UserID)
 		if err != nil {
 			return Seed{}, fmt.Errorf("load implicit identity seed user %s: %w", user.UserID, err)
 		}
@@ -467,16 +467,16 @@ func preserveExistingImplicitSeedUsers(ctx context.Context, identityStore identi
 	return seed, nil
 }
 
-func manifestDeclaredIdentityUserIDs(workspaceID string, manifest manifestmodel.ManifestSchema) map[string]bool {
+func manifestDeclaredIdentityUserIDs(tenantID string, manifest manifestmodel.ManifestSchema) map[string]bool {
 	declared := map[string]bool{}
 	for _, user := range manifest.Users {
-		if id, err := entityid.Derive("user", "identity.manifest-user", workspaceID, user.ID); err == nil {
+		if id, err := entityid.Derive("user", "identity.manifest-user", tenantID, user.ID); err == nil {
 			declared[id] = true
 		}
 	}
 	if manifest.IdentityBootstrap != nil {
 		for _, user := range manifest.IdentityBootstrap.Users {
-			if id, err := entityid.Derive("user", "identity.manifest-user", workspaceID, user.ID); err == nil {
+			if id, err := entityid.Derive("user", "identity.manifest-user", tenantID, user.ID); err == nil {
 				declared[id] = true
 			}
 		}
@@ -484,8 +484,8 @@ func manifestDeclaredIdentityUserIDs(workspaceID string, manifest manifestmodel.
 	return declared
 }
 
-func manifestIdentityWorkspaceID(ctx context.Context) string {
-	return requestcontext.WorkspaceID(ctx)
+func manifestIdentityTenantID(ctx context.Context) string {
+	return requestcontext.TenantID(ctx)
 }
 
 func retireRemovedPlatformIdentityMenus(ctx context.Context, identityStore identityrepository.IdentitySeedRepository) error {
@@ -495,8 +495,8 @@ func retireRemovedPlatformIdentityMenus(ctx context.Context, identityStore ident
 		"runtime_operations":       true,
 		"system":                   true,
 	}
-	workspaceID := manifestIdentityWorkspaceID(ctx)
-	menus, err := identityStore.ListIdentityMenus(ctx, workspaceID)
+	tenantID := manifestIdentityTenantID(ctx)
+	menus, err := identityStore.ListIdentityMenus(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -519,7 +519,7 @@ func retireRemovedPlatformIdentityMenus(ctx context.Context, identityStore ident
 				return err
 			}
 		}
-		if err := identityStore.RemoveIdentityMenu(ctx, workspaceID, parentID); err != nil {
+		if err := identityStore.RemoveIdentityMenu(ctx, tenantID, parentID); err != nil {
 			return fmt.Errorf("retire removed platform menu %s: %w", parentID, err)
 		}
 		removed[parentID] = true
@@ -557,10 +557,10 @@ func seedSyncSignature(manifest manifestmodel.ManifestSchema, seed Seed) string 
 	return strings.TrimSpace(manifest.Version) + ":" + hex.EncodeToString(sum[:])
 }
 
-// Generated seed accounts use a stable workspace namespace. Explicit login
+// Generated seed accounts use a stable tenant namespace. Explicit login
 // names are preserved and must pass the same user-table uniqueness constraint
 // as public account creation. Existing implicit seed users remain unchanged.
-func scopeGeneratedSeedLoginNames(ctx context.Context, store identityrepository.IdentitySeedRepository, manifest manifestmodel.ManifestSchema, seed Seed, workspaceID string) (Seed, error) {
+func scopeGeneratedSeedLoginNames(ctx context.Context, store identityrepository.IdentitySeedRepository, manifest manifestmodel.ManifestSchema, seed Seed, tenantID string) (Seed, error) {
 	availability, ok := store.(interface {
 		GlobalLoginNameAvailable(context.Context, string, string, string) (bool, error)
 	})
@@ -571,7 +571,7 @@ func scopeGeneratedSeedLoginNames(ctx context.Context, store identityrepository.
 	explicit := map[string]bool{}
 	for _, user := range manifest.Users {
 		if strings.TrimSpace(user.Email) != "" {
-			if id, err := entityid.Derive("user", "identity.manifest-user", workspaceID, user.ID); err == nil {
+			if id, err := entityid.Derive("user", "identity.manifest-user", tenantID, user.ID); err == nil {
 				explicit[id] = true
 			}
 		}
@@ -579,13 +579,13 @@ func scopeGeneratedSeedLoginNames(ctx context.Context, store identityrepository.
 	if manifest.IdentityBootstrap != nil {
 		for _, user := range manifest.IdentityBootstrap.Users {
 			if strings.TrimSpace(user.Email) != "" {
-				if id, err := entityid.Derive("user", "identity.manifest-user", workspaceID, user.ID); err == nil {
+				if id, err := entityid.Derive("user", "identity.manifest-user", tenantID, user.ID); err == nil {
 					explicit[id] = true
 				}
 			}
 		}
 	}
-	digest := sha256.Sum256([]byte(workspaceID))
+	digest := sha256.Sum256([]byte(tenantID))
 	suffix := hex.EncodeToString(digest[:12])
 	users := append([]identitymodel.IdentityUser(nil), seed.Users...)
 	for index, user := range users {
@@ -593,7 +593,7 @@ func scopeGeneratedSeedLoginNames(ctx context.Context, store identityrepository.
 			continue
 		}
 		if reader != nil {
-			existing, found, err := reader.GetIdentityUser(ctx, workspaceID, user.UserID)
+			existing, found, err := reader.GetIdentityUser(ctx, tenantID, user.UserID)
 			if err != nil {
 				return Seed{}, err
 			}
@@ -602,7 +602,7 @@ func scopeGeneratedSeedLoginNames(ctx context.Context, store identityrepository.
 				continue
 			}
 		}
-		available, err := availability.GlobalLoginNameAvailable(ctx, workspaceID, user.UserID, user.Email)
+		available, err := availability.GlobalLoginNameAvailable(ctx, tenantID, user.UserID, user.Email)
 		if err != nil {
 			return Seed{}, err
 		}

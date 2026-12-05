@@ -11,7 +11,7 @@ const (
 type AuthApplicationRegistration struct {
 	ID             int64    `json:"id"`
 	ApplicationID  string   `json:"application_id"`
-	WorkspaceID    string   `json:"workspace_id"`
+	TenantID       string   `json:"tenant_id"`
 	ApplicationKey string   `json:"application_key"`
 	RedirectURLs   []string `json:"redirect_urls"`
 	Status         string   `json:"status"`

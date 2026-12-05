@@ -58,10 +58,10 @@ func (s *AuthProviderFlowApplicationService) ConfigureAuthenticationAudit(append
 	}
 }
 
-func (s *AuthProviderFlowApplicationService) LoginWithPasswordOutcome(ctx context.Context, workspaceID, login, password, applicationKey string) (authmodel.AuthenticationOutcome, error) {
-	outcome, err := s.AuthProviderFlowDomainService.LoginWithPasswordOutcome(ctx, workspaceID, login, password, applicationKey)
+func (s *AuthProviderFlowApplicationService) LoginWithPasswordOutcome(ctx context.Context, tenantID, login, password, applicationKey string) (authmodel.AuthenticationOutcome, error) {
+	outcome, err := s.AuthProviderFlowDomainService.LoginWithPasswordOutcome(ctx, tenantID, login, password, applicationKey)
 	if err != nil {
-		if auditErr := s.appendAuthenticationFailure(ctx, workspaceID, "password", "", applicationKey, login, "invalid_credentials", "auth.invalid_credentials"); auditErr != nil {
+		if auditErr := s.appendAuthenticationFailure(ctx, tenantID, "password", "", applicationKey, login, "invalid_credentials", "auth.invalid_credentials"); auditErr != nil {
 			return authmodel.AuthenticationOutcome{}, auditErr
 		}
 		return outcome, err
@@ -76,10 +76,10 @@ func (s *AuthProviderFlowApplicationService) LoginWithPasswordOutcome(ctx contex
 	return outcome, nil
 }
 
-func (s *AuthProviderFlowApplicationService) LoginWithProviderPassword(ctx context.Context, workspaceID, provider, login, password, applicationKey string, adapter authcontract.AuthProviderPasswordAdapter) (authmodel.AuthSession, error) {
-	session, err := s.AuthProviderFlowDomainService.LoginWithProviderPassword(ctx, workspaceID, provider, login, password, applicationKey, adapter)
+func (s *AuthProviderFlowApplicationService) LoginWithProviderPassword(ctx context.Context, tenantID, provider, login, password, applicationKey string, adapter authcontract.AuthProviderPasswordAdapter) (authmodel.AuthSession, error) {
+	session, err := s.AuthProviderFlowDomainService.LoginWithProviderPassword(ctx, tenantID, provider, login, password, applicationKey, adapter)
 	if err != nil {
-		if auditErr := s.appendAuthenticationFailure(ctx, workspaceID, "ldap", provider, applicationKey, login, "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
+		if auditErr := s.appendAuthenticationFailure(ctx, tenantID, "ldap", provider, applicationKey, login, "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
 			return authmodel.AuthSession{}, auditErr
 		}
 		return session, err
@@ -91,10 +91,10 @@ func (s *AuthProviderFlowApplicationService) LoginWithProviderPassword(ctx conte
 	return session, nil
 }
 
-func (s *AuthProviderFlowApplicationService) VerifyOTPOutcome(ctx context.Context, workspaceID, provider, state, code string) (authmodel.AuthenticationOutcome, error) {
-	outcome, err := s.AuthProviderFlowDomainService.VerifyOTPOutcome(ctx, workspaceID, provider, state, code)
+func (s *AuthProviderFlowApplicationService) VerifyOTPOutcome(ctx context.Context, tenantID, provider, state, code string) (authmodel.AuthenticationOutcome, error) {
+	outcome, err := s.AuthProviderFlowDomainService.VerifyOTPOutcome(ctx, tenantID, provider, state, code)
 	if err != nil {
-		if auditErr := s.appendAuthenticationFailure(ctx, workspaceID, "otp", provider, "", "", "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
+		if auditErr := s.appendAuthenticationFailure(ctx, tenantID, "otp", provider, "", "", "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
 			return authmodel.AuthenticationOutcome{}, auditErr
 		}
 		return outcome, err
@@ -109,8 +109,8 @@ func (s *AuthProviderFlowApplicationService) VerifyOTPOutcome(ctx context.Contex
 	return outcome, nil
 }
 
-func (s *AuthProviderFlowApplicationService) VerifyOTP(ctx context.Context, workspaceID, provider, state, code string) (authmodel.AuthSession, error) {
-	outcome, err := s.VerifyOTPOutcome(ctx, workspaceID, provider, state, code)
+func (s *AuthProviderFlowApplicationService) VerifyOTP(ctx context.Context, tenantID, provider, state, code string) (authmodel.AuthSession, error) {
+	outcome, err := s.VerifyOTPOutcome(ctx, tenantID, provider, state, code)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
@@ -120,10 +120,10 @@ func (s *AuthProviderFlowApplicationService) VerifyOTP(ctx context.Context, work
 	return *outcome.Session, nil
 }
 
-func (s *AuthProviderFlowApplicationService) ExchangeCode(ctx context.Context, workspaceID, provider, code, applicationKey string, adapter authcontract.AuthProviderCodeExchangeAdapter) (authmodel.AuthSession, error) {
-	session, err := s.AuthProviderFlowDomainService.ExchangeCode(ctx, workspaceID, provider, code, applicationKey, adapter)
+func (s *AuthProviderFlowApplicationService) ExchangeCode(ctx context.Context, tenantID, provider, code, applicationKey string, adapter authcontract.AuthProviderCodeExchangeAdapter) (authmodel.AuthSession, error) {
+	session, err := s.AuthProviderFlowDomainService.ExchangeCode(ctx, tenantID, provider, code, applicationKey, adapter)
 	if err != nil {
-		if auditErr := s.appendAuthenticationFailure(ctx, workspaceID, "provider", provider, applicationKey, "", "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
+		if auditErr := s.appendAuthenticationFailure(ctx, tenantID, "provider", provider, applicationKey, "", "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
 			return authmodel.AuthSession{}, auditErr
 		}
 		return session, err
@@ -135,10 +135,10 @@ func (s *AuthProviderFlowApplicationService) ExchangeCode(ctx context.Context, w
 	return session, nil
 }
 
-func (s *AuthProviderFlowApplicationService) ExchangeAndCompleteCallbackWithChallenge(ctx context.Context, workspaceID, provider, state string, input authmodel.AuthProviderCallbackInput, adapter authcontract.AuthProviderCallbackAdapter) (authmodel.AuthSession, authmodel.AuthProviderChallenge, error) {
-	session, challenge, err := s.AuthProviderFlowDomainService.ExchangeAndCompleteCallbackWithChallenge(ctx, workspaceID, provider, state, input, adapter)
+func (s *AuthProviderFlowApplicationService) ExchangeAndCompleteCallbackWithChallenge(ctx context.Context, tenantID, provider, state string, input authmodel.AuthProviderCallbackInput, adapter authcontract.AuthProviderCallbackAdapter) (authmodel.AuthSession, authmodel.AuthProviderChallenge, error) {
+	session, challenge, err := s.AuthProviderFlowDomainService.ExchangeAndCompleteCallbackWithChallenge(ctx, tenantID, provider, state, input, adapter)
 	if err != nil {
-		if auditErr := s.appendAuthenticationFailure(ctx, workspaceID, "provider", provider, challenge.ApplicationKey, "", "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
+		if auditErr := s.appendAuthenticationFailure(ctx, tenantID, "provider", provider, challenge.ApplicationKey, "", "authentication_failed", authenticationErrorCode(err)); auditErr != nil {
 			return authmodel.AuthSession{}, authmodel.AuthProviderChallenge{}, auditErr
 		}
 		return session, challenge, err
@@ -160,7 +160,7 @@ func (s *AuthProviderFlowApplicationService) IssueAuthorizationCode(ctx context.
 func (s *AuthProviderFlowApplicationService) appendAuthenticationSuccess(ctx context.Context, method, provider, applicationKey string, session authmodel.AuthSession) error {
 	requestID, ctx := authenticationRequestID(ctx)
 	principal := identitymodel.Principal{
-		Known: true, WorkspaceID: session.WorkspaceID, UserID: session.User.UserID,
+		Known: true, TenantID: session.TenantID, UserID: session.User.UserID,
 		Role: identitymodel.RoleSchema{Key: session.DefaultRole}, RequestID: requestID,
 	}
 	return s.appendAuthenticationAudit(ctx, AuthenticationAuditRequest{
@@ -171,7 +171,7 @@ func (s *AuthProviderFlowApplicationService) appendAuthenticationSuccess(ctx con
 	})
 }
 
-func (s *AuthProviderFlowApplicationService) appendAuthenticationFailure(ctx context.Context, workspaceID, method, provider, applicationKey, login, reason, errorCode string) error {
+func (s *AuthProviderFlowApplicationService) appendAuthenticationFailure(ctx context.Context, tenantID, method, provider, applicationKey, login, reason, errorCode string) error {
 	requestID, ctx := authenticationRequestID(ctx)
 	metadata := authenticationMetadata(method, provider, applicationKey, "failed", reason, errorCode)
 	if fingerprint := s.loginFingerprint(login); fingerprint != "" {
@@ -181,7 +181,7 @@ func (s *AuthProviderFlowApplicationService) appendAuthenticationFailure(ctx con
 		IdempotencyKey: authenticationAuditIdempotencyKey("auth_login_failed", requestID),
 		Event:          "auth_login_failed", ObjectKey: "identity_login",
 		Principal: identitymodel.Principal{
-			WorkspaceID: strings.TrimSpace(workspaceID), UserID: "anonymous", RequestID: requestID,
+			TenantID: strings.TrimSpace(tenantID), UserID: "anonymous", RequestID: requestID,
 			Role: identitymodel.RoleSchema{Key: "anonymous"}, Known: false,
 		},
 		Summary: "Authentication failed", Metadata: metadata,
@@ -212,7 +212,7 @@ func (s *AuthProviderFlowApplicationService) revokeUnauditedSession(ctx context.
 	if s == nil || s.auth == nil || strings.TrimSpace(session.RefreshToken) == "" {
 		return
 	}
-	s.auth.Logout(ctx, session.WorkspaceID, session.RefreshToken)
+	s.auth.Logout(ctx, session.TenantID, session.RefreshToken)
 }
 
 func authenticationMetadata(method, provider, applicationKey, result, reason, errorCode string) map[string]any {

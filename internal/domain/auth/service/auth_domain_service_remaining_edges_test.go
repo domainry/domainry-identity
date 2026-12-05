@@ -26,7 +26,7 @@ func TestAccessTokenHeaderPayloadAndCancellationEdges(t *testing.T) {
 	}
 
 	repository.refreshTokens = []identitymodel.AuthRefreshToken{{UserID: "user", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339)}}
-	validClaims, err := json.Marshal(authmodel.AuthClaims{Subject: "user", WorkspaceID: "workspace-primary", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	validClaims, err := json.Marshal(authmodel.AuthClaims{Subject: "user", TenantID: "tenant-primary", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,29 +104,29 @@ func TestAuthDomainConstructorExplicitConfiguration(t *testing.T) {
 func TestOTPResendStoredChallengeShortCircuitEdges(t *testing.T) {
 	now := time.Now().UTC()
 	tests := []authmodel.AuthProviderChallenge{
-		{WorkspaceID: "other", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)},
-		{WorkspaceID: "workspace-a", Provider: "other", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)},
-		{WorkspaceID: "workspace-a", Provider: "otp", Phone: "+10000000003", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)},
-		{WorkspaceID: "workspace-a", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(-time.Hour).Format(time.RFC3339)},
-		{WorkspaceID: "workspace-a", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), CreatedAt: "invalid"},
-		{WorkspaceID: "workspace-a", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), CreatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
+		{TenantID: "other", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)},
+		{TenantID: "tenant-a", Provider: "other", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)},
+		{TenantID: "tenant-a", Provider: "otp", Phone: "+10000000003", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)},
+		{TenantID: "tenant-a", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(-time.Hour).Format(time.RFC3339)},
+		{TenantID: "tenant-a", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), CreatedAt: "invalid"},
+		{TenantID: "tenant-a", Provider: "otp", Phone: "+10000000002", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339), CreatedAt: now.Add(-2 * time.Hour).Format(time.RFC3339)},
 	}
 	for index, challenge := range tests {
 		auth := newChallengeTestAuth(time.Hour, 2)
 		auth.challenges["stored"] = challenge
-		if _, err := auth.BeginOTPLogin(t.Context(), "workspace-a", "otp", "+10000000002"); err != nil {
+		if _, err := auth.BeginOTPLogin(t.Context(), "tenant-a", "otp", "+10000000002"); err != nil {
 			t.Fatalf("case %d begin OTP: %v", index, err)
 		}
 	}
 	auth, _, _ := newFaultAuthDomainService()
 	auth.otpResendCooldown = time.Hour
 	auth.otpMaxAttempts = 2
-	auth.challenges["state"] = authmodel.AuthProviderChallenge{Provider: "oidc", WorkspaceID: "workspace-a", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
-	if _, err := auth.ConsumeProviderChallenge(t.Context(), "workspace-a", "saml", "state"); err == nil {
+	auth.challenges["state"] = authmodel.AuthProviderChallenge{Provider: "oidc", TenantID: "tenant-a", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
+	if _, err := auth.ConsumeProviderChallenge(t.Context(), "tenant-a", "saml", "state"); err == nil {
 		t.Fatal("mismatched provider challenge accepted")
 	}
-	auth.challenges["otp-provider-mismatch"] = authmodel.AuthProviderChallenge{Provider: "other", WorkspaceID: "workspace-a", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
-	if _, err := auth.ConsumeOTPChallenge(t.Context(), "workspace-a", "otp", "otp-provider-mismatch", "code"); err == nil {
+	auth.challenges["otp-provider-mismatch"] = authmodel.AuthProviderChallenge{Provider: "other", TenantID: "tenant-a", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
+	if _, err := auth.ConsumeOTPChallenge(t.Context(), "tenant-a", "otp", "otp-provider-mismatch", "code"); err == nil {
 		t.Fatal("mismatched OTP provider accepted")
 	}
 }
@@ -154,38 +154,38 @@ func TestProviderConfigurationAndFlowRemainingEdges(t *testing.T) {
 	if safe := providers.ListSafe(t.Context()); len(safe) != 4 {
 		t.Fatalf("configured provider list=%v", safe)
 	}
-	if _, err := flows.Start(t.Context(), "workspace-a", "unsupported", "GET", ""); err == nil {
+	if _, err := flows.Start(t.Context(), "tenant-a", "unsupported", "GET", ""); err == nil {
 		t.Fatal("unsupported provider flow started")
 	}
 	if _, err := flows.Start(t.Context(), "", "otp", "POST", "phone"); err == nil {
-		t.Fatal("OTP start with invalid workspace accepted")
+		t.Fatal("OTP start with invalid tenant accepted")
 	}
-	realOTP, err := flows.Start(t.Context(), "workspace-a", "otp", "POST", "+10000000002")
+	realOTP, err := flows.Start(t.Context(), "tenant-a", "otp", "POST", "+10000000002")
 	if err != nil || realOTP.Code == "" {
 		t.Fatalf("real OTP start=%+v err=%v", realOTP, err)
 	}
 	storedCode := auth.challenges[realOTP.State].Code
-	if _, err := flows.VerifyOTP(t.Context(), "workspace-a", "otp", realOTP.State, storedCode); err == nil {
+	if _, err := flows.VerifyOTP(t.Context(), "tenant-a", "otp", realOTP.State, storedCode); err == nil {
 		t.Fatal("OTP without linkable email unexpectedly completed login")
 	}
-	if _, err := flows.VerifyOTP(t.Context(), "workspace-a", "oidc", "state", "code"); err == nil {
+	if _, err := flows.VerifyOTP(t.Context(), "tenant-a", "oidc", "state", "code"); err == nil {
 		t.Fatal("OIDC provider accepted by OTP verifier")
 	}
-	started, err := flows.Start(t.Context(), "workspace-a", "saml", "GET", "")
+	started, err := flows.Start(t.Context(), "tenant-a", "saml", "GET", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "workspace-a", "saml", started.State); err != nil {
+	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "tenant-a", "saml", started.State); err != nil {
 		t.Fatalf("SAML callback challenge: %v", err)
 	}
-	mismatched, err := flows.Start(t.Context(), "workspace-a", "saml", "GET", "")
+	mismatched, err := flows.Start(t.Context(), "tenant-a", "saml", "GET", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	challenge := auth.challenges[mismatched.State]
 	challenge.RedirectURL = "https://unexpected.example/callback"
 	auth.challenges[mismatched.State] = challenge
-	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "workspace-a", "saml", mismatched.State); err == nil {
+	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "tenant-a", "saml", mismatched.State); err == nil {
 		t.Fatal("callback with mismatched redirect accepted")
 	}
 }
@@ -208,23 +208,23 @@ func (p authWritebackProbe) WriteAuthProviderExternalIdentity(context.Context, a
 	return p.err
 }
 
-func TestProviderCallbackWritebackAndSessionWorkspaceEdges(t *testing.T) {
+func TestProviderCallbackWritebackAndSessionTenantEdges(t *testing.T) {
 	auth, _, _ := newFaultAuthDomainService()
 	if _, err := auth.issueSession(t.Context(), "", identitymodel.IdentityUser{}); err == nil {
-		t.Fatal("session issued for invalid workspace")
+		t.Fatal("session issued for invalid tenant")
 	}
 	providers := NewAuthProviderDomainService(nil, false)
 	failure := errors.New("writeback failed")
 	flows := NewAuthProviderFlowDomainService(auth, providers, authWritebackProbe{err: failure})
 	config := authmodel.AuthProviderConfig{AutoCreateConfigured: true, AutoCreateUsers: true}
 	assertion := authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject", Email: "user@example.test"}
-	if _, err := flows.CompleteCallback(t.Context(), "workspace-a", config, assertion); !errors.Is(err, failure) {
+	if _, err := flows.CompleteCallback(t.Context(), "tenant-a", config, assertion); !errors.Is(err, failure) {
 		t.Fatalf("writeback failure=%v", err)
 	}
 	successFlows := NewAuthProviderFlowDomainService(auth, providers, authWritebackProbe{})
 	assertion.Subject = "success-subject"
 	assertion.Email = "success-writeback@example.test"
-	if _, err := successFlows.CompleteCallback(t.Context(), "workspace-a", config, assertion); err != nil {
+	if _, err := successFlows.CompleteCallback(t.Context(), "tenant-a", config, assertion); err != nil {
 		t.Fatalf("successful writeback callback: %v", err)
 	}
 }
@@ -245,17 +245,17 @@ func TestExternalIdentitySuccessAndValidationEdges(t *testing.T) {
 		{Subject: "subject"},
 		{Provider: "oidc"},
 	} {
-		if _, err := auth.ExternalLogin(t.Context(), "workspace-a", assertion, true); err == nil {
+		if _, err := auth.ExternalLogin(t.Context(), "tenant-a", assertion, true); err == nil {
 			t.Fatalf("invalid assertion accepted: %+v", assertion)
 		}
 	}
 	assertion := authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject", Email: "user@example.test", DisplayName: "User"}
-	if _, err := auth.ExternalLogin(t.Context(), "workspace-a", assertion, false); err == nil {
+	if _, err := auth.ExternalLogin(t.Context(), "tenant-a", assertion, false); err == nil {
 		t.Fatal("unlinked identity accepted without auto-create")
 	}
 	failingAuth, failingIdentities, _ := newFaultAuthDomainService()
 	failingIdentities.upsertUserErr = errors.New("create failed")
-	if _, err := failingAuth.ExternalLogin(t.Context(), "workspace-a", assertion, true); err == nil {
+	if _, err := failingAuth.ExternalLogin(t.Context(), "tenant-a", assertion, true); err == nil {
 		t.Fatal("external identity creation failure was ignored")
 	}
 
@@ -271,24 +271,24 @@ func TestExternalIdentitySuccessAndValidationEdges(t *testing.T) {
 
 	active := activeExternalIdentityUser("active", assertion.Email)
 	identities.users = []identitymodel.IdentityUser{active}
-	session, err := auth.ExternalLogin(t.Context(), "workspace-a", assertion, true)
+	session, err := auth.ExternalLogin(t.Context(), "tenant-a", assertion, true)
 	if err != nil || session.User.UserID != active.UserID || len(repository.accounts) != 1 {
 		t.Fatalf("verified-email login session=%+v accounts=%+v err=%v", session, repository.accounts, err)
 	}
 	repository.accounts = []identitymodel.IdentityExternalAccount{{ExternalAccountID: "linked", UserID: active.UserID, Provider: "oidc", ProviderSubject: "subject"}}
-	session, err = auth.ExternalLogin(t.Context(), "workspace-a", assertion, true)
+	session, err = auth.ExternalLogin(t.Context(), "tenant-a", assertion, true)
 	if err != nil || session.User.UserID != active.UserID {
 		t.Fatalf("linked login session=%+v err=%v", session, err)
 	}
 	identities.users[0].Status = identitymodel.IdentityStatusDisabled
-	if _, err := auth.ExternalLogin(t.Context(), "workspace-a", assertion, true); err == nil {
+	if _, err := auth.ExternalLogin(t.Context(), "tenant-a", assertion, true); err == nil {
 		t.Fatal("linked disabled identity accepted")
 	}
 
-	if _, err := auth.ListExternalAccounts(t.Context(), "workspace-a", ""); err == nil {
+	if _, err := auth.ListExternalAccounts(t.Context(), "tenant-a", ""); err == nil {
 		t.Fatal("external accounts listed without user")
 	}
-	if accounts, err := auth.ListExternalAccounts(t.Context(), "workspace-a", active.UserID); err != nil || len(accounts) == 0 {
+	if accounts, err := auth.ListExternalAccounts(t.Context(), "tenant-a", active.UserID); err != nil || len(accounts) == 0 {
 		t.Fatalf("external accounts=%+v err=%v", accounts, err)
 	}
 	identities.users = []identitymodel.IdentityUser{active}
@@ -300,45 +300,45 @@ func TestExternalIdentitySuccessAndValidationEdges(t *testing.T) {
 		{userID: active.UserID, assertion: authmodel.AuthExternalIdentityAssertion{Subject: "subject"}},
 		{userID: active.UserID, assertion: authmodel.AuthExternalIdentityAssertion{Provider: "oidc"}},
 	} {
-		if _, err := auth.BindExternalAccount(t.Context(), "workspace-a", test.userID, test.assertion); err == nil {
+		if _, err := auth.BindExternalAccount(t.Context(), "tenant-a", test.userID, test.assertion); err == nil {
 			t.Fatalf("invalid bind accepted: %+v", test)
 		}
 	}
-	if _, err := auth.BindExternalAccount(t.Context(), "workspace-a", "missing", assertion); err == nil {
+	if _, err := auth.BindExternalAccount(t.Context(), "tenant-a", "missing", assertion); err == nil {
 		t.Fatal("missing bind user accepted")
 	}
 	repository.accounts = []identitymodel.IdentityExternalAccount{{ExternalAccountID: "same", UserID: active.UserID, Provider: "oidc", ProviderSubject: "subject"}}
-	account, err := auth.BindExternalAccount(t.Context(), "workspace-a", active.UserID, assertion)
+	account, err := auth.BindExternalAccount(t.Context(), "tenant-a", active.UserID, assertion)
 	if err != nil || account.ExternalAccountID != "same" {
 		t.Fatalf("idempotent bind=%+v err=%v", account, err)
 	}
 	repository.accounts[0].UserID = "other"
-	if _, err := auth.BindExternalAccount(t.Context(), "workspace-a", active.UserID, assertion); err == nil {
+	if _, err := auth.BindExternalAccount(t.Context(), "tenant-a", active.UserID, assertion); err == nil {
 		t.Fatal("cross-user external account rebound")
 	}
 	repository.accounts = nil
 	newAssertion := assertion
 	newAssertion.Subject = "new-subject"
-	if account, err := auth.BindExternalAccount(t.Context(), "workspace-a", active.UserID, newAssertion); err != nil || account.ExternalAccountID == "" {
+	if account, err := auth.BindExternalAccount(t.Context(), "tenant-a", active.UserID, newAssertion); err != nil || account.ExternalAccountID == "" {
 		t.Fatalf("new external account=%+v err=%v", account, err)
 	}
 
 	removing := &removingAuthRepository{faultExternalAuthRepository: repository}
 	auth.identityStore = removing
 	for _, input := range [][3]string{{"", "oidc", "same"}, {active.UserID, "", "same"}, {active.UserID, "oidc", ""}} {
-		if err := auth.UnbindExternalAccount(t.Context(), "workspace-a", input[0], input[1], input[2]); err == nil {
+		if err := auth.UnbindExternalAccount(t.Context(), "tenant-a", input[0], input[1], input[2]); err == nil {
 			t.Fatalf("invalid unbind accepted: %v", input)
 		}
 	}
 	repository.accounts = []identitymodel.IdentityExternalAccount{{ExternalAccountID: "target", UserID: active.UserID, Provider: "other", ProviderSubject: "subject"}, {ExternalAccountID: "target", UserID: active.UserID, Provider: "oidc", ProviderSubject: "subject"}}
-	if err := auth.UnbindExternalAccount(t.Context(), "workspace-a", active.UserID, "oidc", "target"); err != nil || removing.removed != "target" {
+	if err := auth.UnbindExternalAccount(t.Context(), "tenant-a", active.UserID, "oidc", "target"); err != nil || removing.removed != "target" {
 		t.Fatalf("unbind removed=%q err=%v", removing.removed, err)
 	}
-	if err := auth.UnbindExternalAccount(t.Context(), "workspace-a", active.UserID, "oidc", "missing"); err == nil {
+	if err := auth.UnbindExternalAccount(t.Context(), "tenant-a", active.UserID, "oidc", "missing"); err == nil {
 		t.Fatal("missing external account unbound")
 	}
 	repository.accounts = []identitymodel.IdentityExternalAccount{{Provider: "other", ProviderSubject: "subject"}, {Provider: "oidc", ProviderSubject: "other"}, {Provider: "oidc", ProviderSubject: "subject"}}
-	if account, ok, err := auth.externalAccountByProviderSubject(t.Context(), "workspace-a", "oidc", "subject"); err != nil || !ok || account.Provider != "oidc" {
+	if account, ok, err := auth.externalAccountByProviderSubject(t.Context(), "tenant-a", "oidc", "subject"); err != nil || !ok || account.Provider != "oidc" {
 		t.Fatalf("external account lookup=%+v ok=%v err=%v", account, ok, err)
 	}
 }
@@ -412,7 +412,7 @@ func TestWeChatExternalLoginReusesOrphanAndSkipsBindingManagedDefaultRole(t *tes
 		Key: "member", Audience: identitymodel.IdentityRoleAudienceBusiness, RequiredBindingKey: "member", AssignmentMode: identitymodel.IdentityRoleAssignmentSystemManaged,
 	}
 
-	session, err := auth.ExternalLoginWithPolicy(t.Context(), "workspace-primary", assertion, authmodel.AuthExternalLoginPolicy{AutoCreateUsers: true, DefaultRoleKey: "member"})
+	session, err := auth.ExternalLoginWithPolicy(t.Context(), "tenant-primary", assertion, authmodel.AuthExternalLoginPolicy{AutoCreateUsers: true, DefaultRoleKey: "member"})
 	if err != nil {
 		t.Fatalf("recover verified wechat login: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestWeChatExternalLoginReusesOrphanAndSkipsBindingManagedDefaultRole(t *tes
 	if err != nil || claims.AuthenticatedProvider != "wechat_mini_program" || claims.ProviderSubject != "open-id" || !authMethodPresent(claims.AuthenticationMethods, "wechat_mini_program") {
 		t.Fatalf("wechat session claims=%+v err=%v", claims, err)
 	}
-	refreshed, err := auth.Refresh(t.Context(), "workspace-primary", session.RefreshToken)
+	refreshed, err := auth.Refresh(t.Context(), "tenant-primary", session.RefreshToken)
 	if err != nil {
 		t.Fatalf("refresh wechat session: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestLinkedExternalLoginBackfillsOnlySafeDefaultRole(t *testing.T) {
 		policy := authmodel.AuthExternalLoginPolicy{DefaultRoleKey: "default-role"}
 		assertion := authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject"}
 		for range 2 {
-			if _, err := auth.ExternalLoginWithPolicy(t.Context(), "workspace-primary", assertion, policy); err != nil {
+			if _, err := auth.ExternalLoginWithPolicy(t.Context(), "tenant-primary", assertion, policy); err != nil {
 				t.Fatalf("linked login: %v", err)
 			}
 		}
@@ -469,7 +469,7 @@ func TestLinkedExternalLoginBackfillsOnlySafeDefaultRole(t *testing.T) {
 	} {
 		t.Run(name+" is denied", func(t *testing.T) {
 			auth, identities, _ := newFixture(definition)
-			if _, err := auth.ExternalLoginWithPolicy(t.Context(), "workspace-primary", authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject"}, authmodel.AuthExternalLoginPolicy{DefaultRoleKey: "default-role"}); err != nil {
+			if _, err := auth.ExternalLoginWithPolicy(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject"}, authmodel.AuthExternalLoginPolicy{DefaultRoleKey: "default-role"}); err != nil {
 				t.Fatalf("linked login with denied default role: %v", err)
 			}
 			if len(identities.roleAssignments) != 0 {
@@ -483,7 +483,7 @@ func TestLinkedExternalLoginBackfillsOnlySafeDefaultRole(t *testing.T) {
 			Key: "default-role", AssignmentMode: identitymodel.IdentityRoleAssignmentManual,
 			Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskNormal,
 		})
-		if _, err := auth.ExternalLoginWithPolicy(t.Context(), "workspace-primary", authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject"}, authmodel.AuthExternalLoginPolicy{DefaultRoleKey: "default-role"}); err != nil {
+		if _, err := auth.ExternalLoginWithPolicy(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject"}, authmodel.AuthExternalLoginPolicy{DefaultRoleKey: "default-role"}); err != nil {
 			t.Fatalf("linked login with exact-permission default role: %v", err)
 		}
 		if len(identities.roleAssignments) != 1 {
@@ -505,34 +505,34 @@ func TestProviderFlowErrorAndNoWritebackEdges(t *testing.T) {
 	auth, _, _ := newFaultAuthDomainService()
 	providers := NewAuthProviderDomainService([]map[string]any{{"key": "otp", "type": "otp", "enabled": true}, {"key": "saml", "type": "saml", "enabled": true}}, false)
 	flows := NewAuthProviderFlowDomainService(auth, providers)
-	if _, err := flows.VerifyOTP(t.Context(), "workspace-a", "missing", "state", "code"); err == nil {
+	if _, err := flows.VerifyOTP(t.Context(), "tenant-a", "missing", "state", "code"); err == nil {
 		t.Fatal("missing OTP provider accepted")
 	}
-	if _, err := flows.VerifyOTP(t.Context(), "workspace-a", "otp", "missing", "code"); err == nil {
+	if _, err := flows.VerifyOTP(t.Context(), "tenant-a", "otp", "missing", "code"); err == nil {
 		t.Fatal("missing OTP state accepted")
 	}
-	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "workspace-a", "missing", "state"); err == nil {
+	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "tenant-a", "missing", "state"); err == nil {
 		t.Fatal("missing callback provider accepted")
 	}
-	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "workspace-a", "otp", "state"); err == nil {
+	if _, _, err := flows.ConsumeCallbackChallenge(t.Context(), "tenant-a", "otp", "state"); err == nil {
 		t.Fatal("OTP callback accepted")
 	}
-	if _, err := flows.CompleteCallback(t.Context(), "workspace-a", authmodel.AuthProviderConfig{}, authmodel.AuthExternalIdentityAssertion{}); err == nil {
+	if _, err := flows.CompleteCallback(t.Context(), "tenant-a", authmodel.AuthProviderConfig{}, authmodel.AuthExternalIdentityAssertion{}); err == nil {
 		t.Fatal("invalid callback assertion completed")
 	}
 	config := authmodel.AuthProviderConfig{AutoCreateConfigured: true, AutoCreateUsers: true}
 	assertion := authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject", Email: "success@example.test"}
-	if _, err := flows.CompleteCallback(t.Context(), "workspace-a", config, assertion); err != nil {
+	if _, err := flows.CompleteCallback(t.Context(), "tenant-a", config, assertion); err != nil {
 		t.Fatalf("callback without writeback: %v", err)
 	}
-	if _, err := flows.ExchangeAndCompleteCallback(t.Context(), "workspace-a", "saml", "missing", authmodel.AuthProviderCallbackInput{}, assertionAdapter{}); err == nil {
+	if _, err := flows.ExchangeAndCompleteCallback(t.Context(), "tenant-a", "saml", "missing", authmodel.AuthProviderCallbackInput{}, assertionAdapter{}); err == nil {
 		t.Fatal("invalid callback state exchanged")
 	}
-	started, err := auth.BeginSAMLLogin(t.Context(), "workspace-a", "saml", "", "", "")
+	started, err := auth.BeginSAMLLogin(t.Context(), "tenant-a", "saml", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := flows.ExchangeAndCompleteCallback(t.Context(), "workspace-a", "saml", started.State, authmodel.AuthProviderCallbackInput{}, assertionAdapter{assertion: authmodel.AuthExternalIdentityAssertion{}}); err == nil {
+	if _, err := flows.ExchangeAndCompleteCallback(t.Context(), "tenant-a", "saml", started.State, authmodel.AuthProviderCallbackInput{}, assertionAdapter{assertion: authmodel.AuthExternalIdentityAssertion{}}); err == nil {
 		t.Fatal("invalid exchanged assertion completed")
 	}
 }

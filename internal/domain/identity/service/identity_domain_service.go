@@ -22,7 +22,7 @@ type IdentityDomainService struct {
 	guardrails          map[string]identitymodel.IdentityGuardrailPolicy
 	authorizationMu     *sync.RWMutex
 	validation          *IdentityConfigurationDomainService
-	workspace           string
+	tenant              string
 	bindingEligibility  IdentityRoleBindingEligibilityResolver
 	businessProfiles    IdentityBusinessProfileResolver
 }
@@ -80,16 +80,16 @@ type IdentityBusinessProfileResolver interface {
 	ResolveIdentityBusinessProfiles(context.Context, string, string) ([]IdentityBusinessProfile, error)
 }
 
-// ForWorkspace returns an immutable workspace-scoped service view. Repository
+// ForTenant returns an immutable tenant-scoped service view. Repository
 // calls from an unscoped service are rejected by the repository contract.
-func (s *IdentityDomainService) ForWorkspace(workspaceID string) (*IdentityDomainService, error) {
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+func (s *IdentityDomainService) ForTenant(tenantID string) (*IdentityDomainService, error) {
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
 	clone := *s
-	clone.workspace = workspace.String()
-	clone.validation = s.validation.ForWorkspace(workspace.String())
+	clone.tenant = tenant.String()
+	clone.validation = s.validation.ForTenant(tenant.String())
 	return &clone, nil
 }
 
@@ -110,8 +110,8 @@ type businessProfileBindingEligibility struct {
 	resolver IdentityBusinessProfileResolver
 }
 
-func (r businessProfileBindingEligibility) IdentityRoleBindingActive(ctx context.Context, workspaceID, bindingKey, profileID, userID string) (bool, error) {
-	profiles, err := r.resolver.ResolveIdentityBusinessProfiles(ctx, workspaceID, userID)
+func (r businessProfileBindingEligibility) IdentityRoleBindingActive(ctx context.Context, tenantID, bindingKey, profileID, userID string) (bool, error) {
+	profiles, err := r.resolver.ResolveIdentityBusinessProfiles(ctx, tenantID, userID)
 	if err != nil {
 		return false, err
 	}
@@ -274,11 +274,11 @@ func (s *IdentityDomainService) Repository() identityrepository.IdentityReposito
 	return s.repo
 }
 
-func (s *IdentityDomainService) WorkspaceID() string {
+func (s *IdentityDomainService) TenantID() string {
 	if s == nil {
 		return ""
 	}
-	return s.workspace
+	return s.tenant
 }
 
 func (s *IdentityDomainService) PermissionDefinitions() map[string]identitymodel.IdentityPermissionDefinition {
@@ -288,15 +288,15 @@ func (s *IdentityDomainService) PermissionDefinitions() map[string]identitymodel
 	return s.permissionSource.PermissionDefinitions()
 }
 
-// withWorkspacePermissions pins the catalog for a complete principal resolution.
-func (s *IdentityDomainService) withWorkspacePermissions(ctx context.Context) (*IdentityDomainService, error) {
+// withTenantPermissions pins the catalog for a complete principal resolution.
+func (s *IdentityDomainService) withTenantPermissions(ctx context.Context) (*IdentityDomainService, error) {
 	source, ok := s.permissionSource.(interface {
-		WorkspacePermissionDefinitions(context.Context, string) (map[string]identitymodel.IdentityPermissionDefinition, error)
+		TenantPermissionDefinitions(context.Context, string) (map[string]identitymodel.IdentityPermissionDefinition, error)
 	})
 	if !ok {
 		return s, nil
 	}
-	definitions, err := source.WorkspacePermissionDefinitions(ctx, s.workspace)
+	definitions, err := source.TenantPermissionDefinitions(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +314,7 @@ func (s *IdentityDomainService) ReplacePermissionDefinitions(permissions []ident
 }
 
 func (s *IdentityDomainService) ListPermissions(ctx context.Context) []identitymodel.IdentityPermissionDefinition {
-	scoped, err := s.withWorkspacePermissions(ctx)
+	scoped, err := s.withTenantPermissions(ctx)
 	if err != nil {
 		return nil
 	}
@@ -329,7 +329,7 @@ func (s *IdentityDomainService) ListPermissions(ctx context.Context) []identitym
 }
 
 func (s *IdentityDomainService) ListMenus(ctx context.Context) ([]identitymodel.IdentityMenu, error) {
-	return s.repo.ListIdentityMenus(ctx, s.workspace)
+	return s.repo.ListIdentityMenus(ctx, s.tenant)
 }
 
 func (s *IdentityDomainService) EffectiveMenus(ctx context.Context, userID string) ([]identitymodel.IdentityMenu, error) {
@@ -348,7 +348,7 @@ func (s *IdentityDomainService) EffectiveMenus(ctx context.Context, userID strin
 	if len(roleIDs) == 0 {
 		return []identitymodel.IdentityMenu{}, nil
 	}
-	menus, err := s.repo.ListIdentityMenus(ctx, s.workspace)
+	menus, err := s.repo.ListIdentityMenus(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +384,7 @@ func (s *IdentityDomainService) EffectiveMenus(ctx context.Context, userID strin
 		}
 	}
 	for roleID := range roleIDs {
-		assignments, err := s.repo.ListIdentityRoleMenuAssignments(ctx, s.workspace, roleID)
+		assignments, err := s.repo.ListIdentityRoleMenuAssignments(ctx, s.tenant, roleID)
 		if err != nil {
 			return nil, err
 		}

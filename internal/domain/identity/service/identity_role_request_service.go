@@ -11,7 +11,7 @@ import (
 )
 
 func (s *IdentityDomainService) listRequestableRoles(ctx context.Context) ([]identitymodel.IdentityRole, error) {
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -75,11 +75,11 @@ func (s *IdentityDomainService) CreateRoleRequest(ctx context.Context, request i
 	request.ProviderSubject = strings.TrimSpace(request.ProviderSubject)
 	request.Status = valueOrDefault(strings.TrimSpace(request.Status), "pending")
 	request.Reason = strings.TrimSpace(request.Reason)
-	return s.repo.CreateIdentityRoleRequest(ctx, s.workspace, request)
+	return s.repo.CreateIdentityRoleRequest(ctx, s.tenant, request)
 }
 
 func (s *IdentityDomainService) ListRoleRequests(ctx context.Context, status string, userID string) ([]identitymodel.IdentityRoleRequest, error) {
-	return s.repo.ListIdentityRoleRequests(ctx, s.workspace, strings.TrimSpace(status), strings.TrimSpace(userID))
+	return s.repo.ListIdentityRoleRequests(ctx, s.tenant, strings.TrimSpace(status), strings.TrimSpace(userID))
 }
 
 func (s *IdentityDomainService) ListRoleRequestsWithinDataScope(ctx context.Context, status string, userID string, actor identitymodel.Principal, permissionKey string) ([]identitymodel.IdentityRoleRequest, error) {
@@ -87,7 +87,7 @@ func (s *IdentityDomainService) ListRoleRequestsWithinDataScope(ctx context.Cont
 	if !ok {
 		return nil, internalError("identity role request data-scope repository unavailable", nil)
 	}
-	return repository.ListIdentityRoleRequestsWithinDataScope(ctx, s.workspace, strings.TrimSpace(status), strings.TrimSpace(userID), identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey))
+	return repository.ListIdentityRoleRequestsWithinDataScope(ctx, s.tenant, strings.TrimSpace(status), strings.TrimSpace(userID), identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey))
 }
 
 func (s *IdentityDomainService) ApproveRoleRequest(ctx context.Context, requestID string, reviewerID string, note string, reviewer ...identitymodel.Principal) (identitymodel.IdentityRoleRequest, error) {
@@ -164,17 +164,17 @@ func (s *IdentityDomainService) ApproveRoleRequest(ctx context.Context, requestI
 		}
 		currentAssignments, err = assignmentRepository.ListIdentityUserRoleAssignmentsWithinDataScope(
 			ctx,
-			s.workspace,
+			s.tenant,
 			request.UserID,
 			identitycontract.IdentityPermissionDataScopeFilter(reviewer[0], identitycontract.IdentityRoleRequestsApprovePermission),
 		)
 	} else {
-		currentAssignments, err = s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, request.UserID)
+		currentAssignments, err = s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, request.UserID)
 	}
 	if err != nil {
 		return identitymodel.IdentityRoleRequest{}, err
 	}
-	allRoles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	allRoles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityRoleRequest{}, err
 	}
@@ -207,7 +207,7 @@ func (s *IdentityDomainService) ApproveRoleRequest(ctx context.Context, requestI
 		if !available {
 			return identitymodel.IdentityRoleRequest{}, internalError("scoped role request atomic decision repository unavailable", nil)
 		}
-		updated, decisionErr := decisionRepository.ApplyIdentityRoleRequestDecisionWithinDataScope(ctx, s.workspace, request, assignments, "pending", identitycontract.IdentityPermissionDataScopeFilter(reviewer[0], identitycontract.IdentityRoleRequestsApprovePermission))
+		updated, decisionErr := decisionRepository.ApplyIdentityRoleRequestDecisionWithinDataScope(ctx, s.tenant, request, assignments, "pending", identitycontract.IdentityPermissionDataScopeFilter(reviewer[0], identitycontract.IdentityRoleRequestsApprovePermission))
 		if decisionErr != nil {
 			return identitymodel.IdentityRoleRequest{}, decisionErr
 		}
@@ -219,7 +219,7 @@ func (s *IdentityDomainService) ApproveRoleRequest(ctx context.Context, requestI
 		if !available {
 			return identitymodel.IdentityRoleRequest{}, internalError("role request atomic decision repository unavailable", nil)
 		}
-		if err := decisionRepository.ApplyIdentityRoleRequestDecision(ctx, s.workspace, request, assignments, "pending"); err != nil {
+		if err := decisionRepository.ApplyIdentityRoleRequestDecision(ctx, s.tenant, request, assignments, "pending"); err != nil {
 			return identitymodel.IdentityRoleRequest{}, err
 		}
 	}
@@ -263,7 +263,7 @@ func (s *IdentityDomainService) rejectRoleRequest(ctx context.Context, requestID
 		if !available {
 			return identitymodel.IdentityRoleRequest{}, internalError("scoped role request atomic decision repository unavailable", nil)
 		}
-		updated, decisionErr := decisionRepository.ApplyIdentityRoleRequestDecisionWithinDataScope(ctx, s.workspace, request, nil, "pending", identitycontract.IdentityPermissionDataScopeFilter(*reviewer, identitycontract.IdentityRoleRequestsRejectPermission))
+		updated, decisionErr := decisionRepository.ApplyIdentityRoleRequestDecisionWithinDataScope(ctx, s.tenant, request, nil, "pending", identitycontract.IdentityPermissionDataScopeFilter(*reviewer, identitycontract.IdentityRoleRequestsRejectPermission))
 		if decisionErr != nil {
 			return identitymodel.IdentityRoleRequest{}, decisionErr
 		}
@@ -275,7 +275,7 @@ func (s *IdentityDomainService) rejectRoleRequest(ctx context.Context, requestID
 		if !available {
 			return identitymodel.IdentityRoleRequest{}, internalError("role request atomic decision repository unavailable", nil)
 		}
-		if err := decisionRepository.ApplyIdentityRoleRequestDecision(ctx, s.workspace, request, nil, "pending"); err != nil {
+		if err := decisionRepository.ApplyIdentityRoleRequestDecision(ctx, s.tenant, request, nil, "pending"); err != nil {
 			return identitymodel.IdentityRoleRequest{}, err
 		}
 	}
@@ -287,7 +287,7 @@ func (s *IdentityDomainService) roleRequestByID(ctx context.Context, requestID s
 	if requestID == "" {
 		return identitymodel.IdentityRoleRequest{}, false, nil
 	}
-	requests, err := s.repo.ListIdentityRoleRequests(ctx, s.workspace, "", "")
+	requests, err := s.repo.ListIdentityRoleRequests(ctx, s.tenant, "", "")
 	if err != nil {
 		return identitymodel.IdentityRoleRequest{}, false, err
 	}
@@ -346,7 +346,7 @@ func (s *IdentityDomainService) identityPrivilegedAutoAssignableRole(role identi
 }
 
 func (s *IdentityDomainService) RoleByID(ctx context.Context, roleID string) (identitymodel.IdentityRole, bool, error) {
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityRole{}, false, err
 	}

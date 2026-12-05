@@ -33,7 +33,7 @@ func TestIdentityDirectAuthoringPrimitiveEdges(t *testing.T) {
 		{name: "failure", err: expectedErr},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-1"}
+			principal := identitymodel.Principal{Known: true, TenantID: "tenant-1"}
 			result, err := handler.executeIdentityAuthoringUpsert(
 				context.Background(), "identity.role", "role-1", "", "", "", nil,
 				principal,
@@ -50,15 +50,15 @@ func TestIdentityDirectAuthoringPrimitiveEdges(t *testing.T) {
 	}
 }
 
-func TestIdentityAuthoringScopeAllowedRequiresKnownWorkspace(t *testing.T) {
+func TestIdentityAuthoringScopeAllowedRequiresKnownTenant(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		principal identitymodel.Principal
 		wantErr   bool
 	}{
-		{name: "unknown", principal: identitymodel.Principal{WorkspaceID: "workspace-1"}, wantErr: true},
-		{name: "missing workspace", principal: identitymodel.Principal{Known: true}, wantErr: true},
-		{name: "allowed", principal: identitymodel.Principal{Known: true, WorkspaceID: "workspace-1"}},
+		{name: "unknown", principal: identitymodel.Principal{TenantID: "tenant-1"}, wantErr: true},
+		{name: "missing tenant", principal: identitymodel.Principal{Known: true}, wantErr: true},
+		{name: "allowed", principal: identitymodel.Principal{Known: true, TenantID: "tenant-1"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := identityAuthoringScopeAllowed(test.principal)
@@ -79,7 +79,7 @@ func TestIdentityDirectAuthoringCurrentStateEdges(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			handler, _ := newIdentityHTTPHandler(&identityHTTPRepository{})
-			principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "builder"}
+			principal := identitymodel.Principal{Known: true, TenantID: "tenant-1", UserID: "builder"}
 			_, err := handler.executeIdentityAuthoringUpsert(
 				context.Background(), "identity.role", "role-1", "task-1", "key-"+test.name, "empty", map[string]any{"id": "role-1"},
 				principal, test.current, func(context.Context) (any, error) { return "unexpected", nil },

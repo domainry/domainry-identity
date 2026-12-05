@@ -15,12 +15,12 @@ type mutationFenceStub struct {
 	err    error
 }
 
-type workspaceResolverStub struct {
-	resolved identitysdk.WorkspaceID
+type tenantResolverStub struct {
+	resolved identitysdk.TenantID
 	err      error
 }
 
-func (stub workspaceResolverStub) ResolveWorkspace(context.Context, identitysdk.WorkspaceID) (identitysdk.WorkspaceID, error) {
+func (stub tenantResolverStub) ResolveTenant(context.Context, identitysdk.TenantID) (identitysdk.TenantID, error) {
 	return stub.resolved, stub.err
 }
 
@@ -32,31 +32,31 @@ func (stub mutationFenceStub) IdentityWritesFrozen(context.Context, string) (boo
 }
 
 type loginTransactionStub struct {
-	workspaceID string
-	found       bool
-	err         error
+	tenantID string
+	found    bool
+	err      error
 }
 
-func (stub loginTransactionStub) FederatedLoginWorkspace(context.Context, string, string, time.Time) (string, bool, error) {
-	return stub.workspaceID, stub.found, stub.err
+func (stub loginTransactionStub) FederatedLoginTenant(context.Context, string, string, time.Time) (string, bool, error) {
+	return stub.tenantID, stub.found, stub.err
 }
 
 type fixedSDKClock struct{ now time.Time }
 
 func (clock fixedSDKClock) Now() time.Time { return clock.now }
 
-func TestSDKMutationFenceFailsClosedForFrozenAndUnavailableWorkspaces(t *testing.T) {
+func TestSDKMutationFenceFailsClosedForFrozenAndUnavailableTenants(t *testing.T) {
 	for name, fixture := range map[string]struct {
 		fence mutationFenceStub
 		code  string
 		class identitysdk.ErrorClass
 	}{
-		"frozen":      {fence: mutationFenceStub{frozen: true}, code: "identity.workspace_writes_frozen", class: identitysdk.ErrorClassConflict},
+		"frozen":      {fence: mutationFenceStub{frozen: true}, code: "identity.tenant_writes_frozen", class: identitysdk.ErrorClassConflict},
 		"unavailable": {fence: mutationFenceStub{err: errors.New("database unavailable")}, code: "identity.write_fence_unavailable", class: identitysdk.ErrorClassUnavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
 			binding := &sdkBinding{mutationFence: fixture.fence}
-			err := binding.requireMutableWorkspace(t.Context(), "workspace-a")
+			err := binding.requireMutableTenant(t.Context(), "tenant-a")
 			var sdkError *identitysdk.Error
 			if !errors.As(err, &sdkError) || sdkError.Code != fixture.code || sdkError.Class != fixture.class {
 				t.Fatalf("error=%#v", err)
@@ -65,26 +65,26 @@ func TestSDKMutationFenceFailsClosedForFrozenAndUnavailableWorkspaces(t *testing
 	}
 }
 
-func TestSDKWorkspaceResolutionDistinguishesOutageFromCredentialMismatch(t *testing.T) {
+func TestSDKTenantResolutionDistinguishesOutageFromCredentialMismatch(t *testing.T) {
 	for name, fixture := range map[string]struct {
-		resolver workspaceResolverStub
+		resolver tenantResolverStub
 		code     string
 		class    identitysdk.ErrorClass
 	}{
 		"unavailable": {
-			resolver: workspaceResolverStub{err: errors.New("database unavailable")},
-			code:     "identity.workspace_resolution_unavailable",
+			resolver: tenantResolverStub{err: errors.New("database unavailable")},
+			code:     "identity.tenant_resolution_unavailable",
 			class:    identitysdk.ErrorClassUnavailable,
 		},
 		"mismatch": {
-			resolver: workspaceResolverStub{resolved: "workspace-b"},
+			resolver: tenantResolverStub{resolved: "tenant-b"},
 			code:     "auth.invalid_credentials",
 			class:    identitysdk.ErrorClassForbidden,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			binding := &sdkBinding{workspaceResolver: fixture.resolver, mutationFence: mutationFenceStub{}}
-			err := binding.requireMutableWorkspace(t.Context(), "workspace-a")
+			binding := &sdkBinding{tenantResolver: fixture.resolver, mutationFence: mutationFenceStub{}}
+			err := binding.requireMutableTenant(t.Context(), "tenant-a")
 			var sdkError *identitysdk.Error
 			if !errors.As(err, &sdkError) || sdkError.Code != fixture.code || sdkError.Class != fixture.class {
 				t.Fatalf("error=%#v", err)
@@ -93,29 +93,29 @@ func TestSDKWorkspaceResolutionDistinguishesOutageFromCredentialMismatch(t *test
 	}
 }
 
-func TestFederatedLoginFenceResolvesOnlyTheOpaqueStatesWorkspace(t *testing.T) {
+func TestFederatedLoginFenceResolvesOnlyTheOpaqueStatesTenant(t *testing.T) {
 	now := time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)
 	binding := &sdkBinding{
 		clock:             fixedSDKClock{now: now},
-		loginTransactions: loginTransactionStub{workspaceID: "workspace-b", found: true},
+		loginTransactions: loginTransactionStub{tenantID: "tenant-b", found: true},
 	}
-	workspaceID, err := binding.federatedLoginWorkspace(t.Context(), "oidc", "opaque-state")
-	if err != nil || workspaceID != "workspace-b" {
-		t.Fatalf("workspace=%q err=%v", workspaceID, err)
+	tenantID, err := binding.federatedLoginTenant(t.Context(), "oidc", "opaque-state")
+	if err != nil || tenantID != "tenant-b" {
+		t.Fatalf("tenant=%q err=%v", tenantID, err)
 	}
 	binding.loginTransactions = loginTransactionStub{}
-	if _, err := binding.federatedLoginWorkspace(t.Context(), "oidc", "unknown"); err == nil {
+	if _, err := binding.federatedLoginTenant(t.Context(), "oidc", "unknown"); err == nil {
 		t.Fatal("unknown federated-login state was accepted")
 	}
 }
 
-func TestFederatedLoginContextCarriesTheWorkspaceResolvedFromOpaqueState(t *testing.T) {
+func TestFederatedLoginContextCarriesTheTenantResolvedFromOpaqueState(t *testing.T) {
 	binding := &sdkBinding{
 		clock:             fixedSDKClock{now: time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)},
-		loginTransactions: loginTransactionStub{workspaceID: "workspace-b", found: true},
+		loginTransactions: loginTransactionStub{tenantID: "tenant-b", found: true},
 	}
-	ctx, workspaceID, err := binding.federatedLoginContext(t.Context(), "oidc", "opaque-state")
-	if err != nil || workspaceID != "workspace-b" || requestcontext.WorkspaceID(ctx) != "workspace-b" {
-		t.Fatalf("workspace=%q context_workspace=%q err=%v", workspaceID, requestcontext.WorkspaceID(ctx), err)
+	ctx, tenantID, err := binding.federatedLoginContext(t.Context(), "oidc", "opaque-state")
+	if err != nil || tenantID != "tenant-b" || requestcontext.TenantID(ctx) != "tenant-b" {
+		t.Fatalf("tenant=%q context_tenant=%q err=%v", tenantID, requestcontext.TenantID(ctx), err)
 	}
 }

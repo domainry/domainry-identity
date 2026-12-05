@@ -82,7 +82,7 @@ func TestEveryStandaloneIdentityTableHasOneOwnerAndMigrationDisposition(t *testi
 		}
 		actual = append(actual, table)
 		actualSet[table] = true
-		for _, retired := range []string{"directory", "surface", "business_workspace", "tenant_admin", "portal"} {
+		for _, retired := range []string{"directory", "surface", "business_tenant", "tenant_admin", "portal"} {
 			if strings.Contains(table, retired) {
 				t.Errorf("fresh Identity schema retains retired table %q", table)
 			}
@@ -123,7 +123,7 @@ func TestEveryStandaloneIdentityTableHasOneOwnerAndMigrationDisposition(t *testi
 				_ = columnRows.Close()
 				t.Fatal(err)
 			}
-			for _, retired := range []string{"directory", "surface", "business_workspace", "tenant_admin", "portal"} {
+			for _, retired := range []string{"directory", "surface", "business_tenant", "tenant_admin", "portal"} {
 				if strings.Contains(strings.ToLower(column), retired) {
 					t.Errorf("fresh Identity table %q retains retired column %q", table, column)
 				}
@@ -180,7 +180,7 @@ func TestIdentitySchemaOwnershipMatchesFreshPhysicalPrimaryKeys(t *testing.T) {
 	}
 }
 
-func TestSCIMSchemaOwnershipUsesWorkspaceScopedNaturalKeys(t *testing.T) {
+func TestSCIMSchemaOwnershipUsesTenantScopedNaturalKeys(t *testing.T) {
 	tables := map[string]schemaownership.Table{}
 	for _, table := range identityschema.SchemaOwnership() {
 		tables[table.Name] = table
@@ -189,9 +189,9 @@ func TestSCIMSchemaOwnershipUsesWorkspaceScopedNaturalKeys(t *testing.T) {
 		kind      schemaownership.TableKind
 		uniqueKey string
 	}{
-		"_identity_scim_group_members": {kind: schemaownership.KindRelation, uniqueKey: "workspace_id,group_id,user_id"},
-		"_identity_scim_groups":        {kind: schemaownership.KindState, uniqueKey: "workspace_id,group_id"},
-		"_identity_scim_users":         {kind: schemaownership.KindState, uniqueKey: "workspace_id,user_id"},
+		"_identity_scim_group_members": {kind: schemaownership.KindRelation, uniqueKey: "tenant_id,group_id,user_id"},
+		"_identity_scim_groups":        {kind: schemaownership.KindState, uniqueKey: "tenant_id,group_id"},
+		"_identity_scim_users":         {kind: schemaownership.KindState, uniqueKey: "tenant_id,user_id"},
 	} {
 		table, found := tables[name]
 		if !found {

@@ -22,7 +22,7 @@ const (
 )
 
 type IdentityProfileBinding struct {
-	WorkspaceID       string                       `json:"workspace_id"`
+	TenantID          string                       `json:"tenant_id"`
 	BindingKey        string                       `json:"binding_key"`
 	ObjectKey         string                       `json:"object_key"`
 	ProfileID         string                       `json:"profile_id"`
@@ -36,7 +36,7 @@ type IdentityProfileBinding struct {
 }
 
 type IdentityProfileBindingMutation struct {
-	WorkspaceID          string                          `json:"workspace_id"`
+	TenantID             string                          `json:"tenant_id"`
 	BindingKey           string                          `json:"binding_key"`
 	ObjectKey            string                          `json:"object_key"`
 	ProfileID            string                          `json:"profile_id"`
@@ -61,7 +61,7 @@ type IdentityProfileBindingMutation struct {
 
 type IdentityProfileBindingReceipt struct {
 	OperationID        string                          `json:"operation_id"`
-	WorkspaceID        string                          `json:"workspace_id"`
+	TenantID           string                          `json:"tenant_id"`
 	BindingKey         string                          `json:"binding_key"`
 	ObjectKey          string                          `json:"object_key"`
 	ProfileID          string                          `json:"profile_id"`
@@ -77,7 +77,7 @@ type IdentityProfileBindingEvent struct {
 	AuditEventID   string                          `json:"audit_event_id"`
 	OperationID    string                          `json:"-"`
 	CausationID    string                          `json:"-"`
-	WorkspaceID    string                          `json:"workspace_id"`
+	TenantID       string                          `json:"tenant_id"`
 	BindingKey     string                          `json:"binding_key"`
 	ObjectKey      string                          `json:"object_key"`
 	ProfileID      string                          `json:"profile_id"`

@@ -12,10 +12,10 @@ import (
 )
 
 type identityScopedSessionRevoker struct {
-	workspaceID string
-	userID      string
-	count       int
-	err         error
+	tenantID string
+	userID   string
+	count    int
+	err      error
 }
 
 type identityScopedDeletionInspector struct {
@@ -42,8 +42,8 @@ func (i *identityScopedDeletionInspector) InspectIdentityUserDeletion(context.Co
 	return i.inspection, i.err
 }
 
-func (r *identityScopedSessionRevoker) ForceLogoutUser(_ context.Context, workspaceID, userID string) (int, error) {
-	r.workspaceID, r.userID = workspaceID, userID
+func (r *identityScopedSessionRevoker) ForceLogoutUser(_ context.Context, tenantID, userID string) (int, error) {
+	r.tenantID, r.userID = tenantID, userID
 	return r.count, r.err
 }
 
@@ -147,27 +147,27 @@ func identityScopedCalls(service *IdentityApplicationService) []struct {
 	}
 }
 
-func TestIdentityScopedMethodsRejectMissingWorkspace(t *testing.T) {
+func TestIdentityScopedMethodsRejectMissingTenant(t *testing.T) {
 	service := NewIdentityApplicationService(&identityScopedRepository{}, nil)
 	for _, test := range identityScopedCalls(service) {
 		t.Run(test.name, func(t *testing.T) {
-			if code := apperror.CodeOf(test.call(t.Context())); code != "backend.workspace_scope_required" {
+			if code := apperror.CodeOf(test.call(t.Context())); code != "backend.tenant_scope_required" {
 				t.Fatalf("code=%q", code)
 			}
 		})
 	}
 }
 
-func TestIdentityScopedMethodsDelegateWithinWorkspace(t *testing.T) {
+func TestIdentityScopedMethodsDelegateWithinTenant(t *testing.T) {
 	repository := &identityScopedRepository{}
 	service := NewIdentityApplicationService(repository, nil)
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	for _, test := range identityScopedCalls(service) {
 		t.Run(test.name, func(t *testing.T) {
 			// Domain validation/not-found outcomes are allowed here; this test owns
-			// only the Application wrapper's workspace scoping and delegation.
-			if err := test.call(ctx); err != nil && apperror.CodeOf(err) == "backend.workspace_scope_required" {
-				t.Fatalf("valid workspace was rejected: %v", err)
+			// only the Application wrapper's tenant scoping and delegation.
+			if err := test.call(ctx); err != nil && apperror.CodeOf(err) == "backend.tenant_scope_required" {
+				t.Fatalf("valid tenant was rejected: %v", err)
 			}
 		})
 	}
@@ -177,12 +177,12 @@ func TestDisableUserOwnsAccountSecurityOrchestration(t *testing.T) {
 	service := NewIdentityApplicationService(&identityScopedRepository{
 		users: []identitymodel.IdentityUser{{UserID: "user-1", Status: identitymodel.IdentityStatusActive}},
 	}, nil)
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	revoker := &identityScopedSessionRevoker{count: 3}
 
 	count, err := service.DisableUser(ctx, " user-1 ", revoker)
-	if err != nil || count != 3 || revoker.workspaceID != "workspace-a" || revoker.userID != "user-1" {
-		t.Fatalf("count=%d workspace=%q user=%q err=%v", count, revoker.workspaceID, revoker.userID, err)
+	if err != nil || count != 3 || revoker.tenantID != "tenant-a" || revoker.userID != "user-1" {
+		t.Fatalf("count=%d tenant=%q user=%q err=%v", count, revoker.tenantID, revoker.userID, err)
 	}
 }
 
@@ -190,10 +190,10 @@ func TestDisableUserRejectsMissingScopeOrSessionRevokerAndPropagatesFailure(t *t
 	service := NewIdentityApplicationService(&identityScopedRepository{
 		users: []identitymodel.IdentityUser{{UserID: "user-1", Status: identitymodel.IdentityStatusActive}},
 	}, nil)
-	if _, err := service.DisableUser(t.Context(), "user-1", &identityScopedSessionRevoker{}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("missing workspace code=%q", apperror.CodeOf(err))
+	if _, err := service.DisableUser(t.Context(), "user-1", &identityScopedSessionRevoker{}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("missing tenant code=%q", apperror.CodeOf(err))
 	}
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	if _, err := service.DisableUser(ctx, "user-1", nil); apperror.CodeOf(err) != "backend.identity.user_security_unavailable" {
 		t.Fatalf("missing revoker code=%q", apperror.CodeOf(err))
 	}
@@ -208,13 +208,13 @@ func TestIdentityScopedImpactAndAccountDisableFailureEdges(t *testing.T) {
 	service := NewIdentityApplicationServiceWithDependencies(base, nil, IdentityApplicationServiceDependencies{
 		UserDeletionInspector: &identityScopedDeletionInspector{},
 	})
-	if _, err := service.UserDeletionImpact(t.Context(), "user-1"); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.UserDeletionImpact(t.Context(), "user-1"); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("deletion impact missing scope=%v", err)
 	}
-	if _, err := service.UserDisableImpact(t.Context(), "user-1"); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.UserDisableImpact(t.Context(), "user-1"); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("disable impact missing scope=%v", err)
 	}
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant")
 	impactFailure := errors.New("impact")
 	impactRepository := &identityScopedStatusFaultRepository{identityScopedRepository: base, listUsersErr: impactFailure}
 	impactService := NewIdentityApplicationService(impactRepository, nil)
@@ -253,11 +253,11 @@ func (r *identityScopedStatusFaultRepository) SetIdentityUserStatus(context.Cont
 	return r.err
 }
 
-func (r *identityScopedStatusFaultRepository) ListIdentityUsers(ctx context.Context, workspaceID string) ([]identitymodel.IdentityUser, error) {
+func (r *identityScopedStatusFaultRepository) ListIdentityUsers(ctx context.Context, tenantID string) ([]identitymodel.IdentityUser, error) {
 	if r.listUsersErr != nil {
 		return nil, r.listUsersErr
 	}
-	return r.identityScopedRepository.ListIdentityUsers(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityUsers(ctx, tenantID)
 }
 
 func TestUserDeletionImpactAggregatesEveryCrossDomainBlocker(t *testing.T) {
@@ -273,7 +273,7 @@ func TestUserDeletionImpactAggregatesEveryCrossDomainBlocker(t *testing.T) {
 			ActiveLegalHoldIDs:        []string{"hold-1"},
 		}},
 	})
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	impact, err := service.UserDeletionImpact(ctx, "user-1")
 	wantBlockers := []string{"approval_task", "audit_retention", "business_profile", "legal_hold", "record_ownership"}
 	if err != nil || impact.CanDelete || !reflect.DeepEqual(impact.Blockers, wantBlockers) {
@@ -289,7 +289,7 @@ func TestUserDisableImpactIncludesEveryIdentityAndEntitlementProjection(t *testi
 		users:       []identitymodel.IdentityUser{{UserID: "user-1", Status: identitymodel.IdentityStatusActive}},
 		assignments: []identitymodel.IdentityUserRoleAssignment{{UserID: "user-1", RoleID: "member", Status: "active"}},
 	}, nil)
-	impact, err := service.UserDisableImpact(requestcontext.WithWorkspaceID(t.Context(), "workspace-a"), "user-1")
+	impact, err := service.UserDisableImpact(requestcontext.WithTenantID(t.Context(), "tenant-a"), "user-1")
 	if err != nil || len(impact.ProfileBindings) != 0 || len(impact.ActiveEntitlementRoleIDs) != 1 || !impact.SessionsWillBeRevoked || !impact.BusinessFactsPreserved {
 		t.Fatalf("disable impact=%+v err=%v", impact, err)
 	}
@@ -300,7 +300,7 @@ func TestUserDeletionInspectionUsesIdentityLocalDefaultAndPropagatesInjectedFail
 		users: []identitymodel.IdentityUser{{UserID: "user-1", Status: identitymodel.IdentityStatusActive}},
 	}
 	service := NewIdentityApplicationService(repository, nil)
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	if impact, err := service.UserDeletionImpact(ctx, "user-1"); err != nil || !impact.CanDelete || len(impact.Blockers) != 0 {
 		t.Fatalf("Identity-local impact=%+v err=%v", impact, err)
 	}

@@ -29,9 +29,9 @@ func (Profile) ColumnDefinition(definition string) string {
 func (Profile) ApplicationTablesQuery(ormdialect.Renderer, string) driver.SchemaQuery {
 	return driver.SchemaQuery{Statement: "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()"}
 }
-func (Profile) WorkspaceTablesQuery(renderer ormdialect.Renderer, databaseSchema string) driver.SchemaQuery {
+func (Profile) TenantTablesQuery(renderer ormdialect.Renderer, databaseSchema string) driver.SchemaQuery {
 	return driver.SchemaQuery{
-		Statement: "SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = " + renderer.Placeholder(1) + " AND column_name = 'workspace_id' ORDER BY table_name",
+		Statement: "SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = " + renderer.Placeholder(1) + " AND column_name = 'tenant_id' ORDER BY table_name",
 		Arguments: []any{databaseSchema},
 	}
 }

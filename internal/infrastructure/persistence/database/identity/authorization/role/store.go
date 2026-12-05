@@ -34,25 +34,25 @@ type Store struct {
 
 func New(backend Backend, now func() string) *Store { return &Store{backend: backend, now: now} }
 
-func (s *Store) List(ctx context.Context, workspaceID string) ([]identitymodel.IdentityRole, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
+func (s *Store) List(ctx context.Context, tenantID string) ([]identitymodel.IdentityRole, error) {
+	tenantID = strings.TrimSpace(tenantID)
 	filter := query.Equal("scope_type", string(identitymodel.IdentityRoleScopeGlobal))
-	if workspaceID != "" {
-		normalizedWorkspace, err := workspace(workspaceID)
+	if tenantID != "" {
+		normalizedTenant, err := tenant(tenantID)
 		if err != nil {
 			return nil, err
 		}
-		workspaceID = normalizedWorkspace
+		tenantID = normalizedTenant
 		filter = query.Or(
 			filter,
 			query.And(
 				query.Equal("scope_type", string(identitymodel.IdentityRoleScopeTenant)),
-				query.Equal("workspace_id", workspaceID),
+				query.Equal("tenant_id", tenantID),
 			),
 		)
 	}
 	statement, arguments, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_roles").
-		Columns("id", "role_id", "workspace_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status").
+		Columns("id", "role_id", "tenant_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status").
 		Where(filter).
 		OrderBy(query.Ascending("scope_type"), query.Ascending("role_key")).
 		Build()
@@ -67,12 +67,12 @@ func (s *Store) List(ctx context.Context, workspaceID string) ([]identitymodel.I
 	out := []identitymodel.IdentityRole{}
 	for rows.Next() {
 		var item identitymodel.IdentityRole
-		var persistedWorkspace sql.NullString
+		var persistedTenant sql.NullString
 		var scopeType, definitionJSON, status string
-		if err := rows.Scan(&item.ID, &item.RoleID, &persistedWorkspace, &scopeType, &item.SourceOwner, &item.Key, &item.Label, &item.Description, &definitionJSON, &status); err != nil {
+		if err := rows.Scan(&item.ID, &item.RoleID, &persistedTenant, &scopeType, &item.SourceOwner, &item.Key, &item.Label, &item.Description, &definitionJSON, &status); err != nil {
 			return nil, err
 		}
-		item.WorkspaceID = persistedWorkspace.String
+		item.TenantID = persistedTenant.String
 		item.ScopeType = identitymodel.IdentityRoleScope(scopeType)
 		item.Status = identitymodel.IdentityStatus(status)
 		if err := json.Unmarshal([]byte(definitionJSON), &item.Definition); err != nil {
@@ -83,23 +83,23 @@ func (s *Store) List(ctx context.Context, workspaceID string) ([]identitymodel.I
 	return out, rows.Err()
 }
 
-func (s *Store) Upsert(ctx context.Context, workspaceID string, item identitymodel.IdentityRole) error {
-	return s.UpsertBatchWithExecutor(ctx, s.backend.DB(), workspaceID, []identitymodel.IdentityRole{item})
+func (s *Store) Upsert(ctx context.Context, tenantID string, item identitymodel.IdentityRole) error {
+	return s.UpsertBatchWithExecutor(ctx, s.backend.DB(), tenantID, []identitymodel.IdentityRole{item})
 }
 
-func (s *Store) UpsertWithExecutor(ctx context.Context, execer Execer, workspaceID string, item identitymodel.IdentityRole) error {
-	return s.UpsertBatchWithExecutor(ctx, execer, workspaceID, []identitymodel.IdentityRole{item})
+func (s *Store) UpsertWithExecutor(ctx context.Context, execer Execer, tenantID string, item identitymodel.IdentityRole) error {
+	return s.UpsertBatchWithExecutor(ctx, execer, tenantID, []identitymodel.IdentityRole{item})
 }
 
 // UpsertBatchWithExecutor normalizes the complete role set before issuing
 // bounded multi-row UPSERTs. The caller owns the transaction lifecycle, which
-// lets workspace provisioning commit roles together with users, assignments,
+// lets tenant provisioning commit roles together with users, assignments,
 // credentials and PermissionDefinitions without one database write per role.
-func (s *Store) UpsertBatchWithExecutor(ctx context.Context, execer Execer, workspaceID string, items []identitymodel.IdentityRole) error {
+func (s *Store) UpsertBatchWithExecutor(ctx context.Context, execer Execer, tenantID string, items []identitymodel.IdentityRole) error {
 	if execer == nil {
 		return fmt.Errorf("role executor is required")
 	}
-	workspaceID = strings.TrimSpace(workspaceID)
+	tenantID = strings.TrimSpace(tenantID)
 	normalized := make([]identitymodel.IdentityRole, 0, len(items))
 	positionByID := make(map[string]int, len(items))
 	for _, item := range items {
@@ -116,18 +116,18 @@ func (s *Store) UpsertBatchWithExecutor(ctx context.Context, execer Execer, work
 		}
 		switch item.ScopeType {
 		case identitymodel.IdentityRoleScopeGlobal:
-			item.WorkspaceID = ""
+			item.TenantID = ""
 			item.SourceOwner = strings.TrimSpace(item.SourceOwner)
 			if item.SourceOwner == "" {
 				return fmt.Errorf("global role %q source owner is required", item.Key)
 			}
 		case identitymodel.IdentityRoleScopeTenant:
-			normalizedWorkspace, normalizeErr := workspace(workspaceID)
+			normalizedTenant, normalizeErr := tenant(tenantID)
 			if normalizeErr != nil {
 				return normalizeErr
 			}
-			item.WorkspaceID = normalizedWorkspace
-			item.SourceOwner = "tenant:" + normalizedWorkspace
+			item.TenantID = normalizedTenant
+			item.SourceOwner = "tenant:" + normalizedTenant
 		default:
 			return fmt.Errorf("role %q scope type %q is invalid", item.Key, item.ScopeType)
 		}
@@ -158,15 +158,15 @@ func (s *Store) UpsertBatchWithExecutor(ctx context.Context, execer Execer, work
 	now := timevalue.Millis(s.now())
 	for _, batchRange := range ranges {
 		insert := query.NewInsertBuilder(s.backend.SQLRenderer(), "_identity_roles").
-			Columns("role_id", "workspace_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status", "created_at", "updated_at")
+			Columns("role_id", "tenant_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status", "created_at", "updated_at")
 		for _, item := range normalized[batchRange.Start:batchRange.End] {
 			definitionJSON, marshalErr := json.Marshal(item.Definition)
 			if marshalErr != nil {
 				return fmt.Errorf("encode identity role %q definition: %w", item.RoleID, marshalErr)
 			}
-			insert.Values(item.RoleID, nullableWorkspace(item.WorkspaceID), string(item.ScopeType), item.SourceOwner, item.Key, item.Label, item.Description, string(definitionJSON), string(item.Status), now, now)
+			insert.Values(item.RoleID, nullableTenant(item.TenantID), string(item.ScopeType), item.SourceOwner, item.Key, item.Label, item.Description, string(definitionJSON), string(item.Status), now, now)
 		}
-		s.backend.ApplyUpsert(insert, []string{"role_id"}, "workspace_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status", "updated_at")
+		s.backend.ApplyUpsert(insert, []string{"role_id"}, "tenant_id", "scope_type", "source_owner", "role_key", "label", "description", "definition_json", "status", "updated_at")
 		statement, arguments, buildErr := insert.Build()
 		if buildErr != nil {
 			return fmt.Errorf("build identity role batch upsert: %w", buildErr)
@@ -178,8 +178,8 @@ func (s *Store) UpsertBatchWithExecutor(ctx context.Context, execer Execer, work
 	return nil
 }
 
-func (s *Store) Remove(ctx context.Context, workspaceID, roleID string) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) Remove(ctx context.Context, tenantID, roleID string) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func (s *Store) Remove(ctx context.Context, workspaceID, roleID string) error {
 	statement, arguments, err := query.NewDeleteBuilder(s.backend.SQLRenderer(), "_identity_roles").Where(query.And(
 		query.Equal("role_id", roleID),
 		query.Equal("scope_type", string(identitymodel.IdentityRoleScopeTenant)),
-		query.Equal("workspace_id", workspaceID),
+		query.Equal("tenant_id", tenantID),
 	)).Build()
 	if err != nil {
 		return fmt.Errorf("build identity role delete: %w", err)
@@ -208,7 +208,7 @@ func (s *Store) Remove(ctx context.Context, workspaceID, roleID string) error {
 	if affected == 0 {
 		return fmt.Errorf("tenant role not found or global role is read-only: %s", roleID)
 	}
-	statement, arguments, err = query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).Where(query.Equal("role_id", roleID)).Build()
+	statement, arguments, err = query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).Where(query.Equal("role_id", roleID)).Build()
 	if err != nil {
 		return fmt.Errorf("build identity user-role assignment delete: %w", err)
 	}
@@ -225,7 +225,7 @@ func (s *Store) Remove(ctx context.Context, workspaceID, roleID string) error {
 	return tx.Commit()
 }
 
-func nullableWorkspace(value string) any {
+func nullableTenant(value string) any {
 	if strings.TrimSpace(value) == "" {
 		return nil
 	}
@@ -238,12 +238,12 @@ func roleDefinitionProvided(definition identitymodel.RoleSchema) bool {
 		len(definition.ReferencePermissions) != 0 || len(definition.ExportRules) != 0
 }
 
-func (s *Store) RemoveUserAssignment(ctx context.Context, workspaceID, userID, roleID string) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) RemoveUserAssignment(ctx context.Context, tenantID, userID, roleID string) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
-	statement, arguments, err := query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).Where(query.And(query.Equal("user_id", userID), query.Equal("role_id", roleID))).Build()
+	statement, arguments, err := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).Where(query.And(query.Equal("user_id", userID), query.Equal("role_id", roleID))).Build()
 	if err != nil {
 		return fmt.Errorf("build identity user-role assignment delete: %w", err)
 	}
@@ -251,8 +251,8 @@ func (s *Store) RemoveUserAssignment(ctx context.Context, workspaceID, userID, r
 	return err
 }
 
-func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, workspaceID, userID, roleID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, tenantID, userID, roleID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -266,7 +266,7 @@ func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, workspa
 	if !scope.Unrestricted {
 		candidatePredicates = append(candidatePredicates, identitydatascope.UserPredicate(scope, query.Column("user_id"), query.Column("org_id")))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 		Columns("user_id").Where(query.And(candidatePredicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped identity user-role removal candidate: %w", err)
@@ -279,9 +279,9 @@ func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, workspa
 	}
 	predicates := []query.Predicate{query.Equal("user_id", userID), query.Equal("role_id", roleID)}
 	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_user_role_assignments", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_user_role_assignments", "user_id"), scope))
 	}
-	statement, arguments, err = query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).
+	statement, arguments, err = query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).
 		Where(query.And(predicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped identity user-role assignment delete: %w", err)
@@ -295,22 +295,22 @@ func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, workspa
 	return true, nil
 }
 
-func (s *Store) ListUserAssignments(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
-	return s.ListUserAssignmentsWithinDataScope(ctx, workspaceID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) ListUserAssignments(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
+	return s.ListUserAssignmentsWithinDataScope(ctx, tenantID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) ListUserAssignmentsWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) ListUserAssignmentsWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	builder := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).Columns("user_id", "role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "expires_at", "created_at", "updated_at").OrderBy(query.Ascending("user_id"), query.Ascending("role_id"))
+	builder := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).Columns("user_id", "role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "expires_at", "created_at", "updated_at").OrderBy(query.Ascending("user_id"), query.Ascending("role_id"))
 	predicates := []query.Predicate{}
 	if strings.TrimSpace(userID) != "" {
 		predicates = append(predicates, query.Equal("user_id", userID))
 	}
 	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_user_role_assignments", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_user_role_assignments", "user_id"), scope))
 	}
 	if len(predicates) > 0 {
 		builder.Where(query.And(predicates...))
@@ -345,8 +345,8 @@ func (s *Store) ListUserAssignmentsWithinDataScope(ctx context.Context, workspac
 	return out, rows.Err()
 }
 
-func workspace(value string) (string, error) {
-	id, err := identitymodel.NewWorkspaceID(value)
+func tenant(value string) (string, error) {
+	id, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}

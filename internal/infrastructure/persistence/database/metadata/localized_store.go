@@ -15,7 +15,7 @@ import (
 	metadatasdk "github.com/domainry/domainry-metadata-sdk"
 )
 
-func manifestLocalizedTextSeeds(seed manifestmodel.ManifestSchema, workspaceID string) []metadatamodel.LocalizedText {
+func manifestLocalizedTextSeeds(seed manifestmodel.ManifestSchema, tenantID string) []metadatamodel.LocalizedText {
 	sourceID := strings.TrimSpace(seed.TemplateID)
 	if sourceID == "" {
 		sourceID = "generated-template"
@@ -31,14 +31,14 @@ func manifestLocalizedTextSeeds(seed manifestmodel.ManifestSchema, workspaceID s
 			return
 		}
 		out = append(out, metadatamodel.LocalizedText{
-			WorkspaceID: workspaceID,
-			EntityType:  entityType,
-			EntityKey:   entityKey,
-			Property:    property,
-			Locale:      defaultLocale,
-			Text:        text,
-			SourceKind:  "generated",
-			SourceID:    sourceID,
+			TenantID:   tenantID,
+			EntityType: entityType,
+			EntityKey:  entityKey,
+			Property:   property,
+			Locale:     defaultLocale,
+			Text:       text,
+			SourceKind: "generated",
+			SourceID:   sourceID,
 		})
 	}
 	addI18n := func(entityType string, entityKey string, values localizationmodel.LocalizedTextMap) {
@@ -59,14 +59,14 @@ func manifestLocalizedTextSeeds(seed manifestmodel.ManifestSchema, workspaceID s
 					continue
 				}
 				out = append(out, metadatamodel.LocalizedText{
-					WorkspaceID: workspaceID,
-					EntityType:  entityType,
-					EntityKey:   entityKey,
-					Property:    property,
-					Locale:      locale,
-					Text:        text,
-					SourceKind:  "generated",
-					SourceID:    sourceID,
+					TenantID:   tenantID,
+					EntityType: entityType,
+					EntityKey:  entityKey,
+					Property:   property,
+					Locale:     locale,
+					Text:       text,
+					SourceKind: "generated",
+					SourceID:   sourceID,
 				})
 			}
 		}
@@ -82,8 +82,8 @@ func manifestLocalizedTextSeeds(seed manifestmodel.ManifestSchema, workspaceID s
 			fieldKey := metadataJoinedKey(object.Key, field.Key)
 			addDefault("field", fieldKey, "name", field.Name)
 			addI18n("field", fieldKey, field.I18n)
-			addValueOptionDefaultTexts(&out, "field_option", fieldKey, field.Options, defaultLocale, sourceID, workspaceID)
-			addValueOptionI18n(&out, "field_option", fieldKey, field.Options, sourceID, workspaceID)
+			addValueOptionDefaultTexts(&out, "field_option", fieldKey, field.Options, defaultLocale, sourceID, tenantID)
+			addValueOptionI18n(&out, "field_option", fieldKey, field.Options, sourceID, tenantID)
 		}
 		for index, validation := range object.Validations {
 			key := validation.Key
@@ -132,7 +132,7 @@ func manifestDefaultLocale(seed manifestmodel.ManifestSchema) string {
 	return "en-US"
 }
 
-func addValueOptionI18n(out *[]metadatamodel.LocalizedText, entityType string, parentKey string, value any, sourceID, workspaceID string) {
+func addValueOptionI18n(out *[]metadatamodel.LocalizedText, entityType string, parentKey string, value any, sourceID, tenantID string) {
 	for _, option := range localizedValueOptionMaps(value) {
 		key := strings.TrimSpace(fmt.Sprint(option["value"]))
 		if key == "" || key == "<nil>" {
@@ -153,21 +153,21 @@ func addValueOptionI18n(out *[]metadatamodel.LocalizedText, entityType string, p
 					continue
 				}
 				*out = append(*out, metadatamodel.LocalizedText{
-					WorkspaceID: workspaceID,
-					EntityType:  entityType,
-					EntityKey:   metadataJoinedKey(parentKey, key),
-					Property:    strings.TrimSpace(property),
-					Locale:      strings.TrimSpace(locale),
-					Text:        text,
-					SourceKind:  "generated",
-					SourceID:    sourceID,
+					TenantID:   tenantID,
+					EntityType: entityType,
+					EntityKey:  metadataJoinedKey(parentKey, key),
+					Property:   strings.TrimSpace(property),
+					Locale:     strings.TrimSpace(locale),
+					Text:       text,
+					SourceKind: "generated",
+					SourceID:   sourceID,
 				})
 			}
 		}
 	}
 }
 
-func addValueOptionDefaultTexts(out *[]metadatamodel.LocalizedText, entityType string, parentKey string, value any, locale string, sourceID, workspaceID string) {
+func addValueOptionDefaultTexts(out *[]metadatamodel.LocalizedText, entityType string, parentKey string, value any, locale string, sourceID, tenantID string) {
 	locale = strings.TrimSpace(locale)
 	if locale == "" {
 		return
@@ -186,14 +186,14 @@ func addValueOptionDefaultTexts(out *[]metadatamodel.LocalizedText, entityType s
 				continue
 			}
 			*out = append(*out, metadatamodel.LocalizedText{
-				WorkspaceID: workspaceID,
-				EntityType:  entityType,
-				EntityKey:   metadataJoinedKey(parentKey, key),
-				Property:    property,
-				Locale:      locale,
-				Text:        text,
-				SourceKind:  "generated",
-				SourceID:    sourceID,
+				TenantID:   tenantID,
+				EntityType: entityType,
+				EntityKey:  metadataJoinedKey(parentKey, key),
+				Property:   property,
+				Locale:     locale,
+				Text:       text,
+				SourceKind: "generated",
+				SourceID:   sourceID,
 			})
 		}
 	}
@@ -216,8 +216,8 @@ func localizedValueOptionMaps(value any) []map[string]any {
 	}
 }
 
-func (s MetadataStore) ListLocalizedTexts(ctx context.Context, workspaceID string, queryValue metadatamodel.LocalizedTextQuery) ([]metadatamodel.LocalizedText, error) {
-	workspaceID, err := requireMetadataWorkspaceID(workspaceID, queryValue.WorkspaceID)
+func (s MetadataStore) ListLocalizedTexts(ctx context.Context, tenantID string, queryValue metadatamodel.LocalizedTextQuery) ([]metadatamodel.LocalizedText, error) {
+	tenantID, err := requireMetadataTenantID(tenantID, queryValue.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (s MetadataStore) ListLocalizedTexts(ctx context.Context, workspaceID strin
 		return nil, fmt.Errorf("Metadata localization is unavailable")
 	}
 	values, err := binding.Localization().List(ctx, metadatasdk.LocalizedTextQuery{
-		WorkspaceID: workspaceID, EntityType: queryValue.EntityType, EntityKey: queryValue.EntityKey,
+		TenantID: tenantID, EntityType: queryValue.EntityType, EntityKey: queryValue.EntityKey,
 		Property: queryValue.Property, Locale: queryValue.Locale,
 	})
 	if err != nil {
@@ -235,7 +235,7 @@ func (s MetadataStore) ListLocalizedTexts(ctx context.Context, workspaceID strin
 	out := make([]metadatamodel.LocalizedText, 0, len(values))
 	for _, item := range values {
 		out = append(out, metadatamodel.LocalizedText{
-			WorkspaceID: item.WorkspaceID, EntityType: item.EntityType, EntityKey: item.EntityKey,
+			TenantID: item.TenantID, EntityType: item.EntityType, EntityKey: item.EntityKey,
 			Property: item.Property, Locale: item.Locale, Text: item.Text,
 			SourceKind: item.SourceKind, SourceID: item.SourceID, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
 		})

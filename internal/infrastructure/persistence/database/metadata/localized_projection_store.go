@@ -28,7 +28,7 @@ func (s MetadataStore) syncMetadataLocalizedTextTx(ctx context.Context, tx *sql.
 		return nil
 	}
 	projections := metadataLocalizedProjections(rawI18n)
-	workspaceID := s.tenantWorkspaceID(ctx)
+	tenantID := s.tenantTenantID(ctx)
 	entityType, entityKey := strings.TrimSpace(resourceType), strings.TrimSpace(resourceKey)
 	binding := s.store.Metadata()
 	projectionBinding, ok := binding.(metadatasdk.LocalizationProjectionBinding)
@@ -44,7 +44,7 @@ func (s MetadataStore) syncMetadataLocalizedTextTx(ctx context.Context, tx *sql.
 		sourceID = "metadata_api"
 	}
 	return projectionBinding.LocalizationProjection().ReplaceResource(metadatamodulehost.WithExecutor(ctx, tx), metadatasdk.LocalizedTextResourceSnapshot{
-		WorkspaceID: workspaceID, EntityType: entityType, EntityKey: entityKey,
+		TenantID: tenantID, EntityType: entityType, EntityKey: entityKey,
 		SourceKind: "metadata_definition", SourceID: sourceID, Values: values,
 	})
 }

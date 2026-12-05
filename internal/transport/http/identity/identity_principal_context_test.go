@@ -13,7 +13,7 @@ func TestIdentityPrincipalContextRouteRequiresAuthenticationAndReturnsCurrentPri
 	known := true
 	handler := NewIdentityHandler(IdentityDependencies{
 		Principal: func(*http.Request) identitymodel.Principal {
-			return identitymodel.Principal{Known: known, WorkspaceID: "workspace-1", UserID: "user-1", OrgID: "sales"}
+			return identitymodel.Principal{Known: known, TenantID: "tenant-1", UserID: "user-1", OrgID: "sales"}
 		},
 		WriteJSON: func(w http.ResponseWriter, status int, value any) {
 			w.WriteHeader(status)

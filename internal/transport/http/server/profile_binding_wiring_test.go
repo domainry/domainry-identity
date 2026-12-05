@@ -24,7 +24,7 @@ func TestStandaloneProfileBindingRoutesUseTheComposedService(t *testing.T) {
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity-profile-binding-wiring.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	store, err := database.OpenContext(t.Context(), cfg)
 	if err != nil {

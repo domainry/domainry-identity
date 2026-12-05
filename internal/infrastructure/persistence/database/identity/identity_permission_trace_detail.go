@@ -179,7 +179,7 @@ func identityTraceDetailSection(key, label string, value any) (monitoringcontrac
 	return monitoringcontract.TraceDetailSection{
 		Key: key, Label: label, MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: payload,
 		PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: originalBytes, Truncated: truncated,
-		RedactionLabels: []string{"workspace_identity", "subject_identity", "source_owner", "permission_identity", "definition_content", "localization", "object_identity"},
+		RedactionLabels: []string{"tenant_identity", "subject_identity", "source_owner", "permission_identity", "definition_content", "localization", "object_identity"},
 	}, nil
 }
 

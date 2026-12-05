@@ -16,7 +16,7 @@ import (
 func TestIdentityAdminBrowserGatewayRotatesHTTPOnlyRefreshCookie(t *testing.T) {
 	testServer := newBrowserIdentityTestServer(t)
 
-	login := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/login", `{"workspace_id":"workspace-primary","login":"admin@example.com","password":"Domainry@2026"}`, nil)
+	login := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/login", `{"tenant_id":"tenant-primary","login":"admin@example.com","password":"Domainry@2026"}`, nil)
 	if login.StatusCode != http.StatusOK {
 		t.Fatalf("login status=%d body=%s", login.StatusCode, readResponseBody(t, login))
 	}
@@ -63,13 +63,13 @@ func TestIdentityAdminBrowserGatewayRotatesHTTPOnlyRefreshCookie(t *testing.T) {
 	}
 	_ = unsafe.Body.Close()
 
-	legacyTenant := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/refresh", `{"tenant_id":"legacy"}`, rotated[0])
-	if legacyTenant.StatusCode != http.StatusBadRequest {
-		t.Fatalf("legacy tenant refresh status=%d body=%s", legacyTenant.StatusCode, readResponseBody(t, legacyTenant))
+	workspaceSelector := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/refresh", `{"workspace_id":"business-workspace"}`, rotated[0])
+	if workspaceSelector.StatusCode != http.StatusBadRequest {
+		t.Fatalf("browser workspace selector refresh status=%d body=%s", workspaceSelector.StatusCode, readResponseBody(t, workspaceSelector))
 	}
-	_ = legacyTenant.Body.Close()
+	_ = workspaceSelector.Body.Close()
 
-	invalid := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/login", `{"workspace_id":"workspace-primary","login":"admin@example.com","password":"wrong"}`, nil)
+	invalid := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/login", `{"tenant_id":"tenant-primary","login":"admin@example.com","password":"wrong"}`, nil)
 	if invalid.StatusCode != http.StatusForbidden {
 		t.Fatalf("invalid login status=%d body=%s", invalid.StatusCode, readResponseBody(t, invalid))
 	}
@@ -78,7 +78,7 @@ func TestIdentityAdminBrowserGatewayRotatesHTTPOnlyRefreshCookie(t *testing.T) {
 
 func TestIdentityAdminBrowserGatewayLogoutRevokesAndClearsRefreshCookie(t *testing.T) {
 	testServer := newBrowserIdentityTestServer(t)
-	login := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/login", `{"workspace_id":"workspace-primary","login":"admin@example.com","password":"Domainry@2026"}`, nil)
+	login := browserRequest(t, testServer.Client(), http.MethodPost, testServer.URL+"/browser/auth/login", `{"tenant_id":"tenant-primary","login":"admin@example.com","password":"Domainry@2026"}`, nil)
 	if login.StatusCode != http.StatusOK {
 		t.Fatalf("login status=%d body=%s", login.StatusCode, readResponseBody(t, login))
 	}
@@ -120,7 +120,7 @@ func newBrowserIdentityTestServer(t *testing.T) *httptest.Server {
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 
 	identityServer, err := httpserver.New(t.Context(), cfg, testServerAssemblyOptions())
@@ -138,8 +138,8 @@ func assertBrowserPayloadHasNoLegacyCredentials(t *testing.T, payload map[string
 	if _, exposed := payload["refresh_token"]; exposed {
 		t.Fatalf("refresh credential exposed in JSON: %#v", payload)
 	}
-	if _, exposed := payload["tenant_id"]; exposed {
-		t.Fatalf("legacy tenant scope exposed in JSON: %#v", payload)
+	if _, exposed := payload["workspace_id"]; exposed {
+		t.Fatalf("workspace_id exposed as an isolation boundary: %#v", payload)
 	}
 }
 
@@ -150,7 +150,7 @@ func browserRequest(t *testing.T, client *http.Client, method, target, body stri
 		t.Fatal(err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Workspace-ID", "workspace-primary")
+	request.Header.Set("X-Tenant-ID", "tenant-primary")
 	if cookie != nil {
 		request.AddCookie(cookie)
 	}

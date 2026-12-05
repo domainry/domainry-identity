@@ -35,32 +35,32 @@ func NewSQLRepository(store *database.IdentityStore) (*SQLRepository, error) {
 	return &SQLRepository{store: store}, nil
 }
 
-func (repository *SQLRepository) Inventory(ctx context.Context, workspaceID string) (portabilitymodel.Inventory, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
-	if workspaceID == "" {
-		return portabilitymodel.Inventory{}, fmt.Errorf("Identity portability workspace is required")
+func (repository *SQLRepository) Inventory(ctx context.Context, tenantID string) (portabilitymodel.Inventory, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return portabilitymodel.Inventory{}, fmt.Errorf("Identity portability tenant is required")
 	}
 	inventory := portabilitymodel.Inventory{
-		WorkspaceID:    workspaceID,
+		TenantID:       tenantID,
 		DatasetCounts:  map[string]int64{},
 		ExcludedCounts: map[string]int64{},
 		ProviderKeys:   []string{},
 	}
 	for _, spec := range portableDatasetSpecs {
-		count, err := repository.workspaceCount(ctx, repository.store.DB(), spec.table, spec.workspace, workspaceID)
+		count, err := repository.tenantCount(ctx, repository.store.DB(), spec.table, spec.tenant, tenantID)
 		if err != nil {
 			return portabilitymodel.Inventory{}, err
 		}
 		inventory.DatasetCounts[spec.name] = count
 	}
-	for name, table := range excludedWorkspaceTables {
-		count, err := repository.workspaceCount(ctx, repository.store.DB(), table, "workspace_id", workspaceID)
+	for name, table := range excludedTenantTables {
+		count, err := repository.tenantCount(ctx, repository.store.DB(), table, "tenant_id", tenantID)
 		if err != nil {
 			return portabilitymodel.Inventory{}, err
 		}
 		inventory.ExcludedCounts[name] = count
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(repository.store.SQLRenderer, "_identity_auth_provider_credentials", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(repository.store.SQLRenderer, "_identity_auth_provider_credentials", tenantID).
 		Columns("provider_key").OrderBy(query.Ascending("provider_key")).Build()
 	if err != nil {
 		return portabilitymodel.Inventory{}, fmt.Errorf("build Identity provider inventory: %w", err)
@@ -92,37 +92,37 @@ func (repository *SQLRepository) MetadataSchemaSHA256(ctx context.Context) (stri
 	return shareddefinition.SnapshotRevision(snapshot), nil
 }
 
-func (repository *SQLRepository) Export(ctx context.Context, workspaceID string) ([]portabilitymodel.Dataset, []portabilitymodel.ProviderReference, map[string]int64, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
+func (repository *SQLRepository) Export(ctx context.Context, tenantID string) ([]portabilitymodel.Dataset, []portabilitymodel.ProviderReference, map[string]int64, error) {
+	tenantID = strings.TrimSpace(tenantID)
 	datasets := make([]portabilitymodel.Dataset, 0, len(portableDatasetSpecs))
 	for _, spec := range portableDatasetSpecs {
-		dataset, err := repository.exportDataset(ctx, spec, workspaceID)
+		dataset, err := repository.exportDataset(ctx, spec, tenantID)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		datasets = append(datasets, dataset)
 	}
-	providers, err := repository.providerReferences(ctx, workspaceID)
+	providers, err := repository.providerReferences(ctx, tenantID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	inventory, err := repository.Inventory(ctx, workspaceID)
+	inventory, err := repository.Inventory(ctx, tenantID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	return datasets, providers, inventory.ExcludedCounts, nil
 }
 
-func (repository *SQLRepository) FreezeWrites(ctx context.Context, workspaceID, evidence, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
-	return repository.store.FreezeIdentityWrites(ctx, workspaceID, evidence, operator, now)
+func (repository *SQLRepository) FreezeWrites(ctx context.Context, tenantID, evidence, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
+	return repository.store.FreezeIdentityWrites(ctx, tenantID, evidence, operator, now)
 }
 
-func (repository *SQLRepository) ReleaseWriteFence(ctx context.Context, workspaceID, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
-	return repository.store.ReleaseIdentityWriteFence(ctx, workspaceID, operator, now)
+func (repository *SQLRepository) ReleaseWriteFence(ctx context.Context, tenantID, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
+	return repository.store.ReleaseIdentityWriteFence(ctx, tenantID, operator, now)
 }
 
-func (repository *SQLRepository) VerifyWriteFreeze(ctx context.Context, workspaceID string) error {
-	frozen, err := repository.store.IdentityWritesFrozen(ctx, workspaceID)
+func (repository *SQLRepository) VerifyWriteFreeze(ctx context.Context, tenantID string) error {
+	frozen, err := repository.store.IdentityWritesFrozen(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -132,9 +132,9 @@ func (repository *SQLRepository) VerifyWriteFreeze(ctx context.Context, workspac
 	return nil
 }
 
-func (repository *SQLRepository) VerifyProviderReadiness(ctx context.Context, workspaceID string, references []portabilitymodel.ProviderReference) error {
+func (repository *SQLRepository) VerifyProviderReadiness(ctx context.Context, tenantID string, references []portabilitymodel.ProviderReference) error {
 	for _, reference := range references {
-		queryValue, arguments, err := query.NewWorkspaceSelectBuilder(repository.store.SQLRenderer, "_identity_auth_provider_credentials", workspaceID).
+		queryValue, arguments, err := query.NewTenantSelectBuilder(repository.store.SQLRenderer, "_identity_auth_provider_credentials", tenantID).
 			Columns("configuration_json", "secret_envelope").Where(query.Equal("provider_key", reference.ProviderKey)).Build()
 		if err != nil {
 			return fmt.Errorf("build Identity provider readiness read: %w", err)
@@ -183,7 +183,7 @@ func (repository *SQLRepository) Import(ctx context.Context, bundle portabilitym
 	defer tx.Rollback()
 	targetPopulated := false
 	for _, spec := range portableDatasetSpecs {
-		count, countErr := repository.workspaceCount(ctx, tx, spec.table, spec.workspace, bundle.WorkspaceID)
+		count, countErr := repository.tenantCount(ctx, tx, spec.table, spec.tenant, bundle.TenantID)
 		if countErr != nil {
 			return portabilitymodel.ImportReceipt{}, countErr
 		}
@@ -200,7 +200,7 @@ func (repository *SQLRepository) Import(ctx context.Context, bundle portabilitym
 			return portabilitymodel.ImportReceipt{}, fmt.Errorf("identity.portability_target_not_empty: %w", err)
 		}
 		return portabilitymodel.ImportReceipt{
-			ReceiptID: importReceiptID(bundle.WorkspaceID, bundle.ContentSHA256, idempotencyKey), WorkspaceID: bundle.WorkspaceID,
+			ReceiptID: importReceiptID(bundle.TenantID, bundle.ContentSHA256, idempotencyKey), TenantID: bundle.TenantID,
 			ContentSHA256: bundle.ContentSHA256, IdempotencyKey: idempotencyKey, ImportedCounts: counts, ImportedAt: importedAt.UTC(), Replayed: true,
 		}, nil
 	}
@@ -208,7 +208,7 @@ func (repository *SQLRepository) Import(ctx context.Context, bundle portabilitym
 	counts = map[string]int64{}
 	for _, dataset := range bundle.Datasets {
 		spec, _ := datasetSpecNamed(dataset.Name)
-		imported, importErr := repository.importDataset(ctx, tx, spec, dataset.Records, bundle.WorkspaceID)
+		imported, importErr := repository.importDataset(ctx, tx, spec, dataset.Records, bundle.TenantID)
 		if importErr != nil {
 			return portabilitymodel.ImportReceipt{}, importErr
 		}
@@ -218,8 +218,8 @@ func (repository *SQLRepository) Import(ctx context.Context, bundle portabilitym
 		return portabilitymodel.ImportReceipt{}, err
 	}
 	receipt := portabilitymodel.ImportReceipt{
-		ReceiptID:      importReceiptID(bundle.WorkspaceID, bundle.ContentSHA256, idempotencyKey),
-		WorkspaceID:    bundle.WorkspaceID,
+		ReceiptID:      importReceiptID(bundle.TenantID, bundle.ContentSHA256, idempotencyKey),
+		TenantID:       bundle.TenantID,
 		ContentSHA256:  bundle.ContentSHA256,
 		IdempotencyKey: idempotencyKey,
 		ImportedCounts: counts,
@@ -235,32 +235,32 @@ func (repository *SQLRepository) Import(ctx context.Context, bundle portabilitym
 // bounded multi-row INSERT statements. Different tables remain separate
 // because they have different schemas and foreign-key ordering, but records in
 // one dataset never cause one database round-trip per row.
-func (repository *SQLRepository) importDataset(ctx context.Context, tx *sql.Tx, spec datasetSpec, records []portabilitymodel.Record, workspaceID string) (int64, error) {
+func (repository *SQLRepository) importDataset(ctx context.Context, tx *sql.Tx, spec datasetSpec, records []portabilitymodel.Record, tenantID string) (int64, error) {
 	if len(records) == 0 {
 		return 0, nil
 	}
 	rows := make([][]any, len(records))
 	var columns []string
 	for index, record := range records {
-		values, err := importValues(spec, record, workspaceID)
+		values, err := importValues(spec, record, tenantID)
 		if err != nil {
 			return 0, err
 		}
-		rowColumns, workspaceValues, err := workspaceDatasetFields(spec, values)
+		rowColumns, tenantValues, err := tenantDatasetFields(spec, values)
 		if err != nil {
 			return 0, err
 		}
 		if index == 0 {
 			columns = rowColumns
 		}
-		rows[index] = workspaceValues
+		rows[index] = tenantValues
 	}
 	ranges, err := (batch.Parameters{Max: repository.store.MaxParameters(), PerItem: len(spec.columns)}).Ranges(len(rows))
 	if err != nil {
 		return 0, fmt.Errorf("plan Identity dataset %s import batches: %w", spec.name, err)
 	}
 	for _, batchRange := range ranges {
-		insert := query.NewWorkspaceInsertBuilder(repository.store.SQLRenderer, spec.table, workspaceID).Columns(columns...)
+		insert := query.NewTenantInsertBuilder(repository.store.SQLRenderer, spec.table, tenantID).Columns(columns...)
 		for _, values := range rows[batchRange.Start:batchRange.End] {
 			insert.Values(values...)
 		}
@@ -275,15 +275,15 @@ func (repository *SQLRepository) importDataset(ctx context.Context, tx *sql.Tx, 
 	return int64(len(rows)), nil
 }
 
-func (repository *SQLRepository) exportDataset(ctx context.Context, spec datasetSpec, workspaceID string) (portabilitymodel.Dataset, error) {
-	return repository.exportDatasetFrom(ctx, repository.store.DB(), spec, workspaceID)
+func (repository *SQLRepository) exportDataset(ctx context.Context, spec datasetSpec, tenantID string) (portabilitymodel.Dataset, error) {
+	return repository.exportDatasetFrom(ctx, repository.store.DB(), spec, tenantID)
 }
 
-func (repository *SQLRepository) exportDatasetFrom(ctx context.Context, queryer datasetQueryer, spec datasetSpec, workspaceID string) (portabilitymodel.Dataset, error) {
-	if spec.workspace != query.WorkspaceIDColumn {
-		return portabilitymodel.Dataset{}, fmt.Errorf("Identity portability dataset %s has unsupported workspace column %s", spec.name, spec.workspace)
+func (repository *SQLRepository) exportDatasetFrom(ctx context.Context, queryer datasetQueryer, spec datasetSpec, tenantID string) (portabilitymodel.Dataset, error) {
+	if spec.tenant != query.TenantIDColumn {
+		return portabilitymodel.Dataset{}, fmt.Errorf("Identity portability dataset %s has unsupported tenant column %s", spec.name, spec.tenant)
 	}
-	selectBuilder := query.NewWorkspaceSelectBuilder(repository.store.SQLRenderer, spec.table, workspaceID).Columns(spec.columns...)
+	selectBuilder := query.NewTenantSelectBuilder(repository.store.SQLRenderer, spec.table, tenantID).Columns(spec.columns...)
 	if len(spec.orderBy) > 0 {
 		orders := make([]query.Order, 0, len(spec.orderBy))
 		for _, column := range spec.orderBy {
@@ -326,7 +326,7 @@ func (repository *SQLRepository) exportDatasetFrom(ctx context.Context, queryer 
 func (repository *SQLRepository) verifyAuthorizationState(ctx context.Context, queryer datasetQueryer, bundle portabilitymodel.Bundle) error {
 	datasets := make([]portabilitymodel.Dataset, 0, len(portableDatasetSpecs))
 	for _, spec := range portableDatasetSpecs {
-		dataset, err := repository.exportDatasetFrom(ctx, queryer, spec, bundle.WorkspaceID)
+		dataset, err := repository.exportDatasetFrom(ctx, queryer, spec, bundle.TenantID)
 		if err != nil {
 			return err
 		}
@@ -342,8 +342,8 @@ func (repository *SQLRepository) verifyAuthorizationState(ctx context.Context, q
 	return nil
 }
 
-func (repository *SQLRepository) providerReferences(ctx context.Context, workspaceID string) ([]portabilitymodel.ProviderReference, error) {
-	queryValue, arguments, err := query.NewWorkspaceSelectBuilder(repository.store.SQLRenderer, "_identity_auth_provider_credentials", workspaceID).
+func (repository *SQLRepository) providerReferences(ctx context.Context, tenantID string) ([]portabilitymodel.ProviderReference, error) {
+	queryValue, arguments, err := query.NewTenantSelectBuilder(repository.store.SQLRenderer, "_identity_auth_provider_credentials", tenantID).
 		Columns("provider_key", "configuration_json").OrderBy(query.Ascending("provider_key")).Build()
 	if err != nil {
 		return nil, fmt.Errorf("build Identity provider reference list: %w", err)
@@ -373,13 +373,13 @@ func (repository *SQLRepository) providerReferences(ctx context.Context, workspa
 	return references, rows.Err()
 }
 
-func (repository *SQLRepository) workspaceCount(ctx context.Context, queryer interface {
+func (repository *SQLRepository) tenantCount(ctx context.Context, queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, table, workspaceColumn, workspaceID string) (int64, error) {
-	if workspaceColumn != query.WorkspaceIDColumn {
-		return 0, fmt.Errorf("inventory Identity table %s has unsupported workspace column %s", table, workspaceColumn)
+}, table, tenantColumn, tenantID string) (int64, error) {
+	if tenantColumn != query.TenantIDColumn {
+		return 0, fmt.Errorf("inventory Identity table %s has unsupported tenant column %s", table, tenantColumn)
 	}
-	queryValue, arguments, err := query.NewWorkspaceSelectBuilder(repository.store.SQLRenderer, table, workspaceID).
+	queryValue, arguments, err := query.NewTenantSelectBuilder(repository.store.SQLRenderer, table, tenantID).
 		Projections(query.Project(query.CountAll())).Build()
 	if err != nil {
 		return 0, fmt.Errorf("build inventory Identity table %s count: %w", table, err)
@@ -391,25 +391,25 @@ func (repository *SQLRepository) workspaceCount(ctx context.Context, queryer int
 	return count, nil
 }
 
-func workspaceDatasetFields(spec datasetSpec, values []any) ([]string, []any, error) {
+func tenantDatasetFields(spec datasetSpec, values []any) ([]string, []any, error) {
 	if len(values) != len(spec.columns) {
 		return nil, nil, fmt.Errorf("Identity portability dataset %s column/value count mismatch", spec.name)
 	}
 	columns := make([]string, 0, len(spec.columns)-1)
-	workspaceValues := make([]any, 0, len(values)-1)
-	workspaceFound := false
+	tenantValues := make([]any, 0, len(values)-1)
+	tenantFound := false
 	for index, column := range spec.columns {
-		if column == spec.workspace {
-			workspaceFound = true
+		if column == spec.tenant {
+			tenantFound = true
 			continue
 		}
 		columns = append(columns, column)
-		workspaceValues = append(workspaceValues, values[index])
+		tenantValues = append(tenantValues, values[index])
 	}
-	if spec.workspace != query.WorkspaceIDColumn || !workspaceFound {
-		return nil, nil, fmt.Errorf("Identity portability dataset %s must declare workspace_id", spec.name)
+	if spec.tenant != query.TenantIDColumn || !tenantFound {
+		return nil, nil, fmt.Errorf("Identity portability dataset %s must declare tenant_id", spec.name)
 	}
-	return columns, workspaceValues, nil
+	return columns, tenantValues, nil
 }
 
 func validateImportDatasets(bundle portabilitymodel.Bundle) error {
@@ -448,15 +448,15 @@ func portableValue(value any) (json.RawMessage, error) {
 	}
 }
 
-func importValues(spec datasetSpec, record portabilitymodel.Record, workspaceID string) ([]any, error) {
+func importValues(spec datasetSpec, record portabilitymodel.Record, tenantID string) ([]any, error) {
 	values := make([]any, 0, len(spec.columns))
 	for _, column := range spec.columns {
 		value, err := importValue(record[column])
 		if err != nil {
 			return nil, fmt.Errorf("decode %s.%s: %w", spec.name, column, err)
 		}
-		if column == spec.workspace && fmt.Sprint(value) != workspaceID {
-			return nil, fmt.Errorf("identity.portability_record_workspace_mismatch: %s", spec.name)
+		if column == spec.tenant && fmt.Sprint(value) != tenantID {
+			return nil, fmt.Errorf("identity.portability_record_tenant_mismatch: %s", spec.name)
 		}
 		values = append(values, value)
 	}
@@ -486,8 +486,8 @@ func importValue(raw json.RawMessage) (any, error) {
 	}
 }
 
-func importReceiptID(workspaceID, contentHash, idempotencyKey string) string {
-	sum := sha256.Sum256([]byte(workspaceID + "\x00" + contentHash + "\x00" + idempotencyKey))
+func importReceiptID(tenantID, contentHash, idempotencyKey string) string {
+	sum := sha256.Sum256([]byte(tenantID + "\x00" + contentHash + "\x00" + idempotencyKey))
 	return "identity-import:" + hex.EncodeToString(sum[:])[:24]
 }
 

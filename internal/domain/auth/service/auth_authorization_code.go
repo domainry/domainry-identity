@@ -17,15 +17,15 @@ func (s *AuthDomainService) IssueAuthorizationCode(ctx context.Context, applicat
 	return s.issueAuthorizationCode(ctx, applicationKey, redirectURL, session, "", "", true)
 }
 
-func (s *AuthDomainService) IssueBrowserAuthorizationCode(ctx context.Context, workspaceID, refreshToken, sourceApplicationKey, targetApplicationKey, redirectURL, codeChallenge, codeChallengeMethod string) (string, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
+func (s *AuthDomainService) IssueBrowserAuthorizationCode(ctx context.Context, tenantID, refreshToken, sourceApplicationKey, targetApplicationKey, redirectURL, codeChallenge, codeChallengeMethod string) (string, error) {
+	tenantID = strings.TrimSpace(tenantID)
 	refreshToken = strings.TrimSpace(refreshToken)
 	sourceApplicationKey = strings.TrimSpace(sourceApplicationKey)
 	targetApplicationKey = strings.TrimSpace(targetApplicationKey)
-	if workspaceID == "" || refreshToken == "" || sourceApplicationKey == "" || targetApplicationKey == "" || !validPKCEChallenge(codeChallenge, codeChallengeMethod) {
+	if tenantID == "" || refreshToken == "" || sourceApplicationKey == "" || targetApplicationKey == "" || !validPKCEChallenge(codeChallenge, codeChallengeMethod) {
 		return "", badRequest("auth.authorization_code_request_invalid")
 	}
-	current, found, err := s.identityStore.GetAuthRefreshTokenByHash(ctx, workspaceID, hashRefreshToken(refreshToken))
+	current, found, err := s.identityStore.GetAuthRefreshTokenByHash(ctx, tenantID, hashRefreshToken(refreshToken))
 	if err != nil {
 		return "", err
 	}
@@ -42,7 +42,7 @@ func (s *AuthDomainService) IssueBrowserAuthorizationCode(ctx context.Context, w
 	if !found || user.Status != identitymodel.IdentityStatusActive {
 		return "", forbidden("auth.user_disabled")
 	}
-	targetSession, err := s.issueSessionForAudienceWithIDAndAuthentication(ctx, workspaceID, user, "", targetApplicationKey, authmodel.AuthenticationContext{
+	targetSession, err := s.issueSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, "", targetApplicationKey, authmodel.AuthenticationContext{
 		AuthenticationTime: current.AuthenticationTime,
 		Methods:            current.AuthenticationMethods,
 		AssuranceLevel:     current.AssuranceLevel,
@@ -52,7 +52,7 @@ func (s *AuthDomainService) IssueBrowserAuthorizationCode(ctx context.Context, w
 	}
 	code, err := s.issueAuthorizationCode(ctx, targetApplicationKey, redirectURL, targetSession, codeChallenge, codeChallengeMethod, false)
 	if err != nil {
-		_ = s.LogoutForApplication(ctx, workspaceID, targetSession.RefreshToken, targetApplicationKey)
+		_ = s.LogoutForApplication(ctx, tenantID, targetSession.RefreshToken, targetApplicationKey)
 		return "", err
 	}
 	return code, nil
@@ -64,7 +64,7 @@ func (s *AuthDomainService) issueAuthorizationCode(ctx context.Context, applicat
 		return "", internalError("authorization code store unavailable", nil)
 	}
 	applicationKey, redirectURL = strings.TrimSpace(applicationKey), strings.TrimSpace(redirectURL)
-	if applicationKey == "" || !validAuthorizationRedirectURL(redirectURL) || strings.TrimSpace(session.WorkspaceID) == "" || !validOptionalPKCEChallenge(codeChallenge, codeChallengeMethod) {
+	if applicationKey == "" || !validAuthorizationRedirectURL(redirectURL) || strings.TrimSpace(session.TenantID) == "" || !validOptionalPKCEChallenge(codeChallenge, codeChallengeMethod) {
 		return "", badRequest("auth.authorization_code_request_invalid")
 	}
 	if validateRegisteredRedirect {
@@ -72,7 +72,7 @@ func (s *AuthDomainService) issueAuthorizationCode(ctx context.Context, applicat
 		if !ok {
 			return "", internalError("authorization application store unavailable", nil)
 		}
-		registered, err := applications.AuthorizationRedirectRegistered(ctx, session.WorkspaceID, applicationKey, redirectURL)
+		registered, err := applications.AuthorizationRedirectRegistered(ctx, session.TenantID, applicationKey, redirectURL)
 		if err != nil {
 			return "", err
 		}
@@ -91,7 +91,7 @@ func (s *AuthDomainService) issueAuthorizationCode(ctx context.Context, applicat
 	}
 	code := first + second
 	err = repository.CreateAuthAuthorizationCode(ctx, authmodel.AuthAuthorizationCode{
-		Code: code, WorkspaceID: session.WorkspaceID, ApplicationKey: applicationKey, Session: session, RedirectURL: redirectURL,
+		Code: code, TenantID: session.TenantID, ApplicationKey: applicationKey, Session: session, RedirectURL: redirectURL,
 		CodeChallenge: strings.TrimSpace(codeChallenge), CodeChallengeMethod: strings.TrimSpace(codeChallengeMethod),
 		ExpiresAt: now.Add(time.Minute).Format(time.RFC3339Nano), CreatedAt: now.Format(time.RFC3339Nano),
 	})
@@ -106,23 +106,23 @@ func (s *AuthDomainService) ExchangeAuthorizationCode(ctx context.Context, code,
 	if strings.TrimSpace(code) == "" || strings.TrimSpace(applicationKey) == "" || !validAuthorizationRedirectURL(redirectURL) {
 		return authmodel.AuthSession{}, badRequest("auth.authorization_code_request_invalid")
 	}
-	resolver, ok := s.identityStore.(authrepository.AuthAuthorizationCodeWorkspaceRepository)
+	resolver, ok := s.identityStore.(authrepository.AuthAuthorizationCodeTenantRepository)
 	if !ok {
-		return authmodel.AuthSession{}, internalError("authorization code workspace resolver unavailable", nil)
+		return authmodel.AuthSession{}, internalError("authorization code tenant resolver unavailable", nil)
 	}
 	now := time.Now().UTC()
-	workspaceID, found, err := resolver.AuthorizationCodeWorkspace(ctx, code, applicationKey, redirectURL, now)
+	tenantID, found, err := resolver.AuthorizationCodeTenant(ctx, code, applicationKey, redirectURL, now)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
 	if !found {
 		return authmodel.AuthSession{}, forbidden("auth.authorization_code_invalid")
 	}
-	session, consumed, err := repository.ConsumeAuthAuthorizationCode(ctx, workspaceID, code, applicationKey, redirectURL, strings.TrimSpace(codeVerifier), now)
+	session, consumed, err := repository.ConsumeAuthAuthorizationCode(ctx, tenantID, code, applicationKey, redirectURL, strings.TrimSpace(codeVerifier), now)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	if !consumed || strings.TrimSpace(session.WorkspaceID) != workspaceID {
+	if !consumed || strings.TrimSpace(session.TenantID) != tenantID {
 		return authmodel.AuthSession{}, forbidden("auth.authorization_code_invalid")
 	}
 	return session, nil

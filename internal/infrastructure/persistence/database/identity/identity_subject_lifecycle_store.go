@@ -45,26 +45,26 @@ func (s *IdentitySubjectLifecycleStore) Owner(ctx context.Context) string {
 	return s.owner().Owner(ctx)
 }
 
-func (s *IdentitySubjectLifecycleStore) ResolveSubject(ctx context.Context, workspaceID, subjectType, subjectID string) (string, error) {
-	return s.owner().ResolveSubject(ctx, workspaceID, subjectType, subjectID)
+func (s *IdentitySubjectLifecycleStore) ResolveSubject(ctx context.Context, tenantID, subjectType, subjectID string) (string, error) {
+	return s.owner().ResolveSubject(ctx, tenantID, subjectType, subjectID)
 }
 
-func (s *IdentitySubjectLifecycleStore) PreviewSubject(ctx context.Context, workspaceID, userID string) (json.RawMessage, error) {
-	return s.owner().PreviewSubject(ctx, workspaceID, userID)
+func (s *IdentitySubjectLifecycleStore) PreviewSubject(ctx context.Context, tenantID, userID string) (json.RawMessage, error) {
+	return s.owner().PreviewSubject(ctx, tenantID, userID)
 }
 
-func (s *IdentitySubjectLifecycleStore) ExportSubject(ctx context.Context, workspaceID, userID string) (json.RawMessage, error) {
-	return s.owner().ExportSubject(ctx, workspaceID, userID)
+func (s *IdentitySubjectLifecycleStore) ExportSubject(ctx context.Context, tenantID, userID string) (json.RawMessage, error) {
+	return s.owner().ExportSubject(ctx, tenantID, userID)
 }
 
-func (s *IdentitySubjectLifecycleStore) exportSubjectRelationships(ctx context.Context, workspaceID, userID string) (map[string]any, error) {
-	return s.owner().ExportRelationships(ctx, workspaceID, userID)
+func (s *IdentitySubjectLifecycleStore) exportSubjectRelationships(ctx context.Context, tenantID, userID string) (map[string]any, error) {
+	return s.owner().ExportRelationships(ctx, tenantID, userID)
 }
 
-func (s *IdentitySubjectLifecycleStore) EraseSubject(ctx context.Context, workspaceID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
-	return s.owner().EraseSubject(ctx, workspaceID, userID, holds)
+func (s *IdentitySubjectLifecycleStore) EraseSubject(ctx context.Context, tenantID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
+	return s.owner().EraseSubject(ctx, tenantID, userID, holds)
 }
 
-func (s *IdentitySubjectLifecycleStore) EraseSubjectForRequest(ctx context.Context, requestID, workspaceID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
-	return s.owner().EraseSubjectForRequest(ctx, requestID, workspaceID, userID, holds)
+func (s *IdentitySubjectLifecycleStore) EraseSubjectForRequest(ctx context.Context, requestID, tenantID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
+	return s.owner().EraseSubjectForRequest(ctx, requestID, tenantID, userID, holds)
 }

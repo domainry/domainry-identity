@@ -19,24 +19,24 @@ import (
 )
 
 type IdentityPermissionCatalogApplicationService struct {
-	repository          identityrepository.IdentityPermissionDefinitionRepository
-	registry            *IdentityActionRegistry
-	workspace           string
-	hostWorkspaceScopes bool
-	snapshot            atomic.Pointer[identityPermissionRuntimeSnapshot]
-	usage               atomic.Pointer[identityActionUsageProvider]
-	publication         *permissionPublicationMonitor
+	repository       identityrepository.IdentityPermissionDefinitionRepository
+	registry         *IdentityActionRegistry
+	tenant           string
+	hostTenantScopes bool
+	snapshot         atomic.Pointer[identityPermissionRuntimeSnapshot]
+	usage            atomic.Pointer[identityActionUsageProvider]
+	publication      *permissionPublicationMonitor
 }
 
 type identityActionUsageProvider struct {
 	provider actioncontract.PermissionUsageProvider
 }
 
-func (service *IdentityPermissionCatalogApplicationService) WorkspaceID() string {
+func (service *IdentityPermissionCatalogApplicationService) TenantID() string {
 	if service == nil {
 		return ""
 	}
-	return service.workspace
+	return service.tenant
 }
 
 type identityPermissionRuntimeSnapshot struct {
@@ -49,49 +49,49 @@ type identityPermissionRuntimeState struct {
 	enabled bool
 }
 
-func NewIdentityPermissionCatalogApplicationService(repository identityrepository.IdentityPermissionDefinitionRepository, registry *IdentityActionRegistry, workspaceID string) (*IdentityPermissionCatalogApplicationService, error) {
+func NewIdentityPermissionCatalogApplicationService(repository identityrepository.IdentityPermissionDefinitionRepository, registry *IdentityActionRegistry, tenantID string) (*IdentityPermissionCatalogApplicationService, error) {
 	if repository == nil {
 		return nil, fmt.Errorf("Identity permission definition repository is required")
 	}
 	if registry == nil {
 		return nil, fmt.Errorf("Identity action registry is required")
 	}
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
 	return &IdentityPermissionCatalogApplicationService{
-		repository: repository, registry: registry, workspace: workspace.String(),
+		repository: repository, registry: registry, tenant: tenant.String(),
 		publication: newPermissionPublicationMonitor(),
 	}, nil
 }
 
-// ForWorkspace validates the caller's tenant scope. Permission definitions are
+// ForTenant validates the caller's tenant scope. Permission definitions are
 // installation-global, so every tenant reads the same immutable snapshot.
-func (service *IdentityPermissionCatalogApplicationService) ForWorkspace(workspaceID string) (*IdentityPermissionCatalogApplicationService, error) {
-	if _, err := identitymodel.NewWorkspaceID(workspaceID); err != nil {
+func (service *IdentityPermissionCatalogApplicationService) ForTenant(tenantID string) (*IdentityPermissionCatalogApplicationService, error) {
+	if _, err := identitymodel.NewTenantID(tenantID); err != nil {
 		return nil, err
 	}
 	return service, nil
 }
 
-// EnableHostWorkspaceScopes is called only during embedded assembly.
-func (service *IdentityPermissionCatalogApplicationService) EnableHostWorkspaceScopes() {
-	service.hostWorkspaceScopes = true
+// EnableHostTenantScopes is called only during embedded assembly.
+func (service *IdentityPermissionCatalogApplicationService) EnableHostTenantScopes() {
+	service.hostTenantScopes = true
 }
 
-// WorkspacePermissionDefinitions loads one authoritative database snapshot
-// for a complete workspace-scoped principal resolution. The caller pins the
+// TenantPermissionDefinitions loads one authoritative database snapshot
+// for a complete tenant-scoped principal resolution. The caller pins the
 // returned map for that resolution, so every authorization revision is derived
 // from shared persistence instead of the process-local route-gate cache. This
 // is required when another Identity replica reconciles a remote application's
 // permission catalog: a token issued by either replica must carry the same
 // authorization revision immediately after the shared transaction commits.
-func (service *IdentityPermissionCatalogApplicationService) WorkspacePermissionDefinitions(ctx context.Context, workspaceID string) (map[string]identitymodel.IdentityPermissionDefinition, error) {
-	if _, err := service.ForWorkspace(workspaceID); err != nil {
+func (service *IdentityPermissionCatalogApplicationService) TenantPermissionDefinitions(ctx context.Context, tenantID string) (map[string]identitymodel.IdentityPermissionDefinition, error) {
+	if _, err := service.ForTenant(tenantID); err != nil {
 		return nil, err
 	}
-	records, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.workspace)
+	records, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (service *IdentityPermissionCatalogApplicationService) CurrentSourceSnapsho
 	if sourceOwner == "" {
 		return "", nil, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "identity.permission_source_owner_invalid"}
 	}
-	current, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.workspace)
+	current, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.tenant)
 	if err != nil {
 		return "", nil, err
 	}
@@ -291,7 +291,7 @@ func (service *IdentityPermissionCatalogApplicationService) SetEnabled(ctx conte
 	if !enabled && permissionKey == "identity.permissions.set_enabled" {
 		return IdentityPermissionEnablementResult{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.identity.permission_recovery_capability_required", Params: map[string]string{"permission": permissionKey}}
 	}
-	current, found, err := service.repository.GetIdentityPermissionDefinition(ctx, service.workspace, permissionKey)
+	current, found, err := service.repository.GetIdentityPermissionDefinition(ctx, service.tenant, permissionKey)
 	if err != nil {
 		return IdentityPermissionEnablementResult{}, err
 	}
@@ -301,7 +301,7 @@ func (service *IdentityPermissionCatalogApplicationService) SetEnabled(ctx conte
 	if current.DefinitionStatus != identitymodel.IdentityPermissionDefinitionActive {
 		return IdentityPermissionEnablementResult{}, &apperror.AppError{Kind: apperror.KindBadRequest, Code: "backend.identity.permission_retired", Params: map[string]string{"permission": permissionKey}}
 	}
-	changed, err := service.repository.SetIdentityPermissionDefinitionEnabled(ctx, service.workspace, permissionKey, enabled)
+	changed, err := service.repository.SetIdentityPermissionDefinitionEnabled(ctx, service.tenant, permissionKey, enabled)
 	if err != nil {
 		return IdentityPermissionEnablementResult{}, err
 	}
@@ -431,7 +431,7 @@ func (service *IdentityPermissionCatalogApplicationService) ValidateDirectPermis
 }
 
 func (service *IdentityPermissionCatalogApplicationService) refreshRuntimeSnapshot(ctx context.Context) error {
-	records, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.workspace)
+	records, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.tenant)
 	if err != nil {
 		return err
 	}
@@ -449,7 +449,7 @@ func (service *IdentityPermissionCatalogApplicationService) refreshRuntimeSnapsh
 }
 
 func (service *IdentityPermissionCatalogApplicationService) List(ctx context.Context) ([]identitymodel.IdentityPermissionDefinition, error) {
-	records, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.workspace)
+	records, err := service.repository.ListIdentityPermissionDefinitions(ctx, service.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -470,7 +470,7 @@ func (service *IdentityPermissionCatalogApplicationService) List(ctx context.Con
 // List deliberately remains the complete runtime catalog used by validation,
 // enablement, effective-access projection and authorization diagnostics.
 func (service *IdentityPermissionCatalogApplicationService) ListRoleAuthoringPermissions(ctx context.Context) ([]identitymodel.IdentityPermissionDefinition, error) {
-	records, err := service.repository.ListIdentityRoleAuthoringPermissionDefinitions(ctx, service.workspace)
+	records, err := service.repository.ListIdentityRoleAuthoringPermissionDefinitions(ctx, service.tenant)
 	if err != nil {
 		return nil, err
 	}

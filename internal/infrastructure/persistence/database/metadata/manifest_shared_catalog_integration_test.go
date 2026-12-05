@@ -20,7 +20,7 @@ func TestManifestCatalogUsesSharedDefinitionsAndOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindTestModuleDependencies(t, store)
-	repository := NewMetadataStore(store, "workspace-primary")
+	repository := NewMetadataStore(store, "tenant-primary")
 	manifest := manifestmodel.ManifestSchema{
 		TemplateID: "identity-template", Version: "7", Name: "Identity Template", DefaultLocale: "zh-CN",
 		Roles: []identitymodel.RoleSchema{{Key: "reviewer", Name: "Reviewer"}},
@@ -51,7 +51,7 @@ func TestManifestCatalogUsesSharedDefinitionsAndOperations(t *testing.T) {
 		t.Fatalf("shared Operation checkpoint=%q err=%v", checkpoint, err)
 	}
 	var operationRows int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE workspace_id='workspace-primary' AND owner='identity' AND kind='identity.manifest_seed_checkpoint'`).Scan(&operationRows); err != nil || operationRows != 1 {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE tenant_id='tenant-primary' AND owner='identity' AND kind='identity.manifest_seed_checkpoint'`).Scan(&operationRows); err != nil || operationRows != 1 {
 		t.Fatalf("manifest seed checkpoint operation rows=%d err=%v", operationRows, err)
 	}
 	var retiredCatalogTables int

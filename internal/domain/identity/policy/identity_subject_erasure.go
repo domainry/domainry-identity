@@ -11,8 +11,8 @@ type IdentitySubjectErasure struct {
 	Email string
 }
 
-func IdentityAnonymizedSubject(workspaceID, userID string) IdentitySubjectErasure {
-	digest := sha256.Sum256([]byte(workspaceID + "\x00" + userID))
+func IdentityAnonymizedSubject(tenantID, userID string) IdentitySubjectErasure {
+	digest := sha256.Sum256([]byte(tenantID + "\x00" + userID))
 	token := hex.EncodeToString(digest[:12])
 	return IdentitySubjectErasure{Token: token, Name: "Erased subject " + token, Email: "erased+" + token + "@invalid.local"}
 }

@@ -27,7 +27,7 @@ func identityApplicationsTableDefinition(renderer ormdialect.Renderer) *ormschem
 		Columns(
 			ormschema.Column("id", ormschema.BigInt()).NotNull().AutoIncrement(),
 			ormschema.Column("application_id", ormschema.TextKey(128)).NotNull(),
-			ormschema.Column("workspace_id", ormschema.TextKey(128)).NotNull(),
+			ormschema.Column("tenant_id", ormschema.TextKey(128)).NotNull(),
 			ormschema.Column("application_key", ormschema.TextKey(255)).NotNull(),
 			ormschema.Column("redirect_urls_json", ormschema.Text()).NotNull(),
 			ormschema.Column("status", ormschema.TextKey(32)).NotNull(),
@@ -36,5 +36,5 @@ func identityApplicationsTableDefinition(renderer ormdialect.Renderer) *ormschem
 		).
 		PrimaryKey("id").
 		Unique("application_id").
-		Unique("workspace_id", "application_key")
+		Unique("tenant_id", "application_key")
 }

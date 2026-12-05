@@ -21,53 +21,53 @@ import (
 )
 
 type BindingDependencies struct {
-	Subjects                SubjectLifecycle
-	WorkspaceResolver       identitysdk.WorkspaceResolver
-	Config                  config.Config
-	Authentication          *authapplication.AuthApplicationService
-	ProviderConfiguration   *authapplication.AuthProviderApplicationService
-	ProviderFlows           *authapplication.AuthProviderFlowApplicationService
-	ProviderCallback        authcontract.AuthProviderCallbackAdapter
-	ProviderPassword        authcontract.AuthProviderPasswordAdapter
-	EffectiveAccess         *identityapplication.IdentityEffectiveAccessApplicationService
-	Identity                *identityapplication.IdentityApplicationService
-	Applications            *authapplication.AuthApplicationRegistrationService
-	Permissions             *identityapplication.IdentityPermissionCatalogApplicationService
-	RoleCatalog             *identityapplication.IdentityGlobalRoleCatalogApplicationService
-	HandlerDelivery         *identityapplication.IdentityHandlerDeliveryApplicationService
-	OrganizationUnits       *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
-	Clock                   identitysdk.Clock
-	MutationFence           IdentityMutationFence
-	OperationsPersistence   OperationsPersistence
-	LoginTransactions       FederatedLoginTransactionReader
-	ResolveLoginWorkspace   func(context.Context, string) (identitysdk.WorkspaceID, bool, error)
-	ResolveRefreshWorkspace func(context.Context, string) (identitysdk.WorkspaceID, bool, error)
+	Subjects              SubjectLifecycle
+	TenantResolver        identitysdk.TenantResolver
+	Config                config.Config
+	Authentication        *authapplication.AuthApplicationService
+	ProviderConfiguration *authapplication.AuthProviderApplicationService
+	ProviderFlows         *authapplication.AuthProviderFlowApplicationService
+	ProviderCallback      authcontract.AuthProviderCallbackAdapter
+	ProviderPassword      authcontract.AuthProviderPasswordAdapter
+	EffectiveAccess       *identityapplication.IdentityEffectiveAccessApplicationService
+	Identity              *identityapplication.IdentityApplicationService
+	Applications          *authapplication.AuthApplicationRegistrationService
+	Permissions           *identityapplication.IdentityPermissionCatalogApplicationService
+	RoleCatalog           *identityapplication.IdentityGlobalRoleCatalogApplicationService
+	HandlerDelivery       *identityapplication.IdentityHandlerDeliveryApplicationService
+	OrganizationUnits     *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
+	Clock                 identitysdk.Clock
+	MutationFence         IdentityMutationFence
+	OperationsPersistence OperationsPersistence
+	LoginTransactions     FederatedLoginTransactionReader
+	ResolveLoginTenant    func(context.Context, string) (identitysdk.TenantID, bool, error)
+	ResolveRefreshTenant  func(context.Context, string) (identitysdk.TenantID, bool, error)
 }
 
 type sdkBinding struct {
-	subjects                    SubjectLifecycle
-	workspaceResolver           identitysdk.WorkspaceResolver
-	descriptor                  identitysdk.Descriptor
-	auth                        *authapplication.AuthApplicationService
-	providers                   *authapplication.AuthProviderApplicationService
-	flows                       *authapplication.AuthProviderFlowApplicationService
-	providerCallback            authcontract.AuthProviderCallbackAdapter
-	providerPassword            authcontract.AuthProviderPasswordAdapter
-	access                      *identityapplication.IdentityEffectiveAccessApplicationService
-	identity                    *identityapplication.IdentityApplicationService
-	applications                *authapplication.AuthApplicationRegistrationService
-	permissions                 *identityapplication.IdentityPermissionCatalogApplicationService
-	roleCatalog                 *identityapplication.IdentityGlobalRoleCatalogApplicationService
-	handlerDelivery             *identityapplication.IdentityHandlerDeliveryApplicationService
-	organizationUnits           *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
-	clock                       identitysdk.Clock
-	mutationFence               IdentityMutationFence
-	operationsPersistence       OperationsPersistence
-	loginTransactions           FederatedLoginTransactionReader
-	loginApplicationWorkspaceID identitysdk.WorkspaceID
-	globalBrowserApplications   map[string][]string
-	resolveLoginWorkspace       func(context.Context, string) (identitysdk.WorkspaceID, bool, error)
-	resolveRefreshWorkspace     func(context.Context, string) (identitysdk.WorkspaceID, bool, error)
+	subjects                  SubjectLifecycle
+	tenantResolver            identitysdk.TenantResolver
+	descriptor                identitysdk.Descriptor
+	auth                      *authapplication.AuthApplicationService
+	providers                 *authapplication.AuthProviderApplicationService
+	flows                     *authapplication.AuthProviderFlowApplicationService
+	providerCallback          authcontract.AuthProviderCallbackAdapter
+	providerPassword          authcontract.AuthProviderPasswordAdapter
+	access                    *identityapplication.IdentityEffectiveAccessApplicationService
+	identity                  *identityapplication.IdentityApplicationService
+	applications              *authapplication.AuthApplicationRegistrationService
+	permissions               *identityapplication.IdentityPermissionCatalogApplicationService
+	roleCatalog               *identityapplication.IdentityGlobalRoleCatalogApplicationService
+	handlerDelivery           *identityapplication.IdentityHandlerDeliveryApplicationService
+	organizationUnits         *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
+	clock                     identitysdk.Clock
+	mutationFence             IdentityMutationFence
+	operationsPersistence     OperationsPersistence
+	loginTransactions         FederatedLoginTransactionReader
+	loginApplicationTenantID  identitysdk.TenantID
+	globalBrowserApplications map[string][]string
+	resolveLoginTenant        func(context.Context, string) (identitysdk.TenantID, bool, error)
+	resolveRefreshTenant      func(context.Context, string) (identitysdk.TenantID, bool, error)
 }
 
 func NewBinding(dependencies BindingDependencies) (identitysdk.Binding, error) {
@@ -85,11 +85,11 @@ func NewBinding(dependencies BindingDependencies) (identitysdk.Binding, error) {
 		Capabilities: []string{"authentication", "provider_password_authentication", "challenge_authentication", "external_accounts", "action_assurance", "token_verification", "authorization", "principal_resolution", "workflow_workload_identity", "identity_projection", "handler_delivery", "organization_unit_delivery", "application_registration", "permission_reconciliation", "project_role_catalog", "credentials", "oidc", "saml"},
 	}, auth: dependencies.Authentication, providers: dependencies.ProviderConfiguration, flows: dependencies.ProviderFlows,
 		providerCallback: dependencies.ProviderCallback, providerPassword: dependencies.ProviderPassword, access: dependencies.EffectiveAccess, identity: dependencies.Identity,
-		workspaceResolver: dependencies.WorkspaceResolver, applications: dependencies.Applications, permissions: dependencies.Permissions, roleCatalog: dependencies.RoleCatalog, handlerDelivery: dependencies.HandlerDelivery, organizationUnits: dependencies.OrganizationUnits, clock: dependencies.Clock,
+		tenantResolver: dependencies.TenantResolver, applications: dependencies.Applications, permissions: dependencies.Permissions, roleCatalog: dependencies.RoleCatalog, handlerDelivery: dependencies.HandlerDelivery, organizationUnits: dependencies.OrganizationUnits, clock: dependencies.Clock,
 		subjects: dependencies.Subjects, mutationFence: dependencies.MutationFence, operationsPersistence: dependencies.OperationsPersistence, loginTransactions: dependencies.LoginTransactions,
-		loginApplicationWorkspaceID: identitysdk.WorkspaceID(strings.TrimSpace(dependencies.Config.IdentityWorkspaceID)),
-		globalBrowserApplications:   cloneGlobalBrowserApplications(dependencies.Config.IdentityGlobalBrowserApplications),
-		resolveLoginWorkspace:       dependencies.ResolveLoginWorkspace, resolveRefreshWorkspace: dependencies.ResolveRefreshWorkspace}
+		loginApplicationTenantID:  identitysdk.TenantID(strings.TrimSpace(dependencies.Config.IdentityTenantID)),
+		globalBrowserApplications: cloneGlobalBrowserApplications(dependencies.Config.IdentityGlobalBrowserApplications),
+		resolveLoginTenant:        dependencies.ResolveLoginTenant, resolveRefreshTenant: dependencies.ResolveRefreshTenant}
 	return binding, nil
 }
 
@@ -116,22 +116,22 @@ func (binding *sdkBinding) AuthorizeBrowserApplication(ctx context.Context, requ
 	if !request.SourceApplicationKey.Valid() || !request.TargetApplicationKey.Valid() || strings.TrimSpace(request.RefreshToken) == "" || strings.TrimSpace(request.State) == "" {
 		return identitysdk.BrowserAuthorizationResult{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "auth.authorization_code_request_invalid"}
 	}
-	if binding.resolveRefreshWorkspace == nil {
+	if binding.resolveRefreshTenant == nil {
 		return identitysdk.BrowserAuthorizationResult{}, &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.browser_sso_unavailable"}
 	}
-	workspaceID, found, err := binding.resolveRefreshWorkspace(ctx, strings.TrimSpace(request.RefreshToken))
+	tenantID, found, err := binding.resolveRefreshTenant(ctx, strings.TrimSpace(request.RefreshToken))
 	if err != nil {
 		return identitysdk.BrowserAuthorizationResult{}, sdkBoundaryError(err)
 	}
-	if !found || !workspaceID.Valid() {
+	if !found || !tenantID.Valid() {
 		return identitysdk.BrowserAuthorizationResult{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.session_expired"}
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, string(workspaceID))
-	if err := binding.requireMutableWorkspace(ctx, workspaceID); err != nil {
+	ctx = requestcontext.WithTenantID(ctx, string(tenantID))
+	if err := binding.requireMutableTenant(ctx, tenantID); err != nil {
 		return identitysdk.BrowserAuthorizationResult{}, err
 	}
 	for _, applicationKey := range []identitysdk.ApplicationKey{request.SourceApplicationKey, request.TargetApplicationKey} {
-		registered, err := binding.applicationRegistered(ctx, identitysdk.ApplicationRef{WorkspaceID: workspaceID, ApplicationKey: applicationKey})
+		registered, err := binding.applicationRegistered(ctx, identitysdk.ApplicationRef{TenantID: tenantID, ApplicationKey: applicationKey})
 		if err != nil {
 			return identitysdk.BrowserAuthorizationResult{}, sdkBoundaryError(err)
 		}
@@ -139,10 +139,10 @@ func (binding *sdkBinding) AuthorizeBrowserApplication(ctx context.Context, requ
 			return identitysdk.BrowserAuthorizationResult{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 		}
 	}
-	if err := binding.validateApplicationRedirect(ctx, identitysdk.ApplicationRef{WorkspaceID: workspaceID, ApplicationKey: request.TargetApplicationKey}, request.ReturnURL); err != nil {
+	if err := binding.validateApplicationRedirect(ctx, identitysdk.ApplicationRef{TenantID: tenantID, ApplicationKey: request.TargetApplicationKey}, request.ReturnURL); err != nil {
 		return identitysdk.BrowserAuthorizationResult{}, sdkBoundaryError(err)
 	}
-	code, err := binding.auth.IssueBrowserAuthorizationCode(ctx, string(workspaceID), request.RefreshToken, string(request.SourceApplicationKey), string(request.TargetApplicationKey), request.ReturnURL, request.CodeChallenge, request.CodeChallengeMethod)
+	code, err := binding.auth.IssueBrowserAuthorizationCode(ctx, string(tenantID), request.RefreshToken, string(request.SourceApplicationKey), string(request.TargetApplicationKey), request.ReturnURL, request.CodeChallenge, request.CodeChallengeMethod)
 	if err != nil {
 		return identitysdk.BrowserAuthorizationResult{}, sdkBoundaryError(err)
 	}
@@ -203,11 +203,11 @@ type sdkAuthentication struct{ binding *sdkBinding }
 type sdkActionAssurance struct{ binding *sdkBinding }
 
 func (adapter sdkActionAssurance) BeginActionAssurance(ctx context.Context, request identitysdk.BeginActionAssuranceRequest) (identitysdk.ProviderChallenge, error) {
-	claims, err := adapter.userClaims(ctx, request.WorkspaceID, request.AccessToken)
+	claims, err := adapter.userClaims(ctx, request.TenantID, request.AccessToken)
 	if err != nil {
 		return identitysdk.ProviderChallenge{}, err
 	}
-	result, err := adapter.binding.flows.BeginActionAssurance(requestcontext.WithWorkspaceID(ctx, claims.WorkspaceID), claims.WorkspaceID, claims.Subject)
+	result, err := adapter.binding.flows.BeginActionAssurance(requestcontext.WithTenantID(ctx, claims.TenantID), claims.TenantID, claims.Subject)
 	if err != nil {
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
 	}
@@ -215,11 +215,11 @@ func (adapter sdkActionAssurance) BeginActionAssurance(ctx context.Context, requ
 }
 
 func (adapter sdkActionAssurance) VerifyActionAssurance(ctx context.Context, request identitysdk.VerifyActionAssuranceRequest) (identitysdk.ActionAssuranceReceipt, error) {
-	claims, err := adapter.userClaims(ctx, request.WorkspaceID, request.AccessToken)
+	claims, err := adapter.userClaims(ctx, request.TenantID, request.AccessToken)
 	if err != nil {
 		return identitysdk.ActionAssuranceReceipt{}, err
 	}
-	receipt, err := adapter.binding.flows.VerifyActionAssurance(requestcontext.WithWorkspaceID(ctx, claims.WorkspaceID), claims.WorkspaceID, claims.Subject, request.Provider, request.State, request.Code)
+	receipt, err := adapter.binding.flows.VerifyActionAssurance(requestcontext.WithTenantID(ctx, claims.TenantID), claims.TenantID, claims.Subject, request.Provider, request.State, request.Code)
 	if err != nil {
 		return identitysdk.ActionAssuranceReceipt{}, sdkBoundaryError(err)
 	}
@@ -227,45 +227,45 @@ func (adapter sdkActionAssurance) VerifyActionAssurance(ctx context.Context, req
 }
 
 func (adapter sdkActionAssurance) ValidateActionAssuranceReceipt(ctx context.Context, request identitysdk.ValidateActionAssuranceReceiptRequest) (identitysdk.ActionAssuranceReceipt, error) {
-	claims, err := adapter.userClaims(ctx, request.WorkspaceID, request.AccessToken)
+	claims, err := adapter.userClaims(ctx, request.TenantID, request.AccessToken)
 	if err != nil {
 		return identitysdk.ActionAssuranceReceipt{}, err
 	}
 	if claims.Subject != string(request.SubjectID) {
 		return identitysdk.ActionAssuranceReceipt{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.action_assurance_receipt_invalid"}
 	}
-	receipt, err := adapter.binding.auth.ValidateActionAssuranceReceipt(ctx, request.Token, string(request.WorkspaceID), string(request.SubjectID))
+	receipt, err := adapter.binding.auth.ValidateActionAssuranceReceipt(ctx, request.Token, string(request.TenantID), string(request.SubjectID))
 	if err != nil {
 		return identitysdk.ActionAssuranceReceipt{}, sdkBoundaryError(err)
 	}
 	return sdkActionAssuranceReceipt(receipt), nil
 }
 
-func (adapter sdkActionAssurance) userClaims(ctx context.Context, workspaceID identitysdk.WorkspaceID, accessToken string) (authmodel.AuthClaims, error) {
-	if !workspaceID.Valid() || strings.TrimSpace(accessToken) == "" {
+func (adapter sdkActionAssurance) userClaims(ctx context.Context, tenantID identitysdk.TenantID, accessToken string) (authmodel.AuthClaims, error) {
+	if !tenantID.Valid() || strings.TrimSpace(accessToken) == "" {
 		return authmodel.AuthClaims{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.token_required"}
 	}
-	claims, err := adapter.binding.auth.VerifyAccessToken(requestcontext.WithWorkspaceID(ctx, string(workspaceID)), accessToken)
+	claims, err := adapter.binding.auth.VerifyAccessToken(requestcontext.WithTenantID(ctx, string(tenantID)), accessToken)
 	if err != nil {
 		return authmodel.AuthClaims{}, sdkBoundaryError(err)
 	}
-	if claims.WorkspaceID != string(workspaceID) {
-		return authmodel.AuthClaims{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.workspace_mismatch"}
+	if claims.TenantID != string(tenantID) {
+		return authmodel.AuthClaims{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.tenant_mismatch"}
 	}
 	return claims, nil
 }
 
 func sdkActionAssuranceReceipt(receipt authmodel.AuthActionAssuranceReceipt) identitysdk.ActionAssuranceReceipt {
-	return identitysdk.ActionAssuranceReceipt{Token: receipt.Token, WorkspaceID: identitysdk.WorkspaceID(receipt.WorkspaceID), SubjectID: identitysdk.SubjectID(receipt.UserID), Methods: append([]string(nil), receipt.Methods...), ExpiresAt: receipt.ExpiresAt}
+	return identitysdk.ActionAssuranceReceipt{Token: receipt.Token, TenantID: identitysdk.TenantID(receipt.TenantID), SubjectID: identitysdk.SubjectID(receipt.UserID), Methods: append([]string(nil), receipt.Methods...), ExpiresAt: receipt.ExpiresAt}
 }
 
 var _ identitysdk.ActionAssurance = sdkActionAssurance{}
 
 func (adapter sdkAuthentication) Providers(ctx context.Context, query identitysdk.ProviderQuery) ([]identitysdk.Provider, error) {
-	if query.WorkspaceID != "" && !query.WorkspaceID.Valid() {
-		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.workspace_scope_required"}
+	if query.TenantID != "" && !query.TenantID.Valid() {
+		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.tenant_scope_required"}
 	}
-	values := adapter.binding.providers.ListSafe(requestcontext.WithWorkspaceID(ctx, string(query.WorkspaceID)))
+	values := adapter.binding.providers.ListSafe(requestcontext.WithTenantID(ctx, string(query.TenantID)))
 	providers := make([]identitysdk.Provider, 0, len(values))
 	for _, value := range values {
 		provider := identitysdk.Provider{Key: sdkMapString(value, "key"), Label: sdkMapString(value, "label"), Type: sdkMapString(value, "type"), Enabled: sdkMapBool(value, "enabled"), Priority: sdkMapString(value, "priority"), Market: sdkMapString(value, "market"), Issuer: sdkMapString(value, "issuer"), AuthURL: sdkMapString(value, "auth_url"), RedirectURL: sdkMapString(value, "redirect_url"), Scope: sdkMapString(value, "scope")}
@@ -281,64 +281,64 @@ func (adapter sdkAuthentication) LoginWithPassword(ctx context.Context, request 
 }
 
 func (adapter sdkAuthentication) LoginWithProviderPassword(ctx context.Context, request identitysdk.ProviderPasswordLoginRequest) (identitysdk.AuthSession, error) {
-	if !request.WorkspaceID.Valid() {
-		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.workspace_scope_required"}
+	if !request.TenantID.Valid() {
+		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.tenant_scope_required"}
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, request.WorkspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, request.TenantID); err != nil {
 		return identitysdk.AuthSession{}, err
 	}
-	application := identitysdk.ApplicationRef{WorkspaceID: request.WorkspaceID, ApplicationKey: request.ApplicationKey}
+	application := identitysdk.ApplicationRef{TenantID: request.TenantID, ApplicationKey: request.ApplicationKey}
 	if found, err := adapter.binding.applicationRegistered(ctx, application); err != nil {
 		return identitysdk.AuthSession{}, sdkBoundaryError(err)
 	} else if !found {
 		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 	}
 	session, err := adapter.binding.flows.LoginWithProviderPassword(
-		requestcontext.WithWorkspaceID(ctx, string(request.WorkspaceID)),
-		string(request.WorkspaceID), request.Provider, request.Login, request.Password,
+		requestcontext.WithTenantID(ctx, string(request.TenantID)),
+		string(request.TenantID), request.Provider, request.Login, request.Password,
 		string(request.ApplicationKey), adapter.binding.providerPassword,
 	)
 	return sdkAuthSession(session), sdkBoundaryError(err)
 }
 
 func (adapter sdkAuthentication) LoginWithPasswordOutcome(ctx context.Context, request identitysdk.PasswordLoginRequest) (identitysdk.AuthenticationOutcome, error) {
-	if !request.WorkspaceID.Valid() && adapter.binding.resolveLoginWorkspace != nil {
-		workspaceID, found, err := adapter.binding.resolveLoginWorkspace(ctx, strings.TrimSpace(request.Login))
+	if !request.TenantID.Valid() && adapter.binding.resolveLoginTenant != nil {
+		tenantID, found, err := adapter.binding.resolveLoginTenant(ctx, strings.TrimSpace(request.Login))
 		if err != nil {
 			return identitysdk.AuthenticationOutcome{}, sdkBoundaryError(err)
 		}
 		if found {
-			request.WorkspaceID = workspaceID
+			request.TenantID = tenantID
 		}
 	}
-	if !request.WorkspaceID.Valid() {
-		return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.workspace_scope_required"}
+	if !request.TenantID.Valid() {
+		return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.tenant_scope_required"}
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, request.WorkspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, request.TenantID); err != nil {
 		return identitysdk.AuthenticationOutcome{}, err
 	}
-	application := identitysdk.ApplicationRef{WorkspaceID: request.WorkspaceID, ApplicationKey: request.ApplicationKey}
+	application := identitysdk.ApplicationRef{TenantID: request.TenantID, ApplicationKey: request.ApplicationKey}
 	if found, err := adapter.binding.applicationRegistered(ctx, application); err != nil {
 		return identitysdk.AuthenticationOutcome{}, sdkBoundaryError(err)
 	} else if !found {
 		return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 	}
-	outcome, err := adapter.binding.flows.LoginWithPasswordOutcome(requestcontext.WithWorkspaceID(ctx, string(request.WorkspaceID)), string(request.WorkspaceID), request.Login, request.Password, string(request.ApplicationKey))
+	outcome, err := adapter.binding.flows.LoginWithPasswordOutcome(requestcontext.WithTenantID(ctx, string(request.TenantID)), string(request.TenantID), request.Login, request.Password, string(request.ApplicationKey))
 	return sdkAuthenticationOutcome(outcome), sdkBoundaryError(err)
 }
 
 func (adapter sdkAuthentication) BeginFederatedLogin(ctx context.Context, request identitysdk.BeginFederatedLoginRequest) (identitysdk.ProviderChallenge, error) {
-	application := identitysdk.ApplicationRef{WorkspaceID: adapter.binding.loginApplicationWorkspaceID, ApplicationKey: request.ApplicationKey}
-	if !application.WorkspaceID.Valid() || !application.ApplicationKey.Valid() {
+	application := identitysdk.ApplicationRef{TenantID: adapter.binding.loginApplicationTenantID, ApplicationKey: request.ApplicationKey}
+	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_invalid"}
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, application.WorkspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, application.TenantID); err != nil {
 		return identitysdk.ProviderChallenge{}, err
 	}
 	if err := adapter.binding.validateApplicationRedirect(ctx, application, request.ReturnURL); err != nil {
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
 	}
-	result, err := adapter.binding.flows.StartForApplication(requestcontext.WithWorkspaceID(ctx, string(application.WorkspaceID)), string(application.WorkspaceID), request.Provider, "POST", request.Phone, string(application.ApplicationKey), request.ReturnURL)
+	result, err := adapter.binding.flows.StartForApplication(requestcontext.WithTenantID(ctx, string(application.TenantID)), string(application.TenantID), request.Provider, "POST", request.Phone, string(application.ApplicationKey), request.ReturnURL)
 	if err != nil {
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
 	}
@@ -353,11 +353,11 @@ func (adapter sdkAuthentication) ExchangeAuthorizationCode(ctx context.Context, 
 	if err != nil {
 		return identitysdk.AuthSession{}, sdkBoundaryError(err)
 	}
-	workspaceID := identitysdk.WorkspaceID(strings.TrimSpace(session.WorkspaceID))
-	if err := adapter.binding.requireMutableWorkspace(ctx, workspaceID); err != nil {
+	tenantID := identitysdk.TenantID(strings.TrimSpace(session.TenantID))
+	if err := adapter.binding.requireMutableTenant(ctx, tenantID); err != nil {
 		return identitysdk.AuthSession{}, err
 	}
-	if err := adapter.binding.validateApplicationRedirect(requestcontext.WithWorkspaceID(ctx, string(workspaceID)), identitysdk.ApplicationRef{WorkspaceID: workspaceID, ApplicationKey: request.ApplicationKey}, request.ReturnURL); err != nil {
+	if err := adapter.binding.validateApplicationRedirect(requestcontext.WithTenantID(ctx, string(tenantID)), identitysdk.ApplicationRef{TenantID: tenantID, ApplicationKey: request.ApplicationKey}, request.ReturnURL); err != nil {
 		return identitysdk.AuthSession{}, sdkBoundaryError(err)
 	}
 	return sdkAuthSession(session), nil
@@ -371,21 +371,21 @@ func (adapter sdkAuthentication) CompleteFederatedLogin(ctx context.Context, req
 	if state == "" {
 		state = strings.TrimSpace(request.Values["RelayState"])
 	}
-	ctx, workspaceID, err := adapter.binding.federatedLoginContext(ctx, request.Provider, state)
+	ctx, tenantID, err := adapter.binding.federatedLoginContext(ctx, request.Provider, state)
 	if err != nil {
 		return identitysdk.FederatedLoginCompletion{}, err
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, workspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, tenantID); err != nil {
 		return identitysdk.FederatedLoginCompletion{}, err
 	}
-	session, challenge, err := adapter.binding.flows.ExchangeAndCompleteCallbackWithChallenge(ctx, string(workspaceID), request.Provider, state, authmodel.AuthProviderCallbackInput{Values: request.Values}, adapter.binding.providerCallback)
+	session, challenge, err := adapter.binding.flows.ExchangeAndCompleteCallbackWithChallenge(ctx, string(tenantID), request.Provider, state, authmodel.AuthProviderCallbackInput{Values: request.Values}, adapter.binding.providerCallback)
 	if err != nil {
 		return identitysdk.FederatedLoginCompletion{}, sdkBoundaryError(err)
 	}
-	resolvedWorkspaceID := identitysdk.WorkspaceID(strings.TrimSpace(session.WorkspaceID))
-	resolvedContext := requestcontext.WithWorkspaceID(ctx, string(resolvedWorkspaceID))
-	if err := adapter.binding.requireMutableWorkspace(resolvedContext, resolvedWorkspaceID); err != nil {
-		adapter.binding.auth.Logout(resolvedContext, string(resolvedWorkspaceID), session.RefreshToken)
+	resolvedTenantID := identitysdk.TenantID(strings.TrimSpace(session.TenantID))
+	resolvedContext := requestcontext.WithTenantID(ctx, string(resolvedTenantID))
+	if err := adapter.binding.requireMutableTenant(resolvedContext, resolvedTenantID); err != nil {
+		adapter.binding.auth.Logout(resolvedContext, string(resolvedTenantID), session.RefreshToken)
 		return identitysdk.FederatedLoginCompletion{}, err
 	}
 	if strings.TrimSpace(challenge.ApplicationKey) == "" || strings.TrimSpace(challenge.ReturnURL) == "" {
@@ -404,49 +404,49 @@ func (adapter sdkAuthentication) VerifyOTP(ctx context.Context, request identity
 }
 
 func (adapter sdkAuthentication) VerifyOTPOutcome(ctx context.Context, request identitysdk.VerifyOTPRequest) (identitysdk.AuthenticationOutcome, error) {
-	if err := adapter.binding.requireMutableWorkspace(ctx, request.WorkspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, request.TenantID); err != nil {
 		return identitysdk.AuthenticationOutcome{}, err
 	}
-	outcome, err := adapter.binding.flows.VerifyOTPOutcome(requestcontext.WithWorkspaceID(ctx, string(request.WorkspaceID)), string(request.WorkspaceID), request.Provider, request.State, request.Code)
+	outcome, err := adapter.binding.flows.VerifyOTPOutcome(requestcontext.WithTenantID(ctx, string(request.TenantID)), string(request.TenantID), request.Provider, request.State, request.Code)
 	return sdkAuthenticationOutcome(outcome), sdkBoundaryError(err)
 }
 
 func (adapter sdkAuthentication) RefreshSession(ctx context.Context, request identitysdk.RefreshRequest) (identitysdk.AuthSession, error) {
-	if !request.WorkspaceID.Valid() && adapter.binding.resolveRefreshWorkspace != nil {
-		workspaceID, found, err := adapter.binding.resolveRefreshWorkspace(ctx, strings.TrimSpace(request.RefreshToken))
+	if !request.TenantID.Valid() && adapter.binding.resolveRefreshTenant != nil {
+		tenantID, found, err := adapter.binding.resolveRefreshTenant(ctx, strings.TrimSpace(request.RefreshToken))
 		if err != nil {
 			return identitysdk.AuthSession{}, sdkBoundaryError(err)
 		}
 		if found {
-			request.WorkspaceID = workspaceID
+			request.TenantID = tenantID
 		}
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, request.WorkspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, request.TenantID); err != nil {
 		return identitysdk.AuthSession{}, err
 	}
-	if found, err := adapter.binding.applicationRegistered(ctx, identitysdk.ApplicationRef{WorkspaceID: request.WorkspaceID, ApplicationKey: request.ApplicationKey}); err != nil {
+	if found, err := adapter.binding.applicationRegistered(ctx, identitysdk.ApplicationRef{TenantID: request.TenantID, ApplicationKey: request.ApplicationKey}); err != nil {
 		return identitysdk.AuthSession{}, sdkBoundaryError(err)
 	} else if !found {
 		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 	}
-	session, err := adapter.binding.auth.RefreshForApplication(requestcontext.WithWorkspaceID(ctx, string(request.WorkspaceID)), string(request.WorkspaceID), request.RefreshToken, string(request.ApplicationKey))
+	session, err := adapter.binding.auth.RefreshForApplication(requestcontext.WithTenantID(ctx, string(request.TenantID)), string(request.TenantID), request.RefreshToken, string(request.ApplicationKey))
 	return sdkAuthSession(session), sdkBoundaryError(err)
 }
 
 func (adapter sdkAuthentication) LogoutSession(ctx context.Context, request identitysdk.LogoutRequest) error {
-	if !request.WorkspaceID.Valid() && adapter.binding.resolveRefreshWorkspace != nil {
-		workspaceID, found, err := adapter.binding.resolveRefreshWorkspace(ctx, strings.TrimSpace(request.RefreshToken))
+	if !request.TenantID.Valid() && adapter.binding.resolveRefreshTenant != nil {
+		tenantID, found, err := adapter.binding.resolveRefreshTenant(ctx, strings.TrimSpace(request.RefreshToken))
 		if err != nil {
 			return sdkBoundaryError(err)
 		}
 		if found {
-			request.WorkspaceID = workspaceID
+			request.TenantID = tenantID
 		}
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, request.WorkspaceID); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, request.TenantID); err != nil {
 		return err
 	}
-	return sdkBoundaryError(adapter.binding.auth.LogoutForApplication(requestcontext.WithWorkspaceID(ctx, string(request.WorkspaceID)), string(request.WorkspaceID), request.RefreshToken, string(request.ApplicationKey)))
+	return sdkBoundaryError(adapter.binding.auth.LogoutForApplication(requestcontext.WithTenantID(ctx, string(request.TenantID)), string(request.TenantID), request.RefreshToken, string(request.ApplicationKey)))
 }
 
 func (adapter sdkAuthentication) CurrentSession(ctx context.Context, request identitysdk.CurrentSessionRequest) (identitysdk.SessionView, error) {
@@ -454,7 +454,7 @@ func (adapter sdkAuthentication) CurrentSession(ctx context.Context, request ide
 	if err != nil {
 		return identitysdk.SessionView{}, sdkBoundaryError(err)
 	}
-	me, err := adapter.binding.auth.Me(requestcontext.WithWorkspaceID(ctx, claims.WorkspaceID), request.AccessToken)
+	me, err := adapter.binding.auth.Me(requestcontext.WithTenantID(ctx, claims.TenantID), request.AccessToken)
 	if err != nil {
 		return identitysdk.SessionView{}, sdkBoundaryError(err)
 	}
@@ -462,7 +462,7 @@ func (adapter sdkAuthentication) CurrentSession(ctx context.Context, request ide
 	for _, role := range me.Roles {
 		roles = append(roles, identitysdk.Role{RoleID: role.RoleID, Key: role.Key, Label: role.Label})
 	}
-	return identitysdk.SessionView{SessionID: identitysdk.SessionID(claims.SessionID), WorkspaceID: identitysdk.WorkspaceID(claims.WorkspaceID), SubjectID: identitysdk.SubjectID(claims.Subject), AuthorizationRevision: identitysdk.AuthorizationRevision(me.AuthorizationRevision), ScopeRevision: me.ScopeRevision, User: identitysdk.User{UserID: me.User.UserID, Name: me.User.Name, Email: me.User.Email, Locale: me.User.Locale, Version: me.User.Version, Status: string(me.User.Status)}, Roles: roles, DefaultRole: me.DefaultRole, Permissions: append([]string(nil), me.Permissions...), MustChangePassword: me.MustChangePassword}, nil
+	return identitysdk.SessionView{SessionID: identitysdk.SessionID(claims.SessionID), TenantID: identitysdk.TenantID(claims.TenantID), SubjectID: identitysdk.SubjectID(claims.Subject), AuthorizationRevision: identitysdk.AuthorizationRevision(me.AuthorizationRevision), ScopeRevision: me.ScopeRevision, User: identitysdk.User{UserID: me.User.UserID, Name: me.User.Name, Email: me.User.Email, Locale: me.User.Locale, Version: me.User.Version, Status: string(me.User.Status)}, Roles: roles, DefaultRole: me.DefaultRole, Permissions: append([]string(nil), me.Permissions...), MustChangePassword: me.MustChangePassword}, nil
 }
 
 type sdkTokenVerifier struct{ binding *sdkBinding }
@@ -485,12 +485,12 @@ func (adapter sdkTokenVerifier) Verify(ctx context.Context, request identitysdk.
 	if expectedIssuer == "" || expectedAudience == "" || expectedIssuer != claims.Issuer || expectedAudience != claims.Audience {
 		return identitysdk.VerifiedToken{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.token_invalid"}
 	}
-	if adapter.binding.workspaceResolver != nil {
-		// Embedded token verification consults the workspace and registration before
+	if adapter.binding.tenantResolver != nil {
+		// Embedded token verification consults the tenant and registration before
 		// the session lookup can apply its own deadline.
 		lookupContext, cancel := context.WithTimeout(ctx, bearerApplicationLookupTimeout)
 		defer cancel()
-		registered, err := adapter.binding.applicationRegistered(lookupContext, identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(claims.WorkspaceID), ApplicationKey: identitysdk.ApplicationKey(claims.Audience)})
+		registered, err := adapter.binding.applicationRegistered(lookupContext, identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(claims.TenantID), ApplicationKey: identitysdk.ApplicationKey(claims.Audience)})
 		if err != nil {
 			var typedError *identitysdk.Error
 			if !errors.As(err, &typedError) {
@@ -502,7 +502,7 @@ func (adapter sdkTokenVerifier) Verify(ctx context.Context, request identitysdk.
 			return identitysdk.VerifiedToken{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 		}
 	}
-	return identitysdk.VerifiedToken{Issuer: claims.Issuer, Audience: identitysdk.ApplicationKey(claims.Audience), SubjectID: identitysdk.SubjectID(claims.Subject), WorkspaceID: identitysdk.WorkspaceID(claims.WorkspaceID), SessionID: identitysdk.SessionID(claims.SessionID), AuthorizationRevision: identitysdk.AuthorizationRevision(claims.AuthorizationRevision), AuthenticationTime: claims.AuthenticationTime, AuthenticationMethods: append([]string(nil), claims.AuthenticationMethods...), AssuranceLevel: claims.AssuranceLevel, AuthenticatedProvider: claims.AuthenticatedProvider, ProviderSubject: claims.ProviderSubject, IssuedAt: claims.IssuedAt, ExpiresAt: claims.ExpiresAt, TokenID: claims.JTI}, nil
+	return identitysdk.VerifiedToken{Issuer: claims.Issuer, Audience: identitysdk.ApplicationKey(claims.Audience), SubjectID: identitysdk.SubjectID(claims.Subject), TenantID: identitysdk.TenantID(claims.TenantID), SessionID: identitysdk.SessionID(claims.SessionID), AuthorizationRevision: identitysdk.AuthorizationRevision(claims.AuthorizationRevision), AuthenticationTime: claims.AuthenticationTime, AuthenticationMethods: append([]string(nil), claims.AuthenticationMethods...), AssuranceLevel: claims.AssuranceLevel, AuthenticatedProvider: claims.AuthenticatedProvider, ProviderSubject: claims.ProviderSubject, IssuedAt: claims.IssuedAt, ExpiresAt: claims.ExpiresAt, TokenID: claims.JTI}, nil
 }
 
 type sdkAuthorization struct{ binding *sdkBinding }
@@ -512,7 +512,7 @@ func (adapter sdkAuthorization) ResolveAccess(ctx context.Context, request ident
 	if err != nil {
 		return identitysdk.AccessBundle{}, sdkBoundaryError(err)
 	}
-	snapshot, err := adapter.binding.access.Snapshot(requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID), principal.UserID, principal)
+	snapshot, err := adapter.binding.access.Snapshot(requestcontext.WithTenantID(ctx, principal.TenantID), principal.UserID, principal)
 	if err != nil {
 		return identitysdk.AccessBundle{}, sdkBoundaryError(err)
 	}
@@ -529,7 +529,7 @@ func (adapter sdkAuthorization) Reauthorize(ctx context.Context, request identit
 	request.Identity.Principal = identitysdk.Principal{
 		ContractVersion:       identitysdk.PrincipalContextContractVersion,
 		Known:                 true,
-		WorkspaceID:           principal.WorkspaceID,
+		TenantID:              principal.TenantID,
 		UserID:                principal.UserID,
 		AuthorizationRevision: principal.AuthorizationRevision,
 		OrgID:                 principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...),
@@ -583,7 +583,7 @@ func (binding *sdkBinding) validateApplicationRedirect(ctx context.Context, appl
 	if strings.TrimSpace(returnURL) == "" {
 		return nil
 	}
-	if !application.WorkspaceID.Valid() || !application.ApplicationKey.Valid() {
+	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_invalid"}
 	}
 	applications, err := binding.scopedApplications(ctx, application)
@@ -609,11 +609,11 @@ func (binding *sdkBinding) validateApplicationRedirect(ctx context.Context, appl
 }
 
 func (binding *sdkBinding) scopedApplications(ctx context.Context, application identitysdk.ApplicationRef) (*authapplication.AuthApplicationRegistrationService, error) {
-	if binding == nil || binding.applications == nil || !application.WorkspaceID.Valid() || !application.ApplicationKey.Valid() {
+	if binding == nil || binding.applications == nil || !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_invalid"}
 	}
-	if binding.workspaceResolver == nil {
-		if string(application.WorkspaceID) != binding.applications.WorkspaceID() {
+	if binding.tenantResolver == nil {
+		if string(application.TenantID) != binding.applications.TenantID() {
 			return nil, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_scope_mismatch"}
 		}
 		return binding.applications, nil
@@ -622,10 +622,10 @@ func (binding *sdkBinding) scopedApplications(ctx context.Context, application i
 	if string(application.ApplicationKey) != binding.descriptor.Audience && !global {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_scope_mismatch"}
 	}
-	if err := binding.requireResolvedWorkspace(ctx, application.WorkspaceID); err != nil {
+	if err := binding.requireResolvedTenant(ctx, application.TenantID); err != nil {
 		return nil, err
 	}
-	return binding.applications.ForWorkspace(string(application.WorkspaceID))
+	return binding.applications.ForTenant(string(application.TenantID))
 }
 
 func (binding *sdkBinding) applicationRegistered(ctx context.Context, application identitysdk.ApplicationRef) (bool, error) {
@@ -654,7 +654,7 @@ func (adapter sdkCredentials) ChangePassword(ctx context.Context, request identi
 	if err != nil {
 		return identitysdk.AuthSession{}, sdkBoundaryError(err)
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, identitysdk.WorkspaceID(claims.WorkspaceID)); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, identitysdk.TenantID(claims.TenantID)); err != nil {
 		return identitysdk.AuthSession{}, err
 	}
 	principal, err := adapter.binding.auth.PrincipalFromBearer(ctx, "Bearer "+request.AccessToken, "")
@@ -670,7 +670,7 @@ func (adapter sdkCredentials) ResetPassword(ctx context.Context, request identit
 	if err != nil {
 		return sdkBoundaryError(err)
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, identitysdk.WorkspaceID(principal.WorkspaceID)); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, identitysdk.TenantID(principal.TenantID)); err != nil {
 		return err
 	}
 	key := strings.TrimSpace(request.IdempotencyKey)
@@ -682,7 +682,7 @@ func (adapter sdkCredentials) RevokeSessions(ctx context.Context, request identi
 	if err != nil {
 		return sdkBoundaryError(err)
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, identitysdk.WorkspaceID(principal.WorkspaceID)); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, identitysdk.TenantID(principal.TenantID)); err != nil {
 		return err
 	}
 	targetSubject := strings.TrimSpace(string(request.SubjectID))
@@ -720,7 +720,7 @@ func sdkAuthSession(session authmodel.AuthSession) identitysdk.AuthSession {
 	for _, role := range session.Roles {
 		roles = append(roles, identitysdk.Role{RoleID: role.RoleID, Key: role.Key, Label: role.Label})
 	}
-	return identitysdk.AuthSession{SessionID: identitysdk.SessionID(session.SessionID), WorkspaceID: session.WorkspaceID, AccessToken: session.AccessToken, RefreshToken: session.RefreshToken, TokenType: session.TokenType, ExpiresAt: session.ExpiresAt, User: identitysdk.User{UserID: session.User.UserID, Name: session.User.Name, Email: session.User.Email, Locale: session.User.Locale, Version: session.User.Version, Status: string(session.User.Status)}, Roles: roles, DefaultRole: session.DefaultRole, Permissions: append([]string(nil), session.Permissions...), MustChangePassword: session.MustChangePassword, AuthenticationTime: session.AuthenticationTime, AuthenticationMethods: append([]string(nil), session.AuthenticationMethods...), AssuranceLevel: session.AssuranceLevel}
+	return identitysdk.AuthSession{SessionID: identitysdk.SessionID(session.SessionID), TenantID: session.TenantID, AccessToken: session.AccessToken, RefreshToken: session.RefreshToken, TokenType: session.TokenType, ExpiresAt: session.ExpiresAt, User: identitysdk.User{UserID: session.User.UserID, Name: session.User.Name, Email: session.User.Email, Locale: session.User.Locale, Version: session.User.Version, Status: string(session.User.Status)}, Roles: roles, DefaultRole: session.DefaultRole, Permissions: append([]string(nil), session.Permissions...), MustChangePassword: session.MustChangePassword, AuthenticationTime: session.AuthenticationTime, AuthenticationMethods: append([]string(nil), session.AuthenticationMethods...), AssuranceLevel: session.AssuranceLevel}
 }
 
 func sdkAuthenticationOutcome(outcome authmodel.AuthenticationOutcome) identitysdk.AuthenticationOutcome {
@@ -754,7 +754,7 @@ func sdkAuthenticatedSession(outcome identitysdk.AuthenticationOutcome, err erro
 }
 
 func sdkAccessBundle(snapshot identitymodel.IdentityEffectiveAccessSnapshot, principal identitymodel.Principal, now time.Time) identitysdk.AccessBundle {
-	bundle := identitysdk.AccessBundle{ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: identitysdk.AuthorizationRevision(snapshot.AuthorizationRevision), ExpiresAt: now.UTC().Add(5 * time.Minute), Subject: identitysdk.Subject{WorkspaceID: identitysdk.WorkspaceID(principal.WorkspaceID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...), SupportOrgID: principal.SupportOrgID, SupportOrgScopeIDs: append([]string(nil), principal.SupportOrgScopeIDs...)}}
+	bundle := identitysdk.AccessBundle{ContractVersion: identitysdk.CurrentPolicyBundleVersion, AuthorizationRevision: identitysdk.AuthorizationRevision(snapshot.AuthorizationRevision), ExpiresAt: now.UTC().Add(5 * time.Minute), Subject: identitysdk.Subject{TenantID: identitysdk.TenantID(principal.TenantID), SubjectID: identitysdk.SubjectID(principal.UserID), OrgID: principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...), SupportOrgID: principal.SupportOrgID, SupportOrgScopeIDs: append([]string(nil), principal.SupportOrgScopeIDs...)}}
 	for _, id := range principal.ReportingScopeUserIDs {
 		bundle.Subject.ReportingScopeUserIDs = append(bundle.Subject.ReportingScopeUserIDs, identitysdk.SubjectID(id))
 	}

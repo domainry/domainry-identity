@@ -15,8 +15,8 @@ import (
 // GetIdentityProfileBindingRecord reads only metadata-declared columns from a
 // business object in the shared host database. The object and field names are
 // trusted Identity metadata, never handler-provided database identifiers.
-func (s *SQLIdentityStore) GetIdentityProfileBindingRecord(ctx context.Context, workspaceID string, object definitionmodel.ObjectSchema, profileID string) (map[string]any, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *SQLIdentityStore) GetIdentityProfileBindingRecord(ctx context.Context, tenantID string, object definitionmodel.ObjectSchema, profileID string) (map[string]any, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -25,8 +25,8 @@ func (s *SQLIdentityStore) GetIdentityProfileBindingRecord(ctx context.Context, 
 		return nil, false, fmt.Errorf("profile binding object and profile id are required")
 	}
 	businessIDColumn := recordschema.EntityIDColumn(objectKey)
-	columns := []string{"id", "workspace_id", businessIDColumn}
-	seen := map[string]struct{}{"id": {}, "workspace_id": {}, businessIDColumn: {}}
+	columns := []string{"id", "tenant_id", businessIDColumn}
+	seen := map[string]struct{}{"id": {}, "tenant_id": {}, businessIDColumn: {}}
 	for _, field := range object.Fields {
 		key := strings.TrimSpace(field.Key)
 		if key == "" || strings.TrimSpace(field.DisabledAt) != "" {
@@ -38,7 +38,7 @@ func (s *SQLIdentityStore) GetIdentityProfileBindingRecord(ctx context.Context, 
 		seen[key] = struct{}{}
 		columns = append(columns, key)
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.sqlRenderer(), objectKey, workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.sqlRenderer(), objectKey, tenantID).
 		Columns(columns...).Where(query.Equal(businessIDColumn, strings.TrimSpace(profileID))).Limit(1).Build()
 	if err != nil {
 		return nil, false, fmt.Errorf("build profile binding record query: %w", err)

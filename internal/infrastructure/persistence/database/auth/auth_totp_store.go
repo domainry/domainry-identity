@@ -13,12 +13,12 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (s AuthStore) TOTPFactorState(ctx context.Context, workspaceID, userID string) (authmodel.TOTPFactorState, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) TOTPFactorState(ctx context.Context, tenantID, userID string) (authmodel.TOTPFactorState, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return authmodel.TOTPFactorState{}, err
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", workspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", tenantID).
 		Columns("mfa_factor_id", "totp_secret", "provider_ref").Where(query.And(query.Equal("user_id", userID), query.Equal("factor_type", "totp"), query.Equal("provider", authmodel.TOTPProvider), query.Equal("status", "active"), query.NotEqual("verified_at", int64(0)))).Build()
 	if err != nil {
 		return authmodel.TOTPFactorState{}, err
@@ -30,7 +30,7 @@ func (s AuthStore) TOTPFactorState(ctx context.Context, workspaceID, userID stri
 		}
 		return authmodel.TOTPFactorState{}, err
 	}
-	plain, err := s.totpSecrets.Decrypt(ctx, workspaceID, factorID, envelope)
+	plain, err := s.totpSecrets.Decrypt(ctx, tenantID, factorID, envelope)
 	if err != nil {
 		return authmodel.TOTPFactorState{}, err
 	}
@@ -61,17 +61,17 @@ func (s AuthStore) CreateTOTPEnrollment(ctx context.Context, challenge authmodel
 	defer tx.Rollback()
 	// A single stable row per user prevents concurrent enrollments from creating
 	// two active factors. Replacement of an active binding requires revocation.
-	insert, args, err := query.NewWorkspaceInsertBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
+	insert, args, err := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
 		Columns("mfa_factor_id", "user_id", "factor_type", "label", "provider", "status", "created_at", "updated_at").
 		Values(candidateID, challenge.UserID, "totp", "验证码应用", authmodel.TOTPProvider, "pending", now, now).
-		OnConflictDoNothing("workspace_id", "user_id", "factor_type", "provider").Build()
+		OnConflictDoNothing("tenant_id", "user_id", "factor_type", "provider").Build()
 	if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, insert, args...); err != nil {
 		return err
 	}
-	lookup, lookupArgs, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
+	lookup, lookupArgs, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
 		Columns("mfa_factor_id").Where(query.And(query.Equal("user_id", challenge.UserID), query.Equal("factor_type", "totp"), query.Equal("provider", authmodel.TOTPProvider))).Limit(1).Build()
 	if err != nil {
 		return err
@@ -84,7 +84,7 @@ func (s AuthStore) CreateTOTPEnrollment(ctx context.Context, challenge authmodel
 	if err != nil {
 		return err
 	}
-	update, args, err := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
+	update, args, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
 		Set("totp_secret", envelope).Set("provider_ref", challenge.RequestID).Set("status", "pending").Set("verified_at", int64(0)).
 		Set("totp_step", -1).Set("updated_at", now).
 		Where(query.And(query.Equal("mfa_factor_id", factorID), query.Equal("user_id", challenge.UserID), query.NotEqual("status", "active"))).Build()
@@ -111,7 +111,7 @@ func (s AuthStore) CreateTOTPEnrollment(ctx context.Context, challenge authmodel
 // verifyTOTPFactor runs inside the challenge-consumption transaction. The
 // factor's replay counter and failure budget are shared by every challenge.
 func (s AuthStore) verifyTOTPFactor(ctx context.Context, tx *sql.Tx, challenge authmodel.AuthProviderChallenge, code string, now time.Time, maxAttempts int) (bool, error) {
-	ws, userID := challenge.WorkspaceID, challenge.UserID
+	ws, userID := challenge.TenantID, challenge.UserID
 	if userID == "" || challenge.RequestID == "" {
 		return false, nil
 	}
@@ -120,7 +120,7 @@ func (s AuthStore) verifyTOTPFactor(ctx context.Context, tx *sql.Tx, challenge a
 		status = "pending"
 	}
 	predicate := query.And(query.Equal("user_id", userID), query.Equal("factor_type", "totp"), query.Equal("provider", authmodel.TOTPProvider), query.Equal("status", status), query.Equal("provider_ref", challenge.RequestID))
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
+	statement, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
 		Columns("mfa_factor_id", "totp_secret", "totp_step", "totp_failures", "totp_locked_until").Where(predicate).Build()
 	if err != nil {
 		return false, err
@@ -153,7 +153,7 @@ func (s AuthStore) verifyTOTPFactor(ctx context.Context, tx *sql.Tx, challenge a
 	if lockedUntil != 0 {
 		nextFailures = 1
 	}
-	update := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).Set("updated_at", now.UTC().UnixMilli())
+	update := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).Set("updated_at", now.UTC().UnixMilli())
 	if valid {
 		update.Set("totp_step", matchedStep).Set("totp_failures", 0).Set("totp_locked_until", int64(0)).Set("last_used_at", now.UTC().UnixMilli())
 		if challenge.Purpose == authmodel.TOTPEnrollmentPurpose {

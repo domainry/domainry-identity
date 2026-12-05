@@ -20,15 +20,15 @@ import (
 )
 
 type httpSupport struct {
-	auth                   *authapplication.AuthApplicationService
-	corsAllowedOrigins     map[string]struct{}
-	corsAllowAnyOrigin     bool
-	writesFrozen           func(context.Context, string) (bool, error)
-	controls               *httpListenerControls
-	exposures              *routeExposureResolver
-	initializedWorkspaceID string
-	hostTokenVerifier      identitysdk.TokenVerifier
-	actionAuthorization    *identityapplication.IdentityActionAuthorizationService
+	auth                *authapplication.AuthApplicationService
+	corsAllowedOrigins  map[string]struct{}
+	corsAllowAnyOrigin  bool
+	writesFrozen        func(context.Context, string) (bool, error)
+	controls            *httpListenerControls
+	exposures           *routeExposureResolver
+	initializedTenantID string
+	hostTokenVerifier   identitysdk.TokenVerifier
+	actionAuthorization *identityapplication.IdentityActionAuthorizationService
 }
 
 func newHTTPSupport(auth *authapplication.AuthApplicationService, allowedOrigins []string, controlConfig ...httpControlConfig) *httpSupport {
@@ -175,7 +175,7 @@ func (h *httpSupport) middleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, Builder-Task-ID, Expected-Schema-Hash, Traceparent, Tracestate, Baggage, X-Request-ID, X-Workspace-ID")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, Builder-Task-ID, Expected-Schema-Hash, Traceparent, Tracestate, Baggage, X-Request-ID, X-Tenant-ID")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
@@ -189,7 +189,7 @@ func (h *httpSupport) middleware(next http.Handler) http.Handler {
 				requestID = requestcontext.NewRequestID()
 			}
 		}
-		workspaceID := strings.TrimSpace(r.Header.Get("X-Workspace-ID"))
+		tenantID := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
 		// The host verifier is the authentication boundary only for Actions that
 		// declare authenticated user access. Anonymous bearer-validation routes
 		// (session/access-bundle/reauthorize/assurance) accept tokens issued to a
@@ -204,24 +204,24 @@ func (h *httpSupport) middleware(next http.Handler) http.Handler {
 					h.writeServiceError(w, r, err)
 					return
 				}
-				for _, reference := range []string{workspaceID, strings.TrimSpace(r.URL.Query().Get("workspace_id"))} {
-					if reference != "" && reference != string(verified.WorkspaceID) {
-						h.writeError(w, r, http.StatusForbidden, "auth.workspace_mismatch")
+				for _, reference := range []string{tenantID, strings.TrimSpace(r.URL.Query().Get("tenant_id"))} {
+					if reference != "" && reference != string(verified.TenantID) {
+						h.writeError(w, r, http.StatusForbidden, "auth.tenant_mismatch")
 						return
 					}
 				}
-				workspaceID = string(verified.WorkspaceID)
+				tenantID = string(verified.TenantID)
 			}
 		}
-		if workspaceID == "" {
-			workspaceID = strings.TrimSpace(h.initializedWorkspaceID)
+		if tenantID == "" {
+			tenantID = strings.TrimSpace(h.initializedTenantID)
 		}
-		if _, err := identitymodel.NewWorkspaceID(workspaceID); err != nil {
-			h.writeError(w, r, http.StatusBadRequest, "backend.workspace_scope_required")
+		if _, err := identitymodel.NewTenantID(tenantID); err != nil {
+			h.writeError(w, r, http.StatusBadRequest, "backend.tenant_scope_required")
 			return
 		}
 		ctx := requestcontext.WithRequestID(r.Context(), requestID)
-		ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
+		ctx = requestcontext.WithTenantID(ctx, tenantID)
 		listener := h.exposures.controlClass(r)
 		if h.controls != nil {
 			allowed, remaining, resetAt := h.controls.allow(listener)
@@ -264,17 +264,17 @@ func (h *httpSupport) mustRejectFrozenWrite(w http.ResponseWriter, request *http
 	if h.exposures.controlClass(request) == listenerClassOperations {
 		return false
 	}
-	workspaceID := requestcontext.WorkspaceID(request.Context())
-	if principal := h.principal(request); principal.Known && strings.TrimSpace(principal.WorkspaceID) != "" {
-		workspaceID = strings.TrimSpace(principal.WorkspaceID)
+	tenantID := requestcontext.TenantID(request.Context())
+	if principal := h.principal(request); principal.Known && strings.TrimSpace(principal.TenantID) != "" {
+		tenantID = strings.TrimSpace(principal.TenantID)
 	}
-	frozen, err := h.writesFrozen(request.Context(), workspaceID)
+	frozen, err := h.writesFrozen(request.Context(), tenantID)
 	if err != nil {
 		h.writeError(w, request, http.StatusServiceUnavailable, "identity.write_fence_unavailable")
 		return true
 	}
 	if frozen {
-		h.writeError(w, request, http.StatusLocked, "identity.workspace_writes_frozen")
+		h.writeError(w, request, http.StatusLocked, "identity.tenant_writes_frozen")
 		return true
 	}
 	return false

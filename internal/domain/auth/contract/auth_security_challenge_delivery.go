@@ -8,7 +8,7 @@ type AuthSecurityChallengeDelivery interface {
 
 type AuthSecurityChallengeDeliveryRequest struct {
 	ChallengeID       string
-	WorkspaceID       string
+	TenantID          string
 	ConnectionKey     string
 	Channel           string
 	Destination       string

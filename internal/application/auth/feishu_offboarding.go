@@ -8,20 +8,20 @@ import (
 	identityapplication "github.com/domainry/domainry-identity/internal/application/identity"
 )
 
-// FeishuOffboardingService consumes only verified IdP subjects. The workspace is
+// FeishuOffboardingService consumes only verified IdP subjects. The tenant is
 // server configuration, never a field supplied by the event or HTTP caller.
 type FeishuOffboardingService struct {
-	Auth        *AuthApplicationService
-	Identity    *identityapplication.IdentityApplicationService
-	WorkspaceID string
+	Auth     *AuthApplicationService
+	Identity *identityapplication.IdentityApplicationService
+	TenantID string
 }
 
 func (s FeishuOffboardingService) Archive(ctx context.Context, unionID string) (string, error) {
 	unionID = strings.TrimSpace(unionID)
-	if unionID == "" || s.WorkspaceID == "" || s.Auth == nil || s.Identity == nil {
+	if unionID == "" || s.TenantID == "" || s.Auth == nil || s.Identity == nil {
 		return "", apperror.New(apperror.KindUnavailable, "auth.feishu_offboarding_unavailable", nil, nil)
 	}
-	userID, found, err := s.Auth.LinkedExternalIdentityUser(ctx, s.WorkspaceID, "feishu", unionID)
+	userID, found, err := s.Auth.LinkedExternalIdentityUser(ctx, s.TenantID, "feishu", unionID)
 	if err != nil {
 		return "", err
 	}
@@ -29,6 +29,6 @@ func (s FeishuOffboardingService) Archive(ctx context.Context, unionID string) (
 	if !found || userID == "" {
 		return "", nil
 	}
-	_, err = s.Identity.ArchiveDepartedUser(ctx, s.WorkspaceID, userID)
+	_, err = s.Identity.ArchiveDepartedUser(ctx, s.TenantID, userID)
 	return userID, err
 }

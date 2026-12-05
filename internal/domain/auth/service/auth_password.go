@@ -23,7 +23,7 @@ const (
 // IssueInitialPassword creates a cryptographically random, one-time credential
 // for one new user. Callers must reject an existing user before invoking this
 // method and return the plaintext only in the no-store provisioning response.
-func (s *AuthDomainService) IssueInitialPassword(ctx context.Context, workspaceID, userID string) (string, error) {
+func (s *AuthDomainService) IssueInitialPassword(ctx context.Context, tenantID, userID string) (string, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return "", badRequest("auth.user_required")
@@ -32,13 +32,13 @@ func (s *AuthDomainService) IssueInitialPassword(ctx context.Context, workspaceI
 	if err != nil {
 		return "", err
 	}
-	if err := s.setPassword(ctx, workspaceID, userID, password, true); err != nil {
+	if err := s.setPassword(ctx, tenantID, userID, password, true); err != nil {
 		return "", err
 	}
 	return password, nil
 }
 
-func (s *AuthDomainService) EnsureBootstrapCredential(ctx context.Context, workspaceID string) error {
+func (s *AuthDomainService) EnsureBootstrapCredential(ctx context.Context, tenantID string) error {
 	if s.identityStore == nil {
 		return nil
 	}
@@ -49,10 +49,10 @@ func (s *AuthDomainService) EnsureBootstrapCredential(ctx context.Context, works
 	if !ok {
 		return nil
 	}
-	return s.ensureSeedCredential(ctx, workspaceID, user.UserID)
+	return s.ensureSeedCredential(ctx, tenantID, user.UserID)
 }
 
-func (s *AuthDomainService) EnsureCredentialsForUsers(ctx context.Context, workspaceID string, users []identitymodel.IdentityUser) error {
+func (s *AuthDomainService) EnsureCredentialsForUsers(ctx context.Context, tenantID string, users []identitymodel.IdentityUser) error {
 	if s.identityStore == nil {
 		return nil
 	}
@@ -61,40 +61,40 @@ func (s *AuthDomainService) EnsureCredentialsForUsers(ctx context.Context, works
 		if userID == "" || user.Status == identitymodel.IdentityStatusDisabled {
 			continue
 		}
-		if err := s.ensureSeedCredential(ctx, workspaceID, userID); err != nil {
+		if err := s.ensureSeedCredential(ctx, tenantID, userID); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *AuthDomainService) ensureSeedCredential(ctx context.Context, workspaceID, userID string) error {
-	_, exists, err := s.identityStore.GetIdentityCredential(ctx, workspaceID, userID)
+func (s *AuthDomainService) ensureSeedCredential(ctx context.Context, tenantID, userID string) error {
+	_, exists, err := s.identityStore.GetIdentityCredential(ctx, tenantID, userID)
 	if err != nil {
 		return err
 	}
 	if exists {
 		return nil
 	}
-	return s.setPassword(ctx, workspaceID, userID, s.defaultPassword, s.initialCredentialRotationRequired)
+	return s.setPassword(ctx, tenantID, userID, s.defaultPassword, s.initialCredentialRotationRequired)
 }
 
-func (s *AuthDomainService) Login(ctx context.Context, workspaceID, login, password string) (authmodel.AuthSession, error) {
-	return s.LoginForApplication(ctx, workspaceID, login, password, s.audience)
+func (s *AuthDomainService) Login(ctx context.Context, tenantID, login, password string) (authmodel.AuthSession, error) {
+	return s.LoginForApplication(ctx, tenantID, login, password, s.audience)
 }
 
-func (s *AuthDomainService) LoginForApplication(ctx context.Context, workspaceID, login, password, applicationKey string) (authmodel.AuthSession, error) {
-	user, err := s.AuthenticatePassword(ctx, workspaceID, login, password)
+func (s *AuthDomainService) LoginForApplication(ctx context.Context, tenantID, login, password, applicationKey string) (authmodel.AuthSession, error) {
+	user, err := s.AuthenticatePassword(ctx, tenantID, login, password)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, applicationKey, passwordAuthenticationContext())
+	return s.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
 }
 
 // AuthenticatePassword verifies the first factor without issuing any token.
 // Challenge-aware flows use this boundary so an enrolled second factor cannot
 // be bypassed by session creation inside password verification.
-func (s *AuthDomainService) AuthenticatePassword(ctx context.Context, workspaceID, login, password string) (identitymodel.IdentityUser, error) {
+func (s *AuthDomainService) AuthenticatePassword(ctx context.Context, tenantID, login, password string) (identitymodel.IdentityUser, error) {
 	user, ok, err := s.identity.UserByLogin(ctx, login)
 	if err != nil {
 		return identitymodel.IdentityUser{}, err
@@ -102,7 +102,7 @@ func (s *AuthDomainService) AuthenticatePassword(ctx context.Context, workspaceI
 	if !ok || user.Status != identitymodel.IdentityStatusActive {
 		return identitymodel.IdentityUser{}, forbidden("auth.invalid_credentials")
 	}
-	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, workspaceID, user.UserID)
+	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, tenantID, user.UserID)
 	if err != nil {
 		return identitymodel.IdentityUser{}, err
 	}
@@ -112,23 +112,23 @@ func (s *AuthDomainService) AuthenticatePassword(ctx context.Context, workspaceI
 	if credentialLocked(credential, time.Now().UTC()) {
 		return identitymodel.IdentityUser{}, forbidden("auth.account_locked")
 	}
-	credential, err = s.liftExpiredLock(ctx, workspaceID, credential)
+	credential, err = s.liftExpiredLock(ctx, tenantID, credential)
 	if err != nil {
 		return identitymodel.IdentityUser{}, err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(credential.PasswordHash), []byte(password)) != nil {
-		if err := s.recordLoginFailure(ctx, workspaceID, credential); err != nil {
+		if err := s.recordLoginFailure(ctx, tenantID, credential); err != nil {
 			return identitymodel.IdentityUser{}, err
 		}
 		return identitymodel.IdentityUser{}, forbidden("auth.invalid_credentials")
 	}
-	if err := s.identityStore.RecordIdentityLoginSuccess(ctx, workspaceID, user.UserID, time.Now().UTC().Format(time.RFC3339)); err != nil {
+	if err := s.identityStore.RecordIdentityLoginSuccess(ctx, tenantID, user.UserID, time.Now().UTC().Format(time.RFC3339)); err != nil {
 		return identitymodel.IdentityUser{}, err
 	}
 	return user, nil
 }
 
-func (s *AuthDomainService) ChangePassword(ctx context.Context, workspaceID, userID string, currentPassword string, newPassword string) error {
+func (s *AuthDomainService) ChangePassword(ctx context.Context, tenantID, userID string, currentPassword string, newPassword string) error {
 	userID = strings.TrimSpace(userID)
 	currentPassword = strings.TrimSpace(currentPassword)
 	newPassword = strings.TrimSpace(newPassword)
@@ -141,7 +141,7 @@ func (s *AuthDomainService) ChangePassword(ctx context.Context, workspaceID, use
 	if err := s.validatePassword(newPassword); err != nil {
 		return err
 	}
-	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, workspaceID, userID)
+	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, tenantID, userID)
 	if err != nil {
 		return err
 	}
@@ -151,38 +151,38 @@ func (s *AuthDomainService) ChangePassword(ctx context.Context, workspaceID, use
 	if credentialLocked(credential, time.Now().UTC()) {
 		return forbidden("auth.account_locked")
 	}
-	credential, err = s.liftExpiredLock(ctx, workspaceID, credential)
+	credential, err = s.liftExpiredLock(ctx, tenantID, credential)
 	if err != nil {
 		return err
 	}
 	if bcrypt.CompareHashAndPassword([]byte(credential.PasswordHash), []byte(currentPassword)) != nil {
-		if err := s.recordLoginFailure(ctx, workspaceID, credential); err != nil {
+		if err := s.recordLoginFailure(ctx, tenantID, credential); err != nil {
 			return err
 		}
 		return forbidden("auth.invalid_credentials")
 	}
-	return s.setPassword(ctx, workspaceID, userID, newPassword, false)
+	return s.setPassword(ctx, tenantID, userID, newPassword, false)
 }
 
 // RequiresPasswordChange reads the authoritative credential handoff state.
 // Identities without a password credential (for example external-only
 // identities) are not inferred to require a password change.
-func (s *AuthDomainService) RequiresPasswordChange(ctx context.Context, workspaceID, userID string) (bool, error) {
-	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, workspaceID, strings.TrimSpace(userID))
+func (s *AuthDomainService) RequiresPasswordChange(ctx context.Context, tenantID, userID string) (bool, error) {
+	credential, ok, err := s.identityStore.GetIdentityCredential(ctx, tenantID, strings.TrimSpace(userID))
 	if err != nil {
 		return false, err
 	}
 	return ok && credential.MustChangePassword, nil
 }
 
-func (s *AuthDomainService) recordLoginFailure(ctx context.Context, workspaceID string, credential identitymodel.IdentityCredential) error {
+func (s *AuthDomainService) recordLoginFailure(ctx context.Context, tenantID string, credential identitymodel.IdentityCredential) error {
 	now := time.Now().UTC()
 	if repository, ok := s.identityStore.(authrepository.AuthLoginAttemptRepository); ok {
 		lockedUntil := ""
 		if s.maxLoginFailures > 0 {
 			lockedUntil = now.Add(s.loginLockDuration).Format(time.RFC3339)
 		}
-		return repository.RecordIdentityLoginFailure(ctx, workspaceID, credential.UserID, s.maxLoginFailures, lockedUntil, now.Format(time.RFC3339))
+		return repository.RecordIdentityLoginFailure(ctx, tenantID, credential.UserID, s.maxLoginFailures, lockedUntil, now.Format(time.RFC3339))
 	}
 	// Compatibility fallback for non-SQL test/project repositories. Production
 	// SQL stores implement AuthLoginAttemptRepository and use one atomic UPDATE.
@@ -190,7 +190,7 @@ func (s *AuthDomainService) recordLoginFailure(ctx context.Context, workspaceID 
 	if s.maxLoginFailures > 0 && credential.FailedLoginCount >= s.maxLoginFailures {
 		credential.LockedUntil = now.Add(s.loginLockDuration).Format(time.RFC3339)
 	}
-	return s.identityStore.UpsertIdentityCredential(ctx, workspaceID, credential)
+	return s.identityStore.UpsertIdentityCredential(ctx, tenantID, credential)
 }
 
 // liftExpiredLock clears stale lockout accounting once locked_until has
@@ -199,13 +199,13 @@ func (s *AuthDomainService) recordLoginFailure(ctx context.Context, workspaceID 
 // failed_login_count at the threshold, so a single further bad-password
 // attempt instantly re-armed the full lock window and the account stayed
 // locked indefinitely until an admin unlock (platform finding #12).
-func (s *AuthDomainService) liftExpiredLock(ctx context.Context, workspaceID string, credential identitymodel.IdentityCredential) (identitymodel.IdentityCredential, error) {
+func (s *AuthDomainService) liftExpiredLock(ctx context.Context, tenantID string, credential identitymodel.IdentityCredential) (identitymodel.IdentityCredential, error) {
 	if strings.TrimSpace(credential.LockedUntil) == "" {
 		return credential, nil
 	}
 	credential.FailedLoginCount = 0
 	credential.LockedUntil = ""
-	if err := s.identityStore.UpsertIdentityCredential(ctx, workspaceID, credential); err != nil {
+	if err := s.identityStore.UpsertIdentityCredential(ctx, tenantID, credential); err != nil {
 		return credential, err
 	}
 	return credential, nil
@@ -223,7 +223,7 @@ func credentialLocked(credential identitymodel.IdentityCredential, now time.Time
 	return now.Before(parsed)
 }
 
-func (s *AuthDomainService) ResetPassword(ctx context.Context, workspaceID, userID string, newPassword string, mustChangePassword bool) error {
+func (s *AuthDomainService) ResetPassword(ctx context.Context, tenantID, userID string, newPassword string, mustChangePassword bool) error {
 	userID = strings.TrimSpace(userID)
 	newPassword = strings.TrimSpace(newPassword)
 	if userID == "" {
@@ -242,10 +242,10 @@ func (s *AuthDomainService) ResetPassword(ctx context.Context, workspaceID, user
 	if !ok || user.Status != identitymodel.IdentityStatusActive {
 		return forbidden("auth.user_disabled")
 	}
-	return s.setPassword(ctx, workspaceID, userID, newPassword, mustChangePassword)
+	return s.setPassword(ctx, tenantID, userID, newPassword, mustChangePassword)
 }
 
-func (s *AuthDomainService) ResetPasswordWithinDataScope(ctx context.Context, workspaceID, userID string, newPassword string, mustChangePassword bool, scope identitymodel.IdentityDataScopeFilter) error {
+func (s *AuthDomainService) ResetPasswordWithinDataScope(ctx context.Context, tenantID, userID string, newPassword string, mustChangePassword bool, scope identitymodel.IdentityDataScopeFilter) error {
 	userID = strings.TrimSpace(userID)
 	newPassword = strings.TrimSpace(newPassword)
 	if userID == "" {
@@ -265,7 +265,7 @@ func (s *AuthDomainService) ResetPasswordWithinDataScope(ctx context.Context, wo
 	if err != nil {
 		return err
 	}
-	updated, err := repository.ResetIdentityCredentialWithinDataScope(ctx, workspaceID, userID, string(hash), time.Now().UTC().Format(time.RFC3339), mustChangePassword, scope)
+	updated, err := repository.ResetIdentityCredentialWithinDataScope(ctx, tenantID, userID, string(hash), time.Now().UTC().Format(time.RFC3339), mustChangePassword, scope)
 	if err != nil {
 		return err
 	}
@@ -275,7 +275,7 @@ func (s *AuthDomainService) ResetPasswordWithinDataScope(ctx context.Context, wo
 	return nil
 }
 
-func (s *AuthDomainService) setPassword(ctx context.Context, workspaceID, userID string, password string, mustChangePassword bool) error {
+func (s *AuthDomainService) setPassword(ctx context.Context, tenantID, userID string, password string, mustChangePassword bool) error {
 	if err := s.validatePassword(password); err != nil {
 		return err
 	}
@@ -283,7 +283,7 @@ func (s *AuthDomainService) setPassword(ctx context.Context, workspaceID, userID
 	if err != nil {
 		return err
 	}
-	credential, _, err := s.identityStore.GetIdentityCredential(ctx, workspaceID, userID)
+	credential, _, err := s.identityStore.GetIdentityCredential(ctx, tenantID, userID)
 	if err != nil {
 		return err
 	}
@@ -293,7 +293,7 @@ func (s *AuthDomainService) setPassword(ctx context.Context, workspaceID, userID
 	credential.FailedLoginCount = 0
 	credential.LockedUntil = ""
 	credential.MustChangePassword = mustChangePassword
-	return s.identityStore.UpsertIdentityCredential(ctx, workspaceID, credential)
+	return s.identityStore.UpsertIdentityCredential(ctx, tenantID, credential)
 }
 
 func (s *AuthDomainService) generateInitialPassword() (string, error) {

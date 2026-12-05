@@ -19,7 +19,7 @@ func (s *IdentityDomainService) BuildPrincipal(ctx context.Context, userID strin
 }
 
 func (s *IdentityDomainService) buildPrincipal(ctx context.Context, userID string, facts *IdentityPrincipalContext) (identitymodel.Principal, error) {
-	scoped, scopeErr := s.withWorkspacePermissions(ctx)
+	scoped, scopeErr := s.withTenantPermissions(ctx)
 	if scopeErr != nil {
 		return identitymodel.Principal{}, scopeErr
 	}
@@ -29,7 +29,7 @@ func (s *IdentityDomainService) buildPrincipal(ctx context.Context, userID strin
 	if userID == "" {
 		return identitymodel.Principal{Known: false}, nil
 	}
-	user, ok, err := s.repo.GetIdentityUser(ctx, s.workspace, userID)
+	user, ok, err := s.repo.GetIdentityUser(ctx, s.tenant, userID)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
@@ -52,11 +52,11 @@ func (s *IdentityDomainService) buildPrincipal(ctx context.Context, userID strin
 	if len(supportOrgScopeIDs) == 0 {
 		supportOrgID = ""
 	}
-	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, user.UserID)
+	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, user.UserID)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
@@ -116,7 +116,7 @@ func (s *IdentityDomainService) buildPrincipal(ctx context.Context, userID strin
 	scopeRevision := identityScopeRevision(orgScopeIDs, supportOrgScopeIDs, reportingScopeUserIDs)
 	return identitymodel.Principal{
 		UserID:                user.UserID,
-		WorkspaceID:           s.workspace,
+		TenantID:              s.tenant,
 		OrgID:                 organizationUnitID,
 		OrgScopeIDs:           orgScopeIDs,
 		SupportOrgID:          supportOrgID,
@@ -135,7 +135,7 @@ func (s *IdentityDomainService) BuildPrincipalForRole(ctx context.Context, userI
 }
 
 func (s *IdentityDomainService) buildPrincipalForRole(ctx context.Context, userID string, roleKey string, facts *IdentityPrincipalContext) (identitymodel.Principal, error) {
-	scoped, scopeErr := s.withWorkspacePermissions(ctx)
+	scoped, scopeErr := s.withTenantPermissions(ctx)
 	if scopeErr != nil {
 		return identitymodel.Principal{}, scopeErr
 	}
@@ -146,7 +146,7 @@ func (s *IdentityDomainService) buildPrincipalForRole(ctx context.Context, userI
 	if userID == "" {
 		return identitymodel.Principal{Known: false}, nil
 	}
-	user, ok, err := s.repo.GetIdentityUser(ctx, s.workspace, userID)
+	user, ok, err := s.repo.GetIdentityUser(ctx, s.tenant, userID)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
@@ -169,11 +169,11 @@ func (s *IdentityDomainService) buildPrincipalForRole(ctx context.Context, userI
 	if len(supportOrgScopeIDs) == 0 {
 		supportOrgID = ""
 	}
-	userAssignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, user.UserID)
+	userAssignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, user.UserID)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
@@ -229,7 +229,7 @@ func (s *IdentityDomainService) buildPrincipalForRole(ctx context.Context, userI
 	scopeRevision := identityScopeRevision(orgScopeIDs, supportOrgScopeIDs, reportingScopeUserIDs)
 	return identitymodel.Principal{
 		UserID:                user.UserID,
-		WorkspaceID:           s.workspace,
+		TenantID:              s.tenant,
 		OrgID:                 organizationUnitID,
 		OrgScopeIDs:           orgScopeIDs,
 		SupportOrgID:          supportOrgID,
@@ -299,7 +299,7 @@ func (s *IdentityDomainService) resolveUserOrganization(ctx context.Context, use
 	if organizationUnitID == "" {
 		return "", "", nil
 	}
-	organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.workspace)
+	organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.tenant)
 	if err != nil {
 		return "", "", err
 	}
@@ -320,7 +320,7 @@ func (s *IdentityDomainService) resolvePrincipalScopeIDs(ctx context.Context, us
 	activeOrgChildren := map[string][]string{}
 	activeOrgIDs := map[string]bool{}
 	if strings.TrimSpace(orgID) != "" || strings.TrimSpace(supportOrgID) != "" {
-		organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.workspace)
+		organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.tenant)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -348,7 +348,7 @@ func (s *IdentityDomainService) resolvePrincipalScopeIDs(ctx context.Context, us
 		supportOrgScopeIDs = identityTreeScopeIDs(supportOrgID, activeOrgChildren)
 	}
 
-	users, err := s.repo.ListIdentityUsers(ctx, s.workspace)
+	users, err := s.repo.ListIdentityUsers(ctx, s.tenant)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -489,7 +489,7 @@ func (s *IdentityDomainService) identityRoleAssignmentActive(ctx context.Context
 	if strings.TrimSpace(assignment.BindingKey) == "" || strings.TrimSpace(assignment.ProfileID) == "" || s.bindingEligibility == nil {
 		return false, nil
 	}
-	return s.bindingEligibility.IdentityRoleBindingActive(ctx, s.workspace, assignment.BindingKey, assignment.ProfileID, assignment.UserID)
+	return s.bindingEligibility.IdentityRoleBindingActive(ctx, s.tenant, assignment.BindingKey, assignment.ProfileID, assignment.UserID)
 }
 
 func identityUniqueSortedStrings(values []string) []string {

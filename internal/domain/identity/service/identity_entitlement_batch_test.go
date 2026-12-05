@@ -10,7 +10,7 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func TestPrepareEntitlementBatchValidatesFinalConflictsAndTreatsWorkspaceCapabilityAsOrdinaryGrant(t *testing.T) {
+func TestPrepareEntitlementBatchValidatesFinalConflictsAndTreatsTenantCapabilityAsOrdinaryGrant(t *testing.T) {
 	repository, service := identityRolesFixture()
 	repository.users = append(repository.users, identitymodel.IdentityUser{UserID: "admin-2", Status: identitymodel.IdentityStatusActive})
 	service.ReplaceRoleDefinitions([]identitymodel.RoleSchema{
@@ -41,7 +41,7 @@ func TestPrepareEntitlementBatchValidatesFinalConflictsAndTreatsWorkspaceCapabil
 		{Operation: "revoke", UserID: "user-1", RoleID: "admin-id", Reason: "unsafe"},
 	}, actor)
 	if err != nil || len(items) != 1 || len(assignments) != 1 || assignments[0].Status != "revoked" {
-		t.Fatalf("ordinary exact workspace capability revocation items=%#v assignments=%#v err=%v", items, assignments, err)
+		t.Fatalf("ordinary exact tenant capability revocation items=%#v assignments=%#v err=%v", items, assignments, err)
 	}
 }
 

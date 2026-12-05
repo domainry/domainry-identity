@@ -27,7 +27,7 @@ func TestApplyRoleDefinitionsRemainListableAfterRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		bindTestModuleDependencies(t, store)
-		return store, NewMetadataStore(store, "workspace-primary")
+		return store, NewMetadataStore(store, "tenant-primary")
 	}
 	scope := identitymodel.NewSystemScope(identitymodel.SystemScopeInstallation, "test role definition publication")
 	store, repository := open()
@@ -39,7 +39,7 @@ func TestApplyRoleDefinitionsRemainListableAfterRestart(t *testing.T) {
 		}
 		mutations = append(mutations, metadatamodel.MetadataDefinitionMutation{Operation: "create", ResourceType: "role", ResourceKey: key, Request: metadatamodel.MetadataDefinitionUpsertRequest{SourceKind: "admin", SourceID: "gym-roles", Payload: payload}})
 	}
-	publication := &metadatamodel.MetadataDefinitionPublication{WorkspaceID: "workspace-primary"}
+	publication := &metadatamodel.MetadataDefinitionPublication{TenantID: "tenant-primary"}
 	if _, err := repository.ApplyDefinitionMutations(t.Context(), scope, mutations, nil, publication); err != nil {
 		t.Fatal(err)
 	}
@@ -105,15 +105,15 @@ func TestDirectRolePublicationRollbackAndDisableAreAtomicWithProjectionAndAudit(
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_identity_metadata_refresh_intents'`).Scan(&retiredRefreshIntentTable); err != nil || retiredRefreshIntentTable != 0 {
 		t.Fatalf("retired Identity metadata refresh-intent table count=%d err=%v", retiredRefreshIntentTable, err)
 	}
-	repository := NewMetadataStore(store, "workspace-primary")
+	repository := NewMetadataStore(store, "tenant-primary")
 	scope := identitymodel.NewSystemScope(identitymodel.SystemScopeInstallation, "test direct role publication")
-	publication := &metadatamodel.MetadataDefinitionPublication{WorkspaceID: "workspace-primary"}
+	publication := &metadatamodel.MetadataDefinitionPublication{TenantID: "tenant-primary"}
 	audit := func(id, event string) auditmodel.AuditEvent {
 		auditEventID, deriveErr := entityid.Derive("audevt", "identity.test-role-publication", id)
 		if deriveErr != nil {
 			t.Fatal(deriveErr)
 		}
-		return auditmodel.AuditEvent{AuditEventID: auditEventID, WorkspaceID: "workspace-primary", Family: auditmodel.EventFamilyIdentityGovernance, Event: event, ObjectKey: "role", RecordID: "reviewer", ActorID: "admin", RoleKey: "admin", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		return auditmodel.AuditEvent{AuditEventID: auditEventID, TenantID: "tenant-primary", Family: auditmodel.EventFamilyIdentityGovernance, Event: event, ObjectKey: "role", RecordID: "reviewer", ActorID: "admin", RoleKey: "admin", CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	}
 	payload := func(name string) json.RawMessage {
 		raw, marshalErr := json.Marshal(identitymodel.RoleSchema{Key: "reviewer", Name: name, I18n: localizationmodel.LocalizedTextMap{"zh-CN": {"name": name + " zh"}}})
@@ -155,8 +155,8 @@ func TestDirectRolePublicationRollbackAndDisableAreAtomicWithProjectionAndAudit(
 
 func assertSharedRoleLocalizedText(t *testing.T, repository MetadataStore, want string) {
 	t.Helper()
-	values, err := repository.ListLocalizedTexts(t.Context(), "workspace-primary", metadatamodel.LocalizedTextQuery{
-		WorkspaceID: "workspace-primary", EntityType: "role", EntityKey: "reviewer", Property: "name", Locale: "zh-CN",
+	values, err := repository.ListLocalizedTexts(t.Context(), "tenant-primary", metadatamodel.LocalizedTextQuery{
+		TenantID: "tenant-primary", EntityType: "role", EntityKey: "reviewer", Property: "name", Locale: "zh-CN",
 	})
 	if err != nil || len(values) != 1 || values[0].Text != want || values[0].SourceKind != "metadata_definition" {
 		t.Fatalf("shared role localized texts=%#v err=%v", values, err)
@@ -166,14 +166,14 @@ func assertSharedRoleLocalizedText(t *testing.T, repository MetadataStore, want 
 func assertRoleProjectionState(t *testing.T, store *database.IdentityStore, wantLabel, wantStatus string, wantAuditCount int) {
 	t.Helper()
 	var label, status string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT label, status FROM _identity_roles WHERE workspace_id=? AND role_key='reviewer'`, "workspace-primary").Scan(&label, &status); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT label, status FROM _identity_roles WHERE tenant_id=? AND role_key='reviewer'`, "tenant-primary").Scan(&label, &status); err != nil {
 		t.Fatal(err)
 	}
 	if label != wantLabel || status != wantStatus {
 		t.Fatalf("role projection label=%q status=%q want label=%q status=%q", label, status, wantLabel, wantStatus)
 	}
 	var audits int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id=? AND object_key='role' AND record_id='reviewer'`, "workspace-primary").Scan(&audits); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id=? AND object_key='role' AND record_id='reviewer'`, "tenant-primary").Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
 	if audits != wantAuditCount {

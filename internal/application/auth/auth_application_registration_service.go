@@ -14,30 +14,30 @@ import (
 
 type AuthApplicationRegistrationService struct {
 	repository authrepository.AuthApplicationRepository
-	workspace  string
+	tenant     string
 }
 
-func (service *AuthApplicationRegistrationService) WorkspaceID() string {
+func (service *AuthApplicationRegistrationService) TenantID() string {
 	if service == nil {
 		return ""
 	}
-	return service.workspace
+	return service.tenant
 }
 
-func NewAuthApplicationRegistrationService(repository authrepository.AuthApplicationRepository, workspaceID string) (*AuthApplicationRegistrationService, error) {
+func NewAuthApplicationRegistrationService(repository authrepository.AuthApplicationRepository, tenantID string) (*AuthApplicationRegistrationService, error) {
 	if repository == nil {
 		return nil, fmt.Errorf("authentication application repository is required")
 	}
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	return &AuthApplicationRegistrationService{repository: repository, workspace: workspace.String()}, nil
+	return &AuthApplicationRegistrationService{repository: repository, tenant: tenant.String()}, nil
 }
 
-// ForWorkspace returns an independent scope over the shared repository.
-func (service *AuthApplicationRegistrationService) ForWorkspace(workspaceID string) (*AuthApplicationRegistrationService, error) {
-	return NewAuthApplicationRegistrationService(service.repository, workspaceID)
+// ForTenant returns an independent scope over the shared repository.
+func (service *AuthApplicationRegistrationService) ForTenant(tenantID string) (*AuthApplicationRegistrationService, error) {
+	return NewAuthApplicationRegistrationService(service.repository, tenantID)
 }
 
 func (service *AuthApplicationRegistrationService) Register(ctx context.Context, applicationKey string, redirectURLs []string) (authmodel.AuthApplicationRegistration, error) {
@@ -50,13 +50,13 @@ func (service *AuthApplicationRegistrationService) Register(ctx context.Context,
 		return authmodel.AuthApplicationRegistration{}, err
 	}
 	registration := authmodel.AuthApplicationRegistration{
-		WorkspaceID: service.workspace, ApplicationKey: applicationKey,
+		TenantID: service.tenant, ApplicationKey: applicationKey,
 		RedirectURLs: redirectURLs, Status: authmodel.AuthApplicationActive,
 	}
-	if err := service.repository.UpsertAuthApplications(ctx, service.workspace, []authmodel.AuthApplicationRegistration{registration}); err != nil {
+	if err := service.repository.UpsertAuthApplications(ctx, service.tenant, []authmodel.AuthApplicationRegistration{registration}); err != nil {
 		return authmodel.AuthApplicationRegistration{}, err
 	}
-	registered, found, err := service.repository.GetAuthApplication(ctx, service.workspace, applicationKey)
+	registered, found, err := service.repository.GetAuthApplication(ctx, service.tenant, applicationKey)
 	if err != nil {
 		return authmodel.AuthApplicationRegistration{}, err
 	}
@@ -67,12 +67,12 @@ func (service *AuthApplicationRegistrationService) Register(ctx context.Context,
 }
 
 func (service *AuthApplicationRegistrationService) Registered(ctx context.Context, applicationKey string) (bool, error) {
-	registration, found, err := service.repository.GetAuthApplication(ctx, service.workspace, strings.TrimSpace(applicationKey))
+	registration, found, err := service.repository.GetAuthApplication(ctx, service.tenant, strings.TrimSpace(applicationKey))
 	return found && registration.Status == authmodel.AuthApplicationActive, err
 }
 
 func (service *AuthApplicationRegistrationService) RedirectAllowed(ctx context.Context, applicationKey, redirectURL string) (bool, error) {
-	registration, found, err := service.repository.GetAuthApplication(ctx, service.workspace, strings.TrimSpace(applicationKey))
+	registration, found, err := service.repository.GetAuthApplication(ctx, service.tenant, strings.TrimSpace(applicationKey))
 	if err != nil || !found || registration.Status != authmodel.AuthApplicationActive {
 		return false, err
 	}

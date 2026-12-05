@@ -19,16 +19,16 @@ type IdentityPrincipalAccessResolution struct {
 // ResolvePrincipalAccess is the internal principal-resolution use case, not
 // the user-facing effective-access endpoint. It accepts only subject selection;
 // callers cannot supply a principal or authorization facts to skip owner reads.
-func (s *IdentityEffectiveAccessApplicationService) ResolvePrincipalAccess(ctx context.Context, workspaceID, userID, roleKey string) (IdentityPrincipalAccessResolution, error) {
+func (s *IdentityEffectiveAccessApplicationService) ResolvePrincipalAccess(ctx context.Context, tenantID, userID, roleKey string) (IdentityPrincipalAccessResolution, error) {
 	var empty IdentityPrincipalAccessResolution
 	if s == nil || s.dependencies.Identity == nil || s.dependencies.Objects == nil {
 		return empty, internalError("resolve principal access", nil)
 	}
-	scoped, err := s.dependencies.Identity.ForWorkspace(workspaceID)
+	scoped, err := s.dependencies.Identity.ForTenant(tenantID)
 	if err != nil {
 		return empty, err
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
 	roleKey = strings.TrimSpace(roleKey)
 	facts, err := scoped.ResolvePrincipalContext(ctx, userID, roleKey)
 	if err != nil {

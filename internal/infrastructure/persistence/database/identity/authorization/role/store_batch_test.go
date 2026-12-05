@@ -61,7 +61,7 @@ func TestRoleUpsertUsesMultiRowStatementAcrossDialects(t *testing.T) {
 			}
 			store := New(roleBatchRenderBackend{engine: test.engine, renderer: renderer}, func() string { return "now" })
 			execer := &roleBatchCaptureExecer{}
-			err = store.UpsertBatchWithExecutor(t.Context(), execer, "workspace-primary", []identitymodel.IdentityRole{
+			err = store.UpsertBatchWithExecutor(t.Context(), execer, "tenant-primary", []identitymodel.IdentityRole{
 				{RoleID: "role-one", Key: "one", Label: "One"},
 				{RoleID: "role-two", Key: "two", Label: "Two"},
 			})

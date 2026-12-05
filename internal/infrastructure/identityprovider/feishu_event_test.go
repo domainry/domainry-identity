@@ -39,7 +39,7 @@ func eventFixture(t *testing.T, p FeishuEventPolicy, event FeishuEvent, now time
 }
 
 func TestFeishuEventRequiresEncryptedSignedScopedFreshEvent(t *testing.T) {
-	p := FeishuEventPolicy{Enabled: true, AppID: "test-app", TenantKey: "test-tenant", WorkspaceID: "workspace-primary", VerificationToken: "test-token", EncryptKey: "test-encryption-key"}
+	p := FeishuEventPolicy{Enabled: true, AppID: "test-app", TenantKey: "test-tenant", TenantID: "tenant-primary", VerificationToken: "test-token", EncryptKey: "test-encryption-key"}
 	now := time.Now().UTC()
 	event := FeishuEvent{Schema: "2.0"}
 	event.Header.EventID = "event-1"
@@ -104,7 +104,7 @@ func TestFeishuEventRequiresEncryptedSignedScopedFreshEvent(t *testing.T) {
 }
 
 func TestFeishuChallengeRequiresEncryptedEnvelopeAndVerificationToken(t *testing.T) {
-	p := FeishuEventPolicy{Enabled: true, AppID: "app", TenantKey: "tenant", WorkspaceID: "workspace-primary", VerificationToken: "token", EncryptKey: "encryption-key"}
+	p := FeishuEventPolicy{Enabled: true, AppID: "app", TenantKey: "tenant", TenantID: "tenant-primary", VerificationToken: "token", EncryptKey: "encryption-key"}
 	event := FeishuEvent{Type: "url_verification", Token: p.VerificationToken, Challenge: "opaque-challenge"}
 	body, _ := eventFixture(t, p, event, time.Now())
 	if got, err := p.Verify(body, http.Header{}, time.Now()); err != nil || got.Challenge != event.Challenge {

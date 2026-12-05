@@ -19,12 +19,12 @@ type AuditStore struct{ binding auditsdk.Binding }
 
 func NewAuditStore(binding auditsdk.Binding) *AuditStore { return &AuditStore{binding: binding} }
 
-func (r *AuditStore) InsertAuditEvent(ctx context.Context, workspaceID string, event auditmodel.AuditEvent) error {
+func (r *AuditStore) InsertAuditEvent(ctx context.Context, tenantID string, event auditmodel.AuditEvent) error {
 	if r == nil || r.binding == nil {
 		return fmt.Errorf("audit.binding_unavailable")
 	}
-	if event.WorkspaceID != workspaceID {
-		return fmt.Errorf("audit event workspace %q does not match repository workspace %q", event.WorkspaceID, workspaceID)
+	if event.TenantID != tenantID {
+		return fmt.Errorf("audit event tenant %q does not match repository tenant %q", event.TenantID, tenantID)
 	}
 	if tx := transaction.ExecutorFromContext(ctx); tx != nil {
 		_, err := r.binding.PreparedAppender().AppendPreparedWithin(ctx, transactionAdapter{tx}, event)
@@ -34,11 +34,11 @@ func (r *AuditStore) InsertAuditEvent(ctx context.Context, workspaceID string, e
 	return err
 }
 
-func (r *AuditStore) ListAuditEvents(ctx context.Context, workspaceID string, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
+func (r *AuditStore) ListAuditEvents(ctx context.Context, tenantID string, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
 	if r == nil || r.binding == nil {
 		return nil, fmt.Errorf("audit.binding_unavailable")
 	}
-	return r.binding.Reader().List(ctx, workspaceID, query)
+	return r.binding.Reader().List(ctx, tenantID, query)
 }
 
 func (r *AuditStore) ListAuditEventsForSystem(ctx context.Context, scope identitymodel.SystemScope, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
@@ -51,11 +51,11 @@ func (r *AuditStore) ListAuditEventsForSystem(ctx context.Context, scope identit
 	return r.binding.Reader().ListSystem(ctx, query)
 }
 
-func (r *AuditStore) ListAuditOptions(ctx context.Context, workspaceID string, query auditmodel.AuditOptionQuery) ([]auditmodel.AuditOption, error) {
+func (r *AuditStore) ListAuditOptions(ctx context.Context, tenantID string, query auditmodel.AuditOptionQuery) ([]auditmodel.AuditOption, error) {
 	if r == nil || r.binding == nil {
 		return nil, fmt.Errorf("audit.binding_unavailable")
 	}
-	return r.binding.Reader().Options(ctx, workspaceID, query)
+	return r.binding.Reader().Options(ctx, tenantID, query)
 }
 
 type transactionAdapter struct{ executor transaction.Executor }

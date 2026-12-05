@@ -28,7 +28,7 @@ func NewMemoryRepository() *MemoryRepository {
 func (r *MemoryRepository) Claim(_ context.Context, candidate Receipt, leaseTTL time.Duration) (Claim, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := candidate.WorkspaceID + "\x00" + candidate.IdempotencyKey
+	key := candidate.TenantID + "\x00" + candidate.IdempotencyKey
 	current, found := r.receipts[key]
 	if !found {
 		r.receipts[key] = candidate
@@ -54,7 +54,7 @@ func (r *MemoryRepository) Complete(_ context.Context, completion Completion) (R
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for key, current := range r.receipts {
-		if current.OperationID != completion.OperationID || current.WorkspaceID != completion.WorkspaceID {
+		if current.OperationID != completion.OperationID || current.TenantID != completion.TenantID {
 			continue
 		}
 		if current.Status != idempotency.StatusProcessing || current.LeaseOwner != completion.LeaseOwner || current.FencingToken != completion.FencingToken {

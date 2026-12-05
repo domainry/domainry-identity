@@ -16,20 +16,20 @@ type authScopedQueryRower interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func (s AuthStore) IdentityUserExistsWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) IdentityUserExistsWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
-	return s.identityUserExistsWithinDataScope(ctx, s.db, workspaceID, strings.TrimSpace(userID), scope)
+	return s.identityUserExistsWithinDataScope(ctx, s.db, tenantID, strings.TrimSpace(userID), scope)
 }
 
-func (s AuthStore) identityUserExistsWithinDataScope(ctx context.Context, queryer authScopedQueryRower, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func (s AuthStore) identityUserExistsWithinDataScope(ctx context.Context, queryer authScopedQueryRower, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	predicates := []query.Predicate{query.Equal("user_id", userID)}
 	if !scope.Unrestricted {
 		predicates = append(predicates, identitydatascope.UserPredicate(scope, query.Column("user_id"), query.Column("org_id")))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_users", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
 		Columns("user_id").Where(query.And(predicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped auth user candidate: %w", err)
@@ -43,8 +43,8 @@ func (s AuthStore) identityUserExistsWithinDataScope(ctx context.Context, querye
 	return true, nil
 }
 
-func (s AuthStore) UnlockIdentityCredentialWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, bool, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) UnlockIdentityCredentialWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, bool, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return false, false, err
 	}
@@ -54,11 +54,11 @@ func (s AuthStore) UnlockIdentityCredentialWithinDataScope(ctx context.Context, 
 		return false, false, err
 	}
 	defer tx.Rollback()
-	visible, err := s.identityUserExistsWithinDataScope(ctx, tx, workspaceID, userID, scope)
+	visible, err := s.identityUserExistsWithinDataScope(ctx, tx, tenantID, userID, scope)
 	if err != nil || !visible {
 		return visible, false, err
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_credentials", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
 		Columns("user_id").Where(query.Equal("user_id", userID)).Build()
 	if err != nil {
 		return true, false, fmt.Errorf("build scoped credential candidate: %w", err)
@@ -71,9 +71,9 @@ func (s AuthStore) UnlockIdentityCredentialWithinDataScope(ctx context.Context, 
 	}
 	predicates := []query.Predicate{query.Equal("user_id", userID)}
 	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_credentials", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_credentials", "user_id"), scope))
 	}
-	statement, arguments, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", workspaceID).
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
 		Set("failed_login_count", 0).Set("locked_until", int64(0)).Set("updated_at", identitypersistence.TimeMillis(identitypersistence.NowString())).
 		Where(query.And(predicates...)).Build()
 	if err != nil {
@@ -96,8 +96,8 @@ func (s AuthStore) UnlockIdentityCredentialWithinDataScope(ctx context.Context, 
 	return true, true, nil
 }
 
-func (s AuthStore) ResetIdentityCredentialWithinDataScope(ctx context.Context, workspaceID, userID, passwordHash, passwordUpdatedAt string, mustChangePassword bool, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) ResetIdentityCredentialWithinDataScope(ctx context.Context, tenantID, userID, passwordHash, passwordUpdatedAt string, mustChangePassword bool, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -117,7 +117,7 @@ func (s AuthStore) ResetIdentityCredentialWithinDataScope(ctx context.Context, w
 	if !scope.Unrestricted {
 		predicates = append(predicates, identitydatascope.UserPredicate(scope, query.Column("user_id"), query.Column("org_id")))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_users", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
 		Columns("user_id").Where(query.And(predicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped password reset candidate: %w", err)
@@ -129,17 +129,17 @@ func (s AuthStore) ResetIdentityCredentialWithinDataScope(ctx context.Context, w
 		return false, err
 	}
 	now := identitypersistence.NowString()
-	values := []any{workspaceID, userID, passwordHash, identitypersistence.TimeMillis(passwordUpdatedAt), 0, int64(0), int64(0), mustChangePassword, identitypersistence.TimeMillis(now), identitypersistence.TimeMillis(now)}
+	values := []any{tenantID, userID, passwordHash, identitypersistence.TimeMillis(passwordUpdatedAt), 0, int64(0), int64(0), mustChangePassword, identitypersistence.TimeMillis(now), identitypersistence.TimeMillis(now)}
 	projections := make([]query.Projection, len(values))
 	for index := range values {
 		projections[index] = query.Project(query.Value(values[index]))
 	}
-	source := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_users", workspaceID).
+	source := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
 		Projections(projections...).Where(query.And(predicates...)).Limit(1)
 	insert := query.NewInsertBuilder(s.store.SQLRenderer(), "_identity_credentials").
-		Columns("workspace_id", "user_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
+		Columns("tenant_id", "user_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
 		FromSelect(source)
-	s.store.ApplyUpsert(insert, []string{"workspace_id", "user_id"}, "password_hash", "password_updated_at", "failed_login_count", "locked_until", "must_change_password", "updated_at")
+	s.store.ApplyUpsert(insert, []string{"tenant_id", "user_id"}, "password_hash", "password_updated_at", "failed_login_count", "locked_until", "must_change_password", "updated_at")
 	statement, arguments, err = insert.Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped password reset: %w", err)
@@ -161,8 +161,8 @@ func (s AuthStore) ResetIdentityCredentialWithinDataScope(ctx context.Context, w
 	return true, nil
 }
 
-func (s AuthStore) RevokeIdentityMFAFactorWithinDataScope(ctx context.Context, workspaceID, userID, factorID string, scope identitymodel.IdentityDataScopeFilter) (bool, bool, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) RevokeIdentityMFAFactorWithinDataScope(ctx context.Context, tenantID, userID, factorID string, scope identitymodel.IdentityDataScopeFilter) (bool, bool, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return false, false, err
 	}
@@ -172,15 +172,15 @@ func (s AuthStore) RevokeIdentityMFAFactorWithinDataScope(ctx context.Context, w
 		return false, false, err
 	}
 	defer tx.Rollback()
-	visible, err := s.identityUserExistsWithinDataScope(ctx, tx, workspaceID, userID, scope)
+	visible, err := s.identityUserExistsWithinDataScope(ctx, tx, tenantID, userID, scope)
 	if err != nil || !visible {
 		return visible, false, err
 	}
 	predicates := []query.Predicate{query.Equal("user_id", userID), query.Equal("mfa_factor_id", factorID)}
 	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_mfa_factors", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_mfa_factors", "user_id"), scope))
 	}
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", workspaceID).
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", tenantID).
 		Set("status", "disabled").Set("updated_at", identitypersistence.TimeMillis(identitypersistence.NowString())).
 		Where(query.And(predicates...)).Build()
 	if err != nil {
@@ -203,8 +203,8 @@ func (s AuthStore) RevokeIdentityMFAFactorWithinDataScope(ctx context.Context, w
 	return true, true, nil
 }
 
-func (s AuthStore) RevokeAuthRefreshTokensForUserWithinDataScope(ctx context.Context, workspaceID, userID, revokedAt string, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) RevokeAuthRefreshTokensForUserWithinDataScope(ctx context.Context, tenantID, userID, revokedAt string, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return 0, false, err
 	}
@@ -217,12 +217,12 @@ func (s AuthStore) RevokeAuthRefreshTokensForUserWithinDataScope(ctx context.Con
 		return 0, false, err
 	}
 	defer tx.Rollback()
-	visible, err := s.identityUserExistsWithinDataScope(ctx, tx, workspaceID, userID, scope)
+	visible, err := s.identityUserExistsWithinDataScope(ctx, tx, tenantID, userID, scope)
 	if err != nil || !visible {
 		return 0, visible, err
 	}
 	predicate := query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
 		Columns("session_id", "expires_at").Where(predicate).Build()
 	if err != nil {
 		return 0, true, fmt.Errorf("build scoped active auth sessions query: %w", err)
@@ -253,9 +253,9 @@ func (s AuthStore) RevokeAuthRefreshTokensForUserWithinDataScope(ctx context.Con
 	}
 	writePredicates := []query.Predicate{query.Equal("user_id", userID), query.Equal("revoked_at", int64(0))}
 	if !scope.Unrestricted {
-		writePredicates = append(writePredicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_auth_refresh_tokens", "user_id"), scope))
+		writePredicates = append(writePredicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_auth_refresh_tokens", "user_id"), scope))
 	}
-	statement, arguments, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", workspaceID).
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
 		Set("revoked_at", nowMillis).Set("last_used_at", nowMillis).Set("updated_at", nowMillis).
 		Where(query.And(writePredicates...)).Build()
 	if err != nil {

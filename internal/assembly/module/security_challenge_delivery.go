@@ -15,7 +15,7 @@ type moduleSecurityChallengeDelivery struct {
 func (adapter moduleSecurityChallengeDelivery) DeliverSecurityChallenge(ctx context.Context, request authcontract.AuthSecurityChallengeDeliveryRequest) (authcontract.AuthSecurityChallengeDeliveryReceipt, error) {
 	receipt, err := adapter.delivery.DeliverSecurityChallenge(ctx, identitymodulehost.SecurityChallengeDeliveryRequest{
 		ChallengeID:       request.ChallengeID,
-		WorkspaceID:       request.WorkspaceID,
+		TenantID:          request.TenantID,
 		ConnectionKey:     request.ConnectionKey,
 		Channel:           request.Channel,
 		Destination:       request.Destination,

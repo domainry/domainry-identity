@@ -17,14 +17,14 @@ func (s *IdentityDomainService) ApplyWorkflowWorkloadRelease(ctx context.Context
 	if !ok {
 		return nil, workloadError(apperror.KindUnavailable, "identity.workflow_workload_unavailable")
 	}
-	release.WorkspaceID = strings.TrimSpace(release.WorkspaceID)
+	release.TenantID = strings.TrimSpace(release.TenantID)
 	release.ApplicationKey = strings.TrimSpace(release.ApplicationKey)
 	release.ReleaseID = strings.TrimSpace(release.ReleaseID)
 	release.ReleaseDigest = strings.TrimSpace(release.ReleaseDigest)
-	if release.WorkspaceID == "" || release.WorkspaceID != s.workspace || release.ApplicationKey == "" || release.ReleaseID == "" || release.ReleaseDigest == "" {
+	if release.TenantID == "" || release.TenantID != s.tenant || release.ApplicationKey == "" || release.ReleaseID == "" || release.ReleaseDigest == "" {
 		return nil, workloadError(apperror.KindBadRequest, "identity.workflow_workload_release_invalid")
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func (s *IdentityDomainService) ApplyWorkflowWorkloadRelease(ctx context.Context
 	seen := make(map[string]struct{}, len(release.Bindings))
 	for index := range release.Bindings {
 		binding := &release.Bindings[index]
-		binding.WorkspaceID, binding.ApplicationKey = release.WorkspaceID, release.ApplicationKey
+		binding.TenantID, binding.ApplicationKey = release.TenantID, release.ApplicationKey
 		binding.ReleaseID, binding.ReleaseDigest = release.ReleaseID, release.ReleaseDigest
 		binding.SourceKind, binding.SourceID = "deployment_control_plane", release.ApplicationKey
 		binding.WorkflowKey = strings.TrimSpace(binding.WorkflowKey)
@@ -84,20 +84,20 @@ func (s *IdentityDomainService) WorkflowWorkloadBinding(ctx context.Context, app
 	if !ok {
 		return identitymodel.IdentityWorkflowWorkloadBinding{}, false, workloadError(apperror.KindUnavailable, "identity.workflow_workload_unavailable")
 	}
-	return repository.GetIdentityWorkflowWorkloadBinding(ctx, s.workspace, strings.TrimSpace(applicationKey), strings.TrimSpace(workflowKey))
+	return repository.GetIdentityWorkflowWorkloadBinding(ctx, s.tenant, strings.TrimSpace(applicationKey), strings.TrimSpace(workflowKey))
 }
 
 func (s *IdentityDomainService) BuildWorkflowWorkloadPrincipal(ctx context.Context, binding identitymodel.IdentityWorkflowWorkloadBinding) (identitymodel.Principal, error) {
-	scoped, scopeErr := s.withWorkspacePermissions(ctx)
+	scoped, scopeErr := s.withTenantPermissions(ctx)
 	if scopeErr != nil {
 		return identitymodel.Principal{}, scopeErr
 	}
 	s = scoped
 
-	if binding.WorkspaceID != s.workspace || binding.Status != "active" || binding.SubjectID != "workflow:"+binding.WorkflowKey {
+	if binding.TenantID != s.tenant || binding.Status != "active" || binding.SubjectID != "workflow:"+binding.WorkflowKey {
 		return identitymodel.Principal{UserID: binding.SubjectID, Known: false}, nil
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.Principal{}, err
 	}
@@ -122,7 +122,7 @@ func (s *IdentityDomainService) BuildWorkflowWorkloadPrincipal(ctx context.Conte
 			Role    identitymodel.RoleSchema
 		}{binding, definition})
 		digest := sha256.Sum256(encoded)
-		return identitymodel.Principal{UserID: binding.SubjectID, WorkspaceID: s.workspace, Role: definition, Known: true, AuthorizationRevision: hex.EncodeToString(digest[:])}, nil
+		return identitymodel.Principal{UserID: binding.SubjectID, TenantID: s.tenant, Role: definition, Known: true, AuthorizationRevision: hex.EncodeToString(digest[:])}, nil
 	}
 	return identitymodel.Principal{UserID: binding.SubjectID, Known: false}, nil
 }

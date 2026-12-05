@@ -14,7 +14,7 @@ func (s *AuthApplicationService) ManageTOTPForPrincipal(ctx context.Context, pri
 	if !principal.Known || principal.UserID == "" {
 		return authmodel.TOTPResult{}, apperror.New(apperror.KindForbidden, "auth.token_required", nil, nil)
 	}
-	result, err := s.AuthDomainService.ManageTOTP(ctx, principal.WorkspaceID, principal.UserID, request)
+	result, err := s.AuthDomainService.ManageTOTP(ctx, principal.TenantID, principal.UserID, request)
 	if err == nil && request.Operation != "status" && s.audit != nil {
 		s.audit(ctx, "auth_totp_"+request.Operation, "identity_user", principal.UserID, principal, "Updated authenticator app binding", nil, map[string]any{"enabled": result.Enabled}, nil)
 	}

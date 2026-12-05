@@ -14,9 +14,9 @@ import (
 
 const BatchMaxItems = 500
 
-func (s Store) ListUserFacts(ctx context.Context, workspaceID string, userIDs []string) (identitymodel.IdentityUserProjectionFacts, error) {
+func (s Store) ListUserFacts(ctx context.Context, tenantID string, userIDs []string) (identitymodel.IdentityUserProjectionFacts, error) {
 	facts := identitymodel.IdentityUserProjectionFacts{RoleAssignments: []identitymodel.IdentityUserRoleAssignment{}, ProfileBindings: []identitymodel.IdentityProfileBinding{}}
-	workspaceID, err := identityWorkspaceID(workspaceID)
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return facts, err
 	}
@@ -30,18 +30,18 @@ func (s Store) ListUserFacts(ctx context.Context, workspaceID string, userIDs []
 	}
 	for _, batch := range ranges {
 		batchUserIDs := userIDs[batch.Start:batch.End]
-		if err := s.appendIdentityProjectionRoles(ctx, workspaceID, batchUserIDs, &facts); err != nil {
+		if err := s.appendIdentityProjectionRoles(ctx, tenantID, batchUserIDs, &facts); err != nil {
 			return facts, err
 		}
-		if err := s.appendIdentityProjectionBindings(ctx, workspaceID, batchUserIDs, &facts); err != nil {
+		if err := s.appendIdentityProjectionBindings(ctx, tenantID, batchUserIDs, &facts); err != nil {
 			return facts, err
 		}
 	}
 	return facts, nil
 }
 
-func (s Store) appendIdentityProjectionRoles(ctx context.Context, workspaceID string, userIDs []string, facts *identitymodel.IdentityUserProjectionFacts) error {
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).
+func (s Store) appendIdentityProjectionRoles(ctx context.Context, tenantID string, userIDs []string, facts *identitymodel.IdentityUserProjectionFacts) error {
+	queryValue, args, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).
 		Columns("user_id", "role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "expires_at", "created_at", "updated_at").
 		Where(query.In("user_id", stringValues(userIDs)...)).Build()
 	if err != nil {
@@ -72,9 +72,9 @@ func (s Store) appendIdentityProjectionRoles(ctx context.Context, workspaceID st
 	return rows.Err()
 }
 
-func (s Store) appendIdentityProjectionBindings(ctx context.Context, workspaceID string, userIDs []string, facts *identitymodel.IdentityUserProjectionFacts) error {
-	queryValue, args, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_profile_bindings", workspaceID).
-		Columns("workspace_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at").
+func (s Store) appendIdentityProjectionBindings(ctx context.Context, tenantID string, userIDs []string, facts *identitymodel.IdentityUserProjectionFacts) error {
+	queryValue, args, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_profile_bindings", tenantID).
+		Columns("tenant_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at").
 		Where(query.In("identity_user_id", stringValues(userIDs)...)).Build()
 	if err != nil {
 		return err
@@ -130,7 +130,7 @@ func scanIdentityProfileBinding(row interface{ Scan(...any) error }) (identitymo
 	var status string
 	var identityUserID, invitationChannel, claimProofType sql.NullString
 	var createdAt, updatedAt int64
-	err := row.Scan(&binding.WorkspaceID, &binding.BindingKey, &binding.ObjectKey, &binding.ProfileID, &identityUserID, &status, &invitationChannel, &claimProofType, &binding.Version, &createdAt, &updatedAt)
+	err := row.Scan(&binding.TenantID, &binding.BindingKey, &binding.ObjectKey, &binding.ProfileID, &identityUserID, &status, &invitationChannel, &claimProofType, &binding.Version, &createdAt, &updatedAt)
 	binding.IdentityUserID = identityUserID.String
 	binding.InvitationChannel = invitationChannel.String
 	binding.ClaimProofType = claimProofType.String

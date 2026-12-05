@@ -32,49 +32,49 @@ type testClock struct{ now time.Time }
 
 func (clock testClock) Now() time.Time { return clock.now }
 
-type testWorkspaceIdentityUsageAuthority struct {
+type testTenantIdentityUsageAuthority struct {
 	authorizations int
 }
 
-func (authority *testWorkspaceIdentityUsageAuthority) AuthorizeWorkspaceIdentityUsage(_ context.Context, request identitymodulehost.WorkspaceIdentityUsageAuthorizationRequest) (identitymodulehost.WorkspaceIdentityUsageGrant, error) {
+func (authority *testTenantIdentityUsageAuthority) AuthorizeTenantIdentityUsage(_ context.Context, request identitymodulehost.TenantIdentityUsageAuthorizationRequest) (identitymodulehost.TenantIdentityUsageGrant, error) {
 	authority.authorizations++
-	if request.AccessToken != "installation-usage-token" || request.PermissionKey != identitysdk.WorkspaceIdentityUsageAggregatePermission {
-		return identitymodulehost.WorkspaceIdentityUsageGrant{}, errors.New("installation usage denied")
+	if request.AccessToken != "installation-usage-token" || request.PermissionKey != identitysdk.TenantIdentityUsageAggregatePermission {
+		return identitymodulehost.TenantIdentityUsageGrant{}, errors.New("installation usage denied")
 	}
-	return identitymodulehost.WorkspaceIdentityUsageGrant{
+	return identitymodulehost.TenantIdentityUsageGrant{
 		InstallationID: "installation-1", ApplicationKey: "crm", SubjectID: "billing-service",
-		AuditWorkspaceID: "workspace-primary", PermissionKey: request.PermissionKey,
+		AuditTenantID: "tenant-primary", PermissionKey: request.PermissionKey,
 		AuthorizationRevision: "authorization-1", AuthorizationAuditID: fmt.Sprintf("authority-audit-%d", authority.authorizations),
 	}, nil
 }
 
-func (*testWorkspaceIdentityUsageAuthority) ListAuthorizedWorkspaceIdentityUsage(_ context.Context, _ identitymodulehost.WorkspaceIdentityUsageGrant, query identitymodulehost.WorkspaceIdentityUsageCatalogQuery) (identitymodulehost.WorkspaceIdentityUsageCatalogPage, error) {
-	if query.Limit < 1 || query.Limit > identitysdk.WorkspaceIdentityUsageMaxPageSize+1 || query.ExpectedCatalogRevision != "" && query.ExpectedCatalogRevision != "catalog-1" {
-		return identitymodulehost.WorkspaceIdentityUsageCatalogPage{}, errors.New("invalid catalog query")
+func (*testTenantIdentityUsageAuthority) ListAuthorizedTenantIdentityUsage(_ context.Context, _ identitymodulehost.TenantIdentityUsageGrant, query identitymodulehost.TenantIdentityUsageCatalogQuery) (identitymodulehost.TenantIdentityUsageCatalogPage, error) {
+	if query.Limit < 1 || query.Limit > identitysdk.TenantIdentityUsageMaxPageSize+1 || query.ExpectedCatalogRevision != "" && query.ExpectedCatalogRevision != "catalog-1" {
+		return identitymodulehost.TenantIdentityUsageCatalogPage{}, errors.New("invalid catalog query")
 	}
-	entries := []identitymodulehost.WorkspaceIdentityUsageCatalogEntry{
-		{WorkspaceID: "workspace-primary", Status: identitymodulehost.WorkspaceIdentityUsageCatalogActive, Known: true, Authorized: true},
-		{WorkspaceID: "workspace-secondary", Status: identitymodulehost.WorkspaceIdentityUsageCatalogActive, Known: true, Authorized: true},
+	entries := []identitymodulehost.TenantIdentityUsageCatalogEntry{
+		{TenantID: "tenant-primary", Status: identitymodulehost.TenantIdentityUsageCatalogActive, Known: true, Authorized: true},
+		{TenantID: "tenant-secondary", Status: identitymodulehost.TenantIdentityUsageCatalogActive, Known: true, Authorized: true},
 	}
-	page := identitymodulehost.WorkspaceIdentityUsageCatalogPage{CatalogRevision: "catalog-1"}
+	page := identitymodulehost.TenantIdentityUsageCatalogPage{CatalogRevision: "catalog-1"}
 	for _, entry := range entries {
-		if entry.WorkspaceID > query.AfterWorkspaceID {
-			page.Workspaces = append(page.Workspaces, entry)
+		if entry.TenantID > query.AfterTenantID {
+			page.Tenants = append(page.Tenants, entry)
 		}
-		if len(page.Workspaces) == query.Limit {
+		if len(page.Tenants) == query.Limit {
 			break
 		}
 	}
 	return page, nil
 }
 
-func (*testWorkspaceIdentityUsageAuthority) ResolveAuthorizedWorkspaceIdentityUsage(_ context.Context, _ identitymodulehost.WorkspaceIdentityUsageGrant, request identitymodulehost.WorkspaceIdentityUsageCatalogResolve) (identitymodulehost.WorkspaceIdentityUsageCatalogEntry, error) {
-	for workspaceCode, workspaceID := range map[string]string{"primary": "workspace-primary", "secondary": "workspace-secondary"} {
-		if request.WorkspaceCode == workspaceCode {
-			return identitymodulehost.WorkspaceIdentityUsageCatalogEntry{WorkspaceID: workspaceID, Status: identitymodulehost.WorkspaceIdentityUsageCatalogActive, Known: true, Authorized: true}, nil
+func (*testTenantIdentityUsageAuthority) ResolveAuthorizedTenantIdentityUsage(_ context.Context, _ identitymodulehost.TenantIdentityUsageGrant, request identitymodulehost.TenantIdentityUsageCatalogResolve) (identitymodulehost.TenantIdentityUsageCatalogEntry, error) {
+	for tenantCode, tenantID := range map[string]string{"primary": "tenant-primary", "secondary": "tenant-secondary"} {
+		if request.TenantCode == tenantCode {
+			return identitymodulehost.TenantIdentityUsageCatalogEntry{TenantID: tenantID, Status: identitymodulehost.TenantIdentityUsageCatalogActive, Known: true, Authorized: true}, nil
 		}
 	}
-	return identitymodulehost.WorkspaceIdentityUsageCatalogEntry{}, errors.New("unknown Workspace usage scope")
+	return identitymodulehost.TenantIdentityUsageCatalogEntry{}, errors.New("unknown Tenant usage scope")
 }
 
 func permissionReconcileRequest(t *testing.T, application identitysdk.ApplicationRef, sourceOwner, previousSnapshotHash string, definitions []identitysdk.PermissionDefinition) identitysdk.PermissionReconcileRequest {
@@ -159,7 +159,7 @@ func TestFactoryInitializesNestedBindingsWhenHostSkipsAppliedIdentityMigration(t
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "crm"}
+	application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "crm"}
 	modules := &testModuleMigrationRegistrar{database: db}
 	firstMigration := &testEmbeddedMigrationRegistrar{}
 	handle := identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", FilePath: databasePath, Migrations: firstMigration, ModuleMigrations: modules}
@@ -197,9 +197,9 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	t.Setenv("APP_DB_PATH", filepath.Join(t.TempDir(), "runtime-must-not-be-used.db"))
 	t.Setenv("TEMPLATE_MANIFEST", filepath.Join(projectRoot, "domainry.template.json"))
 	t.Setenv("AUTH_AUDIENCE", "must-not-win-over-host-application")
-	t.Setenv("IDENTITY_APPLICATION_SERVICE_CREDENTIALS", "workspace-primary/orders-runtime=orders-runtime-test-service-secret")
+	t.Setenv("IDENTITY_APPLICATION_SERVICE_CREDENTIALS", "tenant-primary/orders-runtime=orders-runtime-test-service-secret")
 	now := time.Now().UTC().Truncate(time.Second)
-	application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	factory := testIdentityFactory(identitymodule.Options{IdentityVersion: "test", DatabaseDriver: "sqlite", DatabasePath: moduleDBPath, Clock: testClock{now: now}})
 	binding, err := factory.Open(t.Context(), application)
 	if err != nil {
@@ -346,7 +346,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 		t.Fatalf("embedded Remote SDK discovery status=%d body=%s", discovery.Code, discovery.Body.String())
 	}
 	remoteRegistration := httptest.NewRecorder()
-	remoteRegistrationRequest := httptest.NewRequest(http.MethodPut, "/identity/applications/current", strings.NewReader(`{"application":{"workspace_id":"workspace-primary","application_key":"orders-runtime"}}`))
+	remoteRegistrationRequest := httptest.NewRequest(http.MethodPut, "/identity/applications/current", strings.NewReader(`{"application":{"tenant_id":"tenant-primary","application_key":"orders-runtime"}}`))
 	remoteRegistrationRequest.Header.Set("Authorization", "Bearer orders-runtime-test-service-secret")
 	remoteRegistrationRequest.Header.Set("Content-Type", "application/json")
 	mounted.ServeHTTP(remoteRegistration, remoteRegistrationRequest)
@@ -419,7 +419,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	workloadRequest := identitysdk.ApplyWorkflowWorkloadBindingsRequest{
-		Application: identitysdk.ApplicationScope{WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey},
+		Application: identitysdk.ApplicationScope{TenantID: application.TenantID, ApplicationKey: application.ApplicationKey},
 		ReleaseID:   identitysdk.WorkflowWorkloadReleaseID(digest), ReleaseDigest: digest, Bindings: []identitysdk.WorkflowWorkloadBindingSpec{workloadSpec},
 	}
 	applied, err := workloadBinding.WorkflowWorkloads().ApplyWorkflowWorkloadBindings(t.Context(), workloadRequest)
@@ -459,10 +459,10 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	}); err != nil || !unchanged.Principal.Known {
 		t.Fatalf("rejected workload release changed the active binding: resolution=%+v err=%v", unchanged, err)
 	}
-	crossWorkspace := workloadRequest
-	crossWorkspace.Application.WorkspaceID = "workspace-other"
-	if _, err := workloadBinding.WorkflowWorkloads().ApplyWorkflowWorkloadBindings(t.Context(), crossWorkspace); err == nil || !strings.Contains(err.Error(), "mismatch") {
-		t.Fatalf("cross-workspace workflow workload release was accepted: %v", err)
+	crossTenant := workloadRequest
+	crossTenant.Application.TenantID = "tenant-other"
+	if _, err := workloadBinding.WorkflowWorkloads().ApplyWorkflowWorkloadBindings(t.Context(), crossTenant); err == nil || !strings.Contains(err.Error(), "mismatch") {
+		t.Fatalf("cross-tenant workflow workload release was accepted: %v", err)
 	}
 	probeDB, err := sql.Open("sqlite", moduleDBPath)
 	if err != nil {
@@ -471,7 +471,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	defer probeDB.Close()
 	for _, table := range []string{"_identity_users", "_identity_user_role_assignments"} {
 		var count int
-		if err := probeDB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE workspace_id=? AND "+map[string]string{"_identity_users": "user_id", "_identity_user_role_assignments": "user_id"}[table]+"=?", "workspace-primary", "workflow:customer_sync").Scan(&count); err != nil || count != 0 {
+		if err := probeDB.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE tenant_id=? AND "+map[string]string{"_identity_users": "user_id", "_identity_user_role_assignments": "user_id"}[table]+"=?", "tenant-primary", "workflow:customer_sync").Scan(&count); err != nil || count != 0 {
 			t.Fatalf("workflow workload leaked into %s: count=%d err=%v", table, count, err)
 		}
 	}
@@ -492,7 +492,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	if _, err := probeDB.ExecContext(t.Context(), `UPDATE _identity_roles SET status='active' WHERE scope_type='global' AND role_key=?`, "customer_sync_service"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := probeDB.ExecContext(t.Context(), `UPDATE _identity_workflow_workload_bindings SET role_key='project_viewer' WHERE workspace_id=? AND application_key=? AND workflow_key=?`, "workspace-primary", "orders-runtime", "customer_sync"); err != nil {
+	if _, err := probeDB.ExecContext(t.Context(), `UPDATE _identity_workflow_workload_bindings SET role_key='project_viewer' WHERE tenant_id=? AND application_key=? AND workflow_key=?`, "tenant-primary", "orders-runtime", "customer_sync"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := binding.Principals().Resolve(t.Context(), identitysdk.PrincipalResolutionRequest{
@@ -501,7 +501,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	}); err == nil || !strings.Contains(err.Error(), "role_mismatch") {
 		t.Fatalf("workflow workload resolved through a changed binding role: %v", err)
 	}
-	if _, err := probeDB.ExecContext(t.Context(), `DELETE FROM _identity_workflow_workload_bindings WHERE workspace_id=? AND application_key=? AND workflow_key=?`, "workspace-primary", "orders-runtime", "customer_sync"); err != nil {
+	if _, err := probeDB.ExecContext(t.Context(), `DELETE FROM _identity_workflow_workload_bindings WHERE tenant_id=? AND application_key=? AND workflow_key=?`, "tenant-primary", "orders-runtime", "customer_sync"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := binding.Principals().Resolve(t.Context(), identitysdk.PrincipalResolutionRequest{
@@ -520,10 +520,10 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	}
 
 	adminSession, err := binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: "workspace-primary", Login: "admin@example.com", Password: "Domainry@2026",
+		TenantID: "tenant-primary", Login: "admin@example.com", Password: "Domainry@2026",
 	})
 	if err != nil || adminSession.AccessToken == "" {
-		t.Fatalf("workspace admin login session=%#v err=%v", adminSession, err)
+		t.Fatalf("tenant admin login session=%#v err=%v", adminSession, err)
 	}
 	if mountedPatterns["POST /auth/totp"] != "browser_authentication" {
 		t.Fatalf("TOTP route has unexpected owner %q", mountedPatterns["POST /auth/totp"])
@@ -621,7 +621,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	adminSetupRequest.Header.Set("Authorization", "Bearer "+adminSession.AccessToken)
 	mounted.ServeHTTP(adminSetup, adminSetupRequest)
 	if adminSetup.Code != http.StatusOK {
-		t.Fatalf("workspace admin provider setup did not reach handler: status=%d body=%s", adminSetup.Code, adminSetup.Body.String())
+		t.Fatalf("tenant admin provider setup did not reach handler: status=%d body=%s", adminSetup.Code, adminSetup.Body.String())
 	}
 	setupCheck := httptest.NewRecorder()
 	setupCheckRequest := httptest.NewRequest(http.MethodGet, "/auth/providers/wechat_mini_program/setup-check", nil)
@@ -657,7 +657,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	}
 
 	publicExchange := httptest.NewRecorder()
-	publicExchangeRequest := httptest.NewRequest(http.MethodPost, "/auth/providers/wechat_mini_program/exchange", strings.NewReader(`{"workspace_id":"workspace-primary","application_key":"orders-runtime","code":"wx-code"}`))
+	publicExchangeRequest := httptest.NewRequest(http.MethodPost, "/auth/providers/wechat_mini_program/exchange", strings.NewReader(`{"tenant_id":"tenant-primary","application_key":"orders-runtime","code":"wx-code"}`))
 	publicExchangeRequest.Header.Set("Content-Type", "application/json")
 	mounted.ServeHTTP(publicExchange, publicExchangeRequest)
 	if publicExchange.Code != http.StatusForbidden || !strings.Contains(publicExchange.Body.String(), "auth.external_account_unlinked") {
@@ -699,14 +699,14 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = moduleDB.Close() })
 	var applicationCount, permissionCount int
-	if err := moduleDB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_applications WHERE workspace_id = ? AND application_key = ?`, "workspace-primary", "orders-runtime").Scan(&applicationCount); err != nil || applicationCount != 1 {
+	if err := moduleDB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_applications WHERE tenant_id = ? AND application_key = ?`, "tenant-primary", "orders-runtime").Scan(&applicationCount); err != nil || applicationCount != 1 {
 		t.Fatalf("application registration count=%d err=%v", applicationCount, err)
 	}
 	if err := moduleDB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_permissions WHERE permission_key = ? AND source_owner = ?`, "customer.read", "application:orders-runtime").Scan(&permissionCount); err != nil || permissionCount != 1 {
 		t.Fatalf("permission definition count=%d err=%v", permissionCount, err)
 	}
 	identitycontracttest.Run(t, identitycontracttest.Fixture{
-		Binding: binding, WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime", Login: "admin@example.com", Password: "Domainry@2026",
+		Binding: binding, TenantID: "tenant-primary", ApplicationKey: "orders-runtime", Login: "admin@example.com", Password: "Domainry@2026",
 		Resource: "identity.users", Action: "list", DataAllowed: true,
 	})
 	if err := binding.Close(t.Context()); err != nil {
@@ -732,7 +732,7 @@ func TestFactoryRejectsMissingApplication(t *testing.T) {
 
 func TestFactoryRejectsUnavailableContextBeforeOpeningInfrastructure(t *testing.T) {
 	factory := testIdentityFactory(identitymodule.Options{})
-	application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	if _, err := factory.Open(nil, application); err == nil {
 		t.Fatal("module factory accepted a nil context")
 	}
@@ -768,12 +768,12 @@ func TestFactoryBorrowsProjectPoolWithoutClosingOrColliding(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(3)
 	db.SetMaxIdleConns(1)
-	if _, err := db.ExecContext(t.Context(), `CREATE TABLE metadata_catalog (owner TEXT NOT NULL); INSERT INTO metadata_catalog (owner) VALUES ('runtime'); CREATE TABLE runtime_audit_events (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL); INSERT INTO runtime_audit_events (id, workspace_id) VALUES ('runtime-event', 'workspace-primary')`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `CREATE TABLE metadata_catalog (owner TEXT NOT NULL); INSERT INTO metadata_catalog (owner) VALUES ('runtime'); CREATE TABLE runtime_audit_events (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL); INSERT INTO runtime_audit_events (id, tenant_id) VALUES ('runtime-event', 'tenant-primary')`); err != nil {
 		t.Fatal(err)
 	}
 	factory := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite", DatabasePath: dbPath})
 	registrar := &testEmbeddedMigrationRegistrar{}
-	binding, err := factory.OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "crm"}, identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", FilePath: dbPath, Migrations: registrar})
+	binding, err := factory.OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "crm"}, identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", FilePath: dbPath, Migrations: registrar})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -788,8 +788,8 @@ func TestFactoryBorrowsProjectPoolWithoutClosingOrColliding(t *testing.T) {
 		t.Fatalf("runtime table changed or pool closed: owner=%q err=%v", owner, err)
 	}
 	var runtimeAuditEvents int
-	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM runtime_audit_events WHERE workspace_id = 'workspace-primary'`).Scan(&runtimeAuditEvents); err != nil || runtimeAuditEvents != 1 {
-		t.Fatalf("Runtime-owned workspace table changed: count=%d err=%v", runtimeAuditEvents, err)
+	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM runtime_audit_events WHERE tenant_id = 'tenant-primary'`).Scan(&runtimeAuditEvents); err != nil || runtimeAuditEvents != 1 {
+		t.Fatalf("Runtime-owned tenant table changed: count=%d err=%v", runtimeAuditEvents, err)
 	}
 	var identityUsers int
 	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_identity_users'`).Scan(&identityUsers); err != nil || identityUsers != 1 {
@@ -818,7 +818,7 @@ func TestFactoryExposesSourceOwnedMonitoringProvider(t *testing.T) {
 	db.SetMaxOpenConns(4)
 	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite", DatabasePath: dbPath}).OpenWithDatabase(
 		t.Context(),
-		identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime"},
+		identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"},
 		identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", FilePath: dbPath, Migrations: &testEmbeddedMigrationRegistrar{}},
 	)
 	if err != nil {
@@ -855,7 +855,7 @@ func TestFactoryEmbeddedOrganizationUnitDeliveryRollsBackWithHostTransaction(t *
 	t.Cleanup(func() { _ = db.Close() })
 	db.SetMaxOpenConns(4)
 	handle := identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", FilePath: databasePath, Migrations: &testEmbeddedMigrationRegistrar{}}
-	application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime-a"}
+	application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime-a"}
 	factory := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite", DatabasePath: databasePath})
 	binding, err := factory.OpenWithDatabase(t.Context(), application, handle)
 	if err != nil {
@@ -866,12 +866,12 @@ func TestFactoryEmbeddedOrganizationUnitDeliveryRollsBackWithHostTransaction(t *
 	if _, err := binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO _identity_organization_units (organization_unit_id, workspace_id, code, name, sibling_key, node_type, parent_id, path, ancestor_ids, depth, sort_order, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"company-a", "workspace-primary", "COMPANY-A", "Company A", "company-a-sibling-key", "company", nil, "/company-a", "[]", 0, 0, "active", int64(1), int64(1)); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO _identity_organization_units (organization_unit_id, tenant_id, code, name, sibling_key, node_type, parent_id, path, ancestor_ids, depth, sort_order, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"company-a", "tenant-primary", "COMPANY-A", "Company A", "company-a-sibling-key", "company", nil, "/company-a", "[]", 0, 0, "active", int64(1), int64(1)); err != nil {
 		t.Fatal(err)
 	}
 
-	otherApplication := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime-b"}
+	otherApplication := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime-b"}
 	otherBinding, err := factory.OpenWithDatabase(t.Context(), otherApplication, handle)
 	if err != nil {
 		t.Fatal(err)
@@ -881,7 +881,7 @@ func TestFactoryEmbeddedOrganizationUnitDeliveryRollsBackWithHostTransaction(t *
 		t.Fatal(err)
 	}
 	otherSession, err := otherBinding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: otherApplication.WorkspaceID, ApplicationKey: otherApplication.ApplicationKey, Login: "admin@example.com", Password: "Domainry@2026",
+		TenantID: otherApplication.TenantID, ApplicationKey: otherApplication.ApplicationKey, Login: "admin@example.com", Password: "Domainry@2026",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -917,7 +917,7 @@ func TestFactoryEmbeddedOrganizationUnitDeliveryRollsBackWithHostTransaction(t *
 	}
 
 	session, err := binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: "Domainry@2026",
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: "Domainry@2026",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -955,76 +955,76 @@ func TestFactoryEmbeddedOrganizationUnitDeliveryRollsBackWithHostTransaction(t *
 		{table: "_audit_events", column: "record_id", value: "factory-department"},
 	} {
 		var count int
-		if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+check.table+" WHERE workspace_id = ? AND "+check.column+" = ?", "workspace-primary", check.value).Scan(&count); err != nil || count != 0 {
+		if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+check.table+" WHERE tenant_id = ? AND "+check.column+" = ?", "tenant-primary", check.value).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("rollback %s count=%d err=%v", check.table, count, err)
 		}
 	}
 }
 
-func TestEmbeddedWorkspaceIdentityUsageJoinsHostTransactionAndAuditsReleasedPage(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "workspace-usage-project.db")
+func TestEmbeddedTenantIdentityUsageJoinsHostTransactionAndAuditsReleasedPage(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "tenant-usage-project.db")
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	db.SetMaxOpenConns(3)
-	authority := &testWorkspaceIdentityUsageAuthority{}
+	authority := &testTenantIdentityUsageAuthority{}
 	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite", DatabasePath: dbPath}).OpenWithDatabase(
 		t.Context(),
-		identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "crm"},
+		identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "crm"},
 		identitysdk.DatabaseHandle{
 			Pool: db, Driver: "sqlite", FilePath: dbPath, Migrations: &testEmbeddedMigrationRegistrar{},
-			WorkspaceIdentityUsageAuthority: authority, WorkspaceIdentityUsageCursorKey: []byte("0123456789abcdef0123456789abcdef"),
+			TenantIdentityUsageAuthority: authority, TenantIdentityUsageCursorKey: []byte("0123456789abcdef0123456789abcdef"),
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer binding.Close(t.Context())
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO _identity_users (user_id, workspace_id, name, email, account_type, reporting_path, status, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"secondary-service", "workspace-secondary", "Service", "service@example.test", "service", "/secondary-service", "active", 1, int64(1), int64(1)); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO _identity_users (user_id, tenant_id, name, email, account_type, reporting_path, status, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"secondary-service", "tenant-secondary", "Service", "service@example.test", "service", "/secondary-service", "active", 1, int64(1), int64(1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO _identity_users (user_id, workspace_id, name, email, account_type, reporting_path, status, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		"secondary-automation", "workspace-secondary", "Automation", "automation@example.test", "automation", "/secondary-automation", "disabled", 1, int64(1), int64(1)); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO _identity_users (user_id, tenant_id, name, email, account_type, reporting_path, status, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"secondary-automation", "tenant-secondary", "Automation", "automation@example.test", "automation", "/secondary-automation", "disabled", 1, int64(1), int64(1)); err != nil {
 		t.Fatal(err)
 	}
-	embedded, ok := binding.(identitysdk.EmbeddedWorkspaceIdentityUsageBinding)
+	embedded, ok := binding.(identitysdk.EmbeddedTenantIdentityUsageBinding)
 	if !ok {
-		t.Fatal("embedded binding does not expose the Workspace usage UoW binder")
+		t.Fatal("embedded binding does not expose the Tenant usage UoW binder")
 	}
 
-	call := func(tx *sql.Tx) identitysdk.WorkspaceIdentityUsagePage {
+	call := func(tx *sql.Tx) identitysdk.TenantIdentityUsagePage {
 		t.Helper()
-		aggregate, err := embedded.WorkspaceIdentityUsageUnitOfWorkBinder().BindWorkspaceIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: tx})
+		aggregate, err := embedded.TenantIdentityUsageUnitOfWorkBinder().BindTenantIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: tx})
 		if err != nil {
 			t.Fatal(err)
 		}
-		page, err := aggregate.ListWorkspaceIdentityUsage(t.Context(), identitysdk.WorkspaceIdentityUsageRequest{
-			ContractVersion: identitysdk.CurrentWorkspaceIdentityUsageContractVersion,
-			ContractHash:    identitysdk.CurrentWorkspaceIdentityUsageContractHash,
+		page, err := aggregate.ListTenantIdentityUsage(t.Context(), identitysdk.TenantIdentityUsageRequest{
+			ContractVersion: identitysdk.CurrentTenantIdentityUsageContractVersion,
+			ContractHash:    identitysdk.CurrentTenantIdentityUsageContractHash,
 			AccessToken:     "installation-usage-token", PageSize: 10,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(page.Items) != 2 || page.Items[0].WorkspaceID != "workspace-primary" || page.Items[1].WorkspaceID != "workspace-secondary" {
+		if len(page.Items) != 2 || page.Items[0].TenantID != "tenant-primary" || page.Items[1].TenantID != "tenant-secondary" {
 			t.Fatalf("usage page=%+v", page)
 		}
 		if counts := page.Items[1].Accounts; counts.ServiceAccounts != 1 || counts.AutomationAccounts != 1 || counts.ActiveHumanAccounts != 0 || counts.DisabledHumanAccounts != 0 {
 			t.Fatalf("secondary counts=%+v", counts)
 		}
-		exact, err := aggregate.ResolveWorkspaceIdentityUsage(t.Context(), identitysdk.WorkspaceIdentityUsageResolveRequest{
-			ContractVersion: identitysdk.CurrentWorkspaceIdentityUsageContractVersion,
-			ContractHash:    identitysdk.CurrentWorkspaceIdentityUsageContractHash,
+		exact, err := aggregate.ResolveTenantIdentityUsage(t.Context(), identitysdk.TenantIdentityUsageResolveRequest{
+			ContractVersion: identitysdk.CurrentTenantIdentityUsageContractVersion,
+			ContractHash:    identitysdk.CurrentTenantIdentityUsageContractHash,
 			AccessToken:     "installation-usage-token",
-			WorkspaceCode:   "secondary",
+			TenantCode:      "secondary",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if exact.WorkspaceID != "workspace-secondary" || exact.Accounts.ServiceAccounts != 1 || exact.Accounts.AutomationAccounts != 1 {
+		if exact.TenantID != "tenant-secondary" || exact.Accounts.ServiceAccounts != 1 || exact.Accounts.AutomationAccounts != 1 {
 			t.Fatalf("exact usage=%+v", exact)
 		}
 		return page
@@ -1036,7 +1036,7 @@ func TestEmbeddedWorkspaceIdentityUsageJoinsHostTransactionAndAuditsReleasedPage
 	}
 	call(tx)
 	var transactionalAudits int
-	if err := tx.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND event = ? AND record_id = ?`, "workspace-primary", "identity.workspace_identity_usage.aggregate", "installation-1").Scan(&transactionalAudits); err != nil || transactionalAudits != 1 {
+	if err := tx.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND event = ? AND record_id = ?`, "tenant-primary", "identity.tenant_identity_usage.aggregate", "installation-1").Scan(&transactionalAudits); err != nil || transactionalAudits != 1 {
 		_ = tx.Rollback()
 		t.Fatalf("transactional audits=%d err=%v", transactionalAudits, err)
 	}
@@ -1044,7 +1044,7 @@ func TestEmbeddedWorkspaceIdentityUsageJoinsHostTransactionAndAuditsReleasedPage
 		t.Fatal(err)
 	}
 	var rolledBackAudits int
-	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE event = ? AND record_id = ?`, "identity.workspace_identity_usage.aggregate", "installation-1").Scan(&rolledBackAudits); err != nil || rolledBackAudits != 0 {
+	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE event = ? AND record_id = ?`, "identity.tenant_identity_usage.aggregate", "installation-1").Scan(&rolledBackAudits); err != nil || rolledBackAudits != 0 {
 		t.Fatalf("rolled back audits=%d err=%v", rolledBackAudits, err)
 	}
 
@@ -1057,7 +1057,7 @@ func TestEmbeddedWorkspaceIdentityUsageJoinsHostTransactionAndAuditsReleasedPage
 		t.Fatal(err)
 	}
 	var committedAudits int
-	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE event = ? AND record_id = ?`, "identity.workspace_identity_usage.aggregate", "installation-1").Scan(&committedAudits); err != nil || committedAudits != 1 {
+	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE event = ? AND record_id = ?`, "identity.tenant_identity_usage.aggregate", "installation-1").Scan(&committedAudits); err != nil || committedAudits != 1 {
 		t.Fatalf("committed audits=%d err=%v", committedAudits, err)
 	}
 	if authority.authorizations != 4 {
@@ -1065,8 +1065,8 @@ func TestEmbeddedWorkspaceIdentityUsageJoinsHostTransactionAndAuditsReleasedPage
 	}
 }
 
-func TestEmbeddedWorkspaceIdentityUsageRequiresStableCursorKey(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "workspace-usage-missing-key.db")
+func TestEmbeddedTenantIdentityUsageRequiresStableCursorKey(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "tenant-usage-missing-key.db")
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -1074,14 +1074,14 @@ func TestEmbeddedWorkspaceIdentityUsageRequiresStableCursorKey(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	_, err = testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite", DatabasePath: dbPath}).OpenWithDatabase(
 		t.Context(),
-		identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "crm"},
+		identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "crm"},
 		identitysdk.DatabaseHandle{
 			Pool: db, Driver: "sqlite", FilePath: dbPath, Migrations: &testEmbeddedMigrationRegistrar{},
-			WorkspaceIdentityUsageAuthority: &testWorkspaceIdentityUsageAuthority{},
+			TenantIdentityUsageAuthority: &testTenantIdentityUsageAuthority{},
 		},
 	)
 	var sdkError *identitysdk.Error
-	if !errors.As(err, &sdkError) || sdkError.Code != "identity.workspace_usage_cursor_key_required" {
+	if !errors.As(err, &sdkError) || sdkError.Code != "identity.tenant_usage_cursor_key_required" {
 		t.Fatalf("missing cursor key err=%v", err)
 	}
 }
@@ -1092,7 +1092,7 @@ func TestFactoryRejectsBorrowedDatabaseWithoutHostMigrationRegistrar(t *testing.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	_, err = testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite"}).OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime"}, identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite"})
+	_, err = testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite"}).OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"}, identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite"})
 	var sdkErr *identitysdk.Error
 	if !errors.As(err, &sdkErr) || sdkErr.Code != "identity.module_migration_registrar_required" {
 		t.Fatalf("missing registrar error=%v", err)

@@ -6,7 +6,7 @@ Identity 内置 `domainry_totp` 验证器，支持 RFC 6238 的 SHA-1、6 位数
 
 ## 自助接口
 
-`POST /auth/totp` 从已验证的 Bearer Token 推导用户和 Workspace，不接受客户端指定这两个字段。独立服务同时通过 `/browser/auth/totp` 暴露 Browser Gateway；Runtime 内嵌模块使用 `/auth/totp`。SDK 使用可选的 `TOTPManager` 扩展，旧的 `CredentialManager` 实现不必新增方法。
+`POST /auth/totp` 从已验证的 Bearer Token 推导用户和 Tenant，不接受客户端指定这两个字段。独立服务同时通过 `/browser/auth/totp` 暴露 Browser Gateway；Runtime 内嵌模块使用 `/auth/totp`。SDK 使用可选的 `TOTPManager` 扩展，旧的 `CredentialManager` 实现不必新增方法。
 
 | operation | 请求字段 | 行为 |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Identity 内置 `domainry_totp` 验证器，支持 RFC 6238 的 SHA-1、6 位数
 
 Identity schema `011_totp_authentication` 在 `_identity_mfa_factors` 增加加密密钥、已使用时间步、失败次数和锁定截止时间。沿用 Identity 的加密密钥提供方及宿主 migration ledger；不增加 Runtime 自有表。
 
-验证接受当前时间步及相邻一步。因子更新与挑战消费处于同一事务，已成功使用的时间步不能在另一挑战中再次使用；失败预算也在挑战之间共享，达到现有最大尝试数后锁定 5 分钟。挑战分别约束绑定、登录、操作和解绑用途，并绑定 Workspace、用户及绑定代次。
+验证接受当前时间步及相邻一步。因子更新与挑战消费处于同一事务，已成功使用的时间步不能在另一挑战中再次使用；失败预算也在挑战之间共享，达到现有最大尝试数后锁定 5 分钟。挑战分别约束绑定、登录、操作和解绑用途，并绑定 Tenant、用户及绑定代次。
 
 无法访问验证码应用时，管理员使用现有 MFA 因子撤销流程恢复，用户随后重新绑定。本次不增加恢复码或新的登录验证策略。
 

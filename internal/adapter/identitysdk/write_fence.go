@@ -22,65 +22,65 @@ type IdentityMutationFence interface {
 	IdentityWritesFrozen(context.Context, string) (bool, error)
 }
 
-// FederatedLoginTransactionReader resolves the workspace hidden behind opaque
+// FederatedLoginTransactionReader resolves the tenant hidden behind opaque
 // OIDC/SAML state without consuming the one-time transaction. This keeps a
 // single-tenant cutover from blocking callbacks for unrelated SaaS tenants.
 type FederatedLoginTransactionReader interface {
-	FederatedLoginWorkspace(context.Context, string, string, time.Time) (string, bool, error)
+	FederatedLoginTenant(context.Context, string, string, time.Time) (string, bool, error)
 }
 
-func (binding *sdkBinding) requireMutableWorkspace(ctx context.Context, workspaceID identitysdk.WorkspaceID) error {
-	workspace := strings.TrimSpace(string(workspaceID))
-	if !identitysdk.WorkspaceID(workspace).Valid() {
-		return &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.workspace_scope_required"}
+func (binding *sdkBinding) requireMutableTenant(ctx context.Context, tenantID identitysdk.TenantID) error {
+	tenant := strings.TrimSpace(string(tenantID))
+	if !identitysdk.TenantID(tenant).Valid() {
+		return &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.tenant_scope_required"}
 	}
-	if err := binding.requireResolvedWorkspace(ctx, workspaceID); err != nil {
+	if err := binding.requireResolvedTenant(ctx, tenantID); err != nil {
 		return err
 	}
-	frozen, err := binding.mutationFence.IdentityWritesFrozen(ctx, workspace)
+	frozen, err := binding.mutationFence.IdentityWritesFrozen(ctx, tenant)
 	if err != nil {
 		return &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.write_fence_unavailable", Cause: err}
 	}
 	if frozen {
-		return &identitysdk.Error{Class: identitysdk.ErrorClassConflict, Code: "identity.workspace_writes_frozen"}
+		return &identitysdk.Error{Class: identitysdk.ErrorClassConflict, Code: "identity.tenant_writes_frozen"}
 	}
 	return nil
 }
 
-// requireResolvedWorkspace keeps infrastructure outages distinct from an
-// actual workspace mismatch. Conflating both as invalid credentials makes a
+// requireResolvedTenant keeps infrastructure outages distinct from an
+// actual tenant mismatch. Conflating both as invalid credentials makes a
 // PostgreSQL outage look like a user login failure and hides the dependency
 // incident from both HTTP clients and operational metrics.
-func (binding *sdkBinding) requireResolvedWorkspace(ctx context.Context, workspaceID identitysdk.WorkspaceID) error {
-	if binding.workspaceResolver == nil {
+func (binding *sdkBinding) requireResolvedTenant(ctx context.Context, tenantID identitysdk.TenantID) error {
+	if binding.tenantResolver == nil {
 		return nil
 	}
-	resolved, err := binding.workspaceResolver.ResolveWorkspace(ctx, workspaceID)
+	resolved, err := binding.tenantResolver.ResolveTenant(ctx, tenantID)
 	if err != nil {
-		return &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.workspace_resolution_unavailable", Cause: err}
+		return &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.tenant_resolution_unavailable", Cause: err}
 	}
-	if resolved != workspaceID {
+	if resolved != tenantID {
 		return &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.invalid_credentials"}
 	}
 	return nil
 }
 
-func (binding *sdkBinding) federatedLoginWorkspace(ctx context.Context, provider, state string) (identitysdk.WorkspaceID, error) {
-	workspaceID, found, err := binding.loginTransactions.FederatedLoginWorkspace(ctx, provider, state, binding.clock.Now().UTC())
+func (binding *sdkBinding) federatedLoginTenant(ctx context.Context, provider, state string) (identitysdk.TenantID, error) {
+	tenantID, found, err := binding.loginTransactions.FederatedLoginTenant(ctx, provider, state, binding.clock.Now().UTC())
 	if err != nil {
 		return "", &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.login_transaction_unavailable", Cause: err}
 	}
-	workspace := identitysdk.WorkspaceID(strings.TrimSpace(workspaceID))
-	if !found || !workspace.Valid() {
+	tenant := identitysdk.TenantID(strings.TrimSpace(tenantID))
+	if !found || !tenant.Valid() {
 		return "", &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.provider_state_invalid"}
 	}
-	return workspace, nil
+	return tenant, nil
 }
 
-func (binding *sdkBinding) federatedLoginContext(ctx context.Context, provider, state string) (context.Context, identitysdk.WorkspaceID, error) {
-	workspaceID, err := binding.federatedLoginWorkspace(ctx, provider, state)
+func (binding *sdkBinding) federatedLoginContext(ctx context.Context, provider, state string) (context.Context, identitysdk.TenantID, error) {
+	tenantID, err := binding.federatedLoginTenant(ctx, provider, state)
 	if err != nil {
 		return ctx, "", err
 	}
-	return requestcontext.WithWorkspaceID(ctx, string(workspaceID)), workspaceID, nil
+	return requestcontext.WithTenantID(ctx, string(tenantID)), tenantID, nil
 }

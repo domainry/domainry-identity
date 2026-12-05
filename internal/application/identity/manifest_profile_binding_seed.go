@@ -20,12 +20,12 @@ func SyncManifestIdentityProfileBindings(ctx context.Context, repository identit
 	if repository == nil || manifest.IdentityBootstrap == nil || len(manifest.IdentityBootstrap.ProfileBindings) == 0 {
 		return nil
 	}
-	workspaceID := manifestIdentityWorkspaceID(ctx)
+	tenantID := manifestIdentityTenantID(ctx)
 	for _, seed := range manifest.IdentityBootstrap.ProfileBindings {
 		bindingKey := strings.TrimSpace(seed.BindingKey)
 		profileID := strings.TrimSpace(seed.ProfileID)
 		identityUserID := strings.TrimSpace(seed.IdentityUserID)
-		current, found, err := repository.GetIdentityProfileBindingByKey(ctx, workspaceID, bindingKey, profileID)
+		current, found, err := repository.GetIdentityProfileBindingByKey(ctx, tenantID, bindingKey, profileID)
 		if err != nil {
 			return fmt.Errorf("read manifest profile binding %s/%s: %w", bindingKey, profileID, err)
 		}
@@ -38,7 +38,7 @@ func SyncManifestIdentityProfileBindings(ctx context.Context, repository identit
 		fingerprintInput, _ := json.Marshal(seed)
 		fingerprintHash := sha256.Sum256(fingerprintInput)
 		mutation := identitymodel.IdentityProfileBindingMutation{
-			WorkspaceID: workspaceID, BindingKey: bindingKey, ObjectKey: strings.TrimSpace(seed.ObjectKey), ProfileID: profileID,
+			TenantID: tenantID, BindingKey: bindingKey, ObjectKey: strings.TrimSpace(seed.ObjectKey), ProfileID: profileID,
 			IdentityField: strings.TrimSpace(seed.IdentityField), Operation: identitymodel.IdentityProfileBindingBind, IdentityUserID: identityUserID,
 			ExpectedVersion: 0, IdempotencyKey: "manifest-profile-binding:" + bindingKey + ":" + profileID,
 			RequestFingerprint: hex.EncodeToString(fingerprintHash[:]), ActorID: "runtime_manifest_seed",

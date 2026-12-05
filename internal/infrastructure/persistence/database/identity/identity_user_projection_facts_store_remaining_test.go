@@ -23,14 +23,14 @@ func identityProjectionRoleRow() []driver.Value {
 
 func identityProjectionBindingColumns() []string {
 	return []string{
-		"workspace_id", "binding_key", "object_key", "profile_id", "identity_user_id",
+		"tenant_id", "binding_key", "object_key", "profile_id", "identity_user_id",
 		"status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at",
 	}
 }
 
 func identityProjectionBindingRow() []driver.Value {
 	return []driver.Value{
-		"workspace", "binding", "member", "profile", "user",
+		"tenant", "binding", "member", "profile", "user",
 		"active", "email", "token", int64(1), int64(1), int64(2),
 	}
 }
@@ -38,11 +38,11 @@ func identityProjectionBindingRow() []driver.Value {
 func TestListIdentityUserProjectionFactsInputAndQueryFailures(t *testing.T) {
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
 	if facts, err := store.ListIdentityUserProjectionFacts(t.Context(), "", []string{"user"}); err == nil || facts.RoleAssignments == nil {
-		t.Fatalf("blank workspace facts=%#v error=%v", facts, err)
+		t.Fatalf("blank tenant facts=%#v error=%v", facts, err)
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{})
-	if facts, err := store.ListIdentityUserProjectionFacts(t.Context(), "workspace", nil); err != nil ||
+	if facts, err := store.ListIdentityUserProjectionFacts(t.Context(), "tenant", nil); err != nil ||
 		facts.RoleAssignments == nil || facts.ProfileBindings == nil {
 		t.Fatalf("empty IDs facts=%#v error=%v", facts, err)
 	}
@@ -56,7 +56,7 @@ func TestListIdentityUserProjectionFactsInputAndQueryFailures(t *testing.T) {
 		},
 	} {
 		store, closeDB = scriptedSQLIdentity(state)
-		if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "workspace", []string{"user"}); err == nil {
+		if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "tenant", []string{"user"}); err == nil {
 			t.Fatal("projection query failure ignored")
 		}
 		closeDB()
@@ -69,7 +69,7 @@ func TestListIdentityUserProjectionFactsRoleFailures(t *testing.T) {
 		{columns: identityProjectionRoleColumns(), nextErr: errProfileBindingSQL},
 	} {
 		store, closeDB := scriptedSQLIdentity(&identitySQLState{querySteps: []identitySQLQueryStep{roleStep}})
-		if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "workspace", []string{"user"}); err == nil {
+		if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "tenant", []string{"user"}); err == nil {
 			t.Fatal("role row failure ignored")
 		}
 		closeDB()
@@ -81,7 +81,7 @@ func TestListIdentityUserProjectionFactsBindingFailuresAndSuccess(t *testing.T) 
 		{},
 		{columns: []string{"only"}, rows: [][]driver.Value{{"value"}}},
 	}})
-	if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "workspace", []string{"user"}); err == nil {
+	if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "tenant", []string{"user"}); err == nil {
 		t.Fatal("binding scan failure ignored")
 	}
 	closeDB()
@@ -90,7 +90,7 @@ func TestListIdentityUserProjectionFactsBindingFailuresAndSuccess(t *testing.T) 
 		{columns: identityProjectionRoleColumns(), rows: [][]driver.Value{identityProjectionRoleRow()}},
 		{columns: identityProjectionBindingColumns(), rows: [][]driver.Value{identityProjectionBindingRow()}},
 	}})
-	facts, err := store.ListIdentityUserProjectionFacts(t.Context(), "workspace", []string{"user", "other"})
+	facts, err := store.ListIdentityUserProjectionFacts(t.Context(), "tenant", []string{"user", "other"})
 	if err != nil || len(facts.RoleAssignments) != 1 || len(facts.ProfileBindings) != 1 {
 		t.Fatalf("facts=%#v error=%v", facts, err)
 	}
@@ -108,7 +108,7 @@ func TestIdentityUserProjectionFactsBatchesByParameterBudget(t *testing.T) {
 	for index := range userIDs {
 		userIDs[index] = fmt.Sprintf("user-%04d", index)
 	}
-	if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "workspace", userIDs); err != nil {
+	if _, err := store.ListIdentityUserProjectionFacts(t.Context(), "tenant", userIDs); err != nil {
 		t.Fatal(err)
 	}
 	if state.queryCount != 4 {

@@ -39,12 +39,12 @@ func TestSyncManifestIdentityProfileBindingsCreatesActiveBindingIntent(t *testin
 			BindingKey: "customer", ObjectKey: "customer_profile", ProfileID: "customer_profile_alpha", IdentityUserID: "customer-user", IdentityField: "identity_user_id",
 		}},
 	}}
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	if err := SyncManifestIdentityProfileBindings(ctx, repository, manifest); err != nil {
 		t.Fatal(err)
 	}
 	mutation := repository.mutation
-	if mutation.WorkspaceID != "workspace-a" || mutation.Operation != identitymodel.IdentityProfileBindingBind || mutation.ExpectedVersion != 0 || mutation.IdentityUserID != "customer-user" || len(mutation.RequestFingerprint) != 64 {
+	if mutation.TenantID != "tenant-a" || mutation.Operation != identitymodel.IdentityProfileBindingBind || mutation.ExpectedVersion != 0 || mutation.IdentityUserID != "customer-user" || len(mutation.RequestFingerprint) != 64 {
 		t.Fatalf("profile binding mutation=%#v", mutation)
 	}
 }

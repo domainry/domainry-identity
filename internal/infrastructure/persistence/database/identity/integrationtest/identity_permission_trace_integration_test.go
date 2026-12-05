@@ -60,14 +60,14 @@ func TestIdentityPermissionReconcileTraceAndDetailAreDurableAndRedacted(t *testi
 		OwnerExecutionID: executionID, ContentReference: monitoringmodel.IdentityPermissionContentReference(executionID),
 		SpanKind: monitoringmodel.IdentityPermissionSpanKind, OperationKey: monitoringmodel.IdentityPermissionReconcileOperation,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace-private", SubjectID: "operator-private", RequestID: strings.Repeat("1", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant-private", SubjectID: "operator-private", RequestID: strings.Repeat("1", 32)}
 	detail, err := repository.IdentityTraceDetail(t.Context(), request, principal)
 	if err != nil || detail.ValidateFor(request) != nil {
 		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 	encoded, _ := json.Marshal(detail)
 	text := string(encoded)
-	for _, forbidden := range []string{sourceOwner, definition.PermissionKey, definition.Label, definition.ObjectKey, "private-description", principal.WorkspaceID, principal.SubjectID} {
+	for _, forbidden := range []string{sourceOwner, definition.PermissionKey, definition.Label, definition.ObjectKey, "private-description", principal.TenantID, principal.SubjectID} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("private value %q escaped into detail: %s", forbidden, text)
 		}
@@ -118,7 +118,7 @@ func TestIdentityPermissionHostTransactionTraceSaysStagedAndRollbackHasNoDetail(
 		ContentReference: monitoringmodel.IdentityPermissionContentReference(executionID), SpanKind: monitoringmodel.IdentityPermissionSpanKind,
 		OperationKey: monitoringmodel.IdentityPermissionStageOperation,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("2", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("2", 32)}
 	if _, err = repository.IdentityTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
 		t.Fatalf("rolled-back detail err=%v", err)
 	}

@@ -58,7 +58,7 @@ func (*roleDefinitionPublisherSpy) PublishIdentityRoleFieldPermissions(context.C
 func roleDefinitionPublicationCatalog(t *testing.T) *IdentityPermissionCatalogApplicationService {
 	t.Helper()
 	registry := identityTestAuthorizationRegistryWithDirectPermission(t)
-	catalog, err := NewIdentityPermissionCatalogApplicationService(&permissionCatalogRepositoryStub{}, registry, "workspace-primary")
+	catalog, err := NewIdentityPermissionCatalogApplicationService(&permissionCatalogRepositoryStub{}, registry, "tenant-primary")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +72,8 @@ func TestRolePermissionPublishRequiresOnlyItsExactAction(t *testing.T) {
 	repository := &identityScopedRepository{roles: []identitymodel.IdentityRole{{RoleID: "reviewer", Key: "reviewer", Label: "Reviewer", Status: identitymodel.IdentityStatusActive}}}
 	publisher := &roleDefinitionPublisherSpy{}
 	service := NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repository, nil), roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
-	ctx := requestcontext.WithWorkspaceID(context.Background(), "workspace-primary")
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
+	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
 
 	configuration, err := service.PublishPermissions(ctx, "reviewer", identitymodel.IdentityRolePermissionPublicationRequest{
 		Permissions: identityTestRolePermissions(identityTestDirectBusinessPermission), ExpectedSchemaHash: "before-hash",
@@ -98,8 +98,8 @@ func TestRolePermissionPublishPreservesExistingBundledPermission(t *testing.T) {
 	bundled := identitycontract.IdentityOrganizationUnitDeliveryResolvePermission
 	publisher := &roleDefinitionPublisherSpy{currentRole: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(bundled)}}
 	service := NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repository, nil), roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
-	ctx := requestcontext.WithWorkspaceID(context.Background(), "workspace-primary")
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
+	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
 
 	requested := identityTestRolePermissions(bundled, identityTestDirectBusinessPermission)
 	if _, err := service.PublishPermissions(ctx, "reviewer", identitymodel.IdentityRolePermissionPublicationRequest{
@@ -117,8 +117,8 @@ func TestRolePermissionPublishCannotRewriteExistingBundledPermissionScope(t *tes
 	bundled := identitycontract.IdentityOrganizationUnitDeliveryResolvePermission
 	publisher := &roleDefinitionPublisherSpy{currentRole: identitymodel.RoleSchema{Permissions: identityTestScopedRolePermissions(identitymodel.IdentityDataScopeOwner, bundled)}}
 	service := NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repository, nil), roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
-	ctx := requestcontext.WithWorkspaceID(context.Background(), "workspace-primary")
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
+	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
 
 	_, err := service.PublishPermissions(ctx, "reviewer", identitymodel.IdentityRolePermissionPublicationRequest{
 		Permissions: identityTestScopedRolePermissions(identitymodel.IdentityDataScopeAll, bundled), ExpectedSchemaHash: "before-hash",
@@ -135,7 +135,7 @@ func TestRolePermissionPublishCannotRewriteExistingBundledPermissionScope(t *tes
 func TestRoleCreateIsFailClosedForDataAuthority(t *testing.T) {
 	publisher := &roleDefinitionPublisherSpy{}
 	service := NewIdentityRoleDefinitionPublicationService(nil, roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolesCreate)}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolesCreate)}}
 
 	configuration, err := service.Create(t.Context(), identitymodel.IdentityRoleDefinitionMutationRequest{
 		Role: identitymodel.RoleSchema{

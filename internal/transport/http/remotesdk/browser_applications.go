@@ -10,7 +10,7 @@ import (
 
 // BrowserApplicationRegistry authenticates a SaaS backend before returning a
 // refresh credential. It is application-scoped but intentionally not
-// Workspace-scoped: the verified user session selects the Workspace.
+// Tenant-scoped: the verified user session selects the Tenant.
 type BrowserApplicationRegistry struct {
 	digests          map[identitysdk.ApplicationKey][sha256.Size]byte
 	permissionOwners map[identitysdk.ApplicationKey]map[string]struct{}

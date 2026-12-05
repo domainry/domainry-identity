@@ -27,32 +27,32 @@ func (r *projectionProjectionFactsRepository) ListIdentityUserProjectionFacts(co
 	return r.facts, r.err
 }
 
-func (r *projectionProjectionRepository) ListIdentityUsers(ctx context.Context, workspaceID string) ([]identitymodel.IdentityUser, error) {
+func (r *projectionProjectionRepository) ListIdentityUsers(ctx context.Context, tenantID string) ([]identitymodel.IdentityUser, error) {
 	if r.fail == "users" {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityUsers(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityUsers(ctx, tenantID)
 }
 
-func (r *projectionProjectionRepository) ListIdentityOrganizationUnits(ctx context.Context, workspaceID string) ([]identitymodel.IdentityOrganizationUnit, error) {
+func (r *projectionProjectionRepository) ListIdentityOrganizationUnits(ctx context.Context, tenantID string) ([]identitymodel.IdentityOrganizationUnit, error) {
 	if r.fail == "organizationUnits" {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityOrganizationUnits(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityOrganizationUnits(ctx, tenantID)
 }
 
-func (r *projectionProjectionRepository) ListIdentityUserRoleAssignments(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
+func (r *projectionProjectionRepository) ListIdentityUserRoleAssignments(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	if r.fail == "assignments" {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, workspaceID, userID)
+	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, tenantID, userID)
 }
 
-func (r *projectionProjectionRepository) ListIdentityRoles(ctx context.Context, workspaceID string) ([]identitymodel.IdentityRole, error) {
+func (r *projectionProjectionRepository) ListIdentityRoles(ctx context.Context, tenantID string) ([]identitymodel.IdentityRole, error) {
 	if r.fail == "roles" {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityRoles(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityRoles(ctx, tenantID)
 }
 
 func (r *projectionProjectionRepository) ListIdentityProfileBindingsByUser(_ context.Context, _, userID string) ([]identitymodel.IdentityProfileBinding, error) {
@@ -91,10 +91,10 @@ func projectionProjectionFixture() (*IdentityApplicationService, *projectionProj
 
 func TestSearchUserProjectionProjectsRolesSecurityAndIdentityBadges(t *testing.T) {
 	service, _ := projectionProjectionFixture()
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-primary")
-	page, err := service.SearchUserProjection(ctx, identitymodel.IdentityListQuery{PageSize: 1}, func(_ context.Context, workspaceID, userID string) (IdentityUserProjectionSecuritySummary, error) {
-		if workspaceID != "workspace-primary" || userID != "user-1" {
-			t.Fatalf("unexpected security lookup %q/%q", workspaceID, userID)
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-primary")
+	page, err := service.SearchUserProjection(ctx, identitymodel.IdentityListQuery{PageSize: 1}, func(_ context.Context, tenantID, userID string) (IdentityUserProjectionSecuritySummary, error) {
+		if tenantID != "tenant-primary" || userID != "user-1" {
+			t.Fatalf("unexpected security lookup %q/%q", tenantID, userID)
 		}
 		return IdentityUserProjectionSecuritySummary{MFAEnabled: true, Locked: true, ActiveSessions: 2, LastLoginAt: "now"}, nil
 	})
@@ -114,12 +114,12 @@ func TestSearchUserProjectionProjectsRolesSecurityAndIdentityBadges(t *testing.T
 
 func TestSearchUserProjectionFailureBoundaries(t *testing.T) {
 	service, repository := projectionProjectionFixture()
-	validContext := requestcontext.WithWorkspaceID(t.Context(), "workspace-primary")
+	validContext := requestcontext.WithTenantID(t.Context(), "tenant-primary")
 	readerFailure := errors.New("security unavailable")
 	if _, err := service.SearchUserProjection(t.Context(), identitymodel.IdentityListQuery{}, func(context.Context, string, string) (IdentityUserProjectionSecuritySummary, error) {
 		return IdentityUserProjectionSecuritySummary{}, nil
-	}); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("expected workspace error, got %v", err)
+	}); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("expected tenant error, got %v", err)
 	}
 	if _, err := service.SearchUserProjection(validContext, identitymodel.IdentityListQuery{}, nil); apperror.CodeOf(err) != "backend.identity.user_projection_security_unavailable" {
 		t.Fatalf("expected security capability error, got %v", err)
@@ -145,7 +145,7 @@ func TestSearchUserProjectionFailureBoundaries(t *testing.T) {
 func TestSearchUserProjectionWithoutBusinessProfiles(t *testing.T) {
 	repository := &identityScopedRepository{users: []identitymodel.IdentityUser{{UserID: "user", Name: "User"}}}
 	service := NewIdentityApplicationService(repository, nil)
-	page, err := service.SearchUserProjection(requestcontext.WithWorkspaceID(t.Context(), "workspace-primary"), identitymodel.IdentityListQuery{}, func(context.Context, string, string) (IdentityUserProjectionSecuritySummary, error) {
+	page, err := service.SearchUserProjection(requestcontext.WithTenantID(t.Context(), "tenant-primary"), identitymodel.IdentityListQuery{}, func(context.Context, string, string) (IdentityUserProjectionSecuritySummary, error) {
 		return IdentityUserProjectionSecuritySummary{}, nil
 	})
 	if err != nil || len(page.Items) != 1 || len(page.Items[0].IdentityBadges) != 0 {
@@ -155,7 +155,7 @@ func TestSearchUserProjectionWithoutBusinessProfiles(t *testing.T) {
 
 func TestSearchUserProjectionBatchUsesFactsCapabilityAndValidatesReader(t *testing.T) {
 	service, base := projectionProjectionFixture()
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-primary")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-primary")
 	if _, err := service.SearchUserProjectionBatch(ctx, identitymodel.IdentityListQuery{}, nil); apperror.CodeOf(err) != "backend.identity.user_projection_security_unavailable" {
 		t.Fatalf("nil batch reader error=%v", err)
 	}
@@ -169,9 +169,9 @@ func TestSearchUserProjectionBatchUsesFactsCapabilityAndValidatesReader(t *testi
 		},
 	}
 	factsService := NewIdentityApplicationService(factsRepository, nil)
-	page, err := factsService.SearchUserProjectionBatch(ctx, identitymodel.IdentityListQuery{}, func(_ context.Context, workspaceID string, userIDs []string) (map[string]IdentityUserProjectionSecuritySummary, error) {
-		if workspaceID != "workspace-primary" || len(userIDs) != 2 {
-			t.Fatalf("workspace=%q users=%v", workspaceID, userIDs)
+	page, err := factsService.SearchUserProjectionBatch(ctx, identitymodel.IdentityListQuery{}, func(_ context.Context, tenantID string, userIDs []string) (map[string]IdentityUserProjectionSecuritySummary, error) {
+		if tenantID != "tenant-primary" || len(userIDs) != 2 {
+			t.Fatalf("tenant=%q users=%v", tenantID, userIDs)
 		}
 		return map[string]IdentityUserProjectionSecuritySummary{"user-1": {MFAEnabled: true}}, nil
 	})

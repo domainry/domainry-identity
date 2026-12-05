@@ -77,13 +77,13 @@ func (provider *Provider) QueryPermissionUsages(ctx context.Context, request act
 	if !ok || strings.TrimSpace(requestIdentity.AccessToken) == "" {
 		return actioncontract.PermissionUsageSnapshot{}, fmt.Errorf("Runtime Action usage query requires the authenticated caller")
 	}
-	workspaceID := strings.TrimSpace(requestIdentity.Principal.WorkspaceID)
-	contextWorkspaceID := requestcontext.WorkspaceID(ctx)
-	if workspaceID == "" {
-		workspaceID = contextWorkspaceID
+	tenantID := strings.TrimSpace(requestIdentity.Principal.TenantID)
+	contextTenantID := requestcontext.TenantID(ctx)
+	if tenantID == "" {
+		tenantID = contextTenantID
 	}
-	if workspaceID == "" || contextWorkspaceID != "" && contextWorkspaceID != workspaceID {
-		return actioncontract.PermissionUsageSnapshot{}, fmt.Errorf("Runtime Action usage caller workspace is invalid")
+	if tenantID == "" || contextTenantID != "" && contextTenantID != tenantID {
+		return actioncontract.PermissionUsageSnapshot{}, fmt.Errorf("Runtime Action usage caller tenant is invalid")
 	}
 	serviceToken, err := provider.tokenSource.AccessToken(ctx)
 	if err != nil {
@@ -107,7 +107,7 @@ func (provider *Provider) QueryPermissionUsages(ctx context.Context, request act
 	httpRequest.Header.Set("Authorization", "Bearer "+serviceToken)
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Accept", "application/json")
-	httpRequest.Header.Set("X-Workspace-ID", workspaceID)
+	httpRequest.Header.Set("X-Tenant-ID", tenantID)
 	response, err := provider.httpClient.Do(httpRequest)
 	if err != nil {
 		return actioncontract.PermissionUsageSnapshot{}, fmt.Errorf("query Runtime Action usages: %w", err)

@@ -11,17 +11,17 @@ import (
 const identityUserRoleAssignmentInsertBatchSize = entitlementpersistence.AssignmentInsertBatchSize
 
 func (s *SQLIdentityStore) entitlementStore() entitlementpersistence.Store {
-	return entitlementpersistence.New(s, nowString, func(ctx context.Context, execer entitlementpersistence.Execer, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-		return roleassignmentpersistence.New(s, nowString).UpsertWithExecutorWithinDataScope(ctx, execer, workspaceID, assignment, scope)
+	return entitlementpersistence.New(s, nowString, func(ctx context.Context, execer entitlementpersistence.Execer, tenantID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+		return roleassignmentpersistence.New(s, nowString).UpsertWithExecutorWithinDataScope(ctx, execer, tenantID, assignment, scope)
 	})
 }
 
-func (s *SQLIdentityStore) GetIdentityEntitlementBatchReceipt(ctx context.Context, workspaceID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	return s.entitlementStore().GetReceipt(ctx, workspaceID, idempotencyKey)
+func (s *SQLIdentityStore) GetIdentityEntitlementBatchReceipt(ctx context.Context, tenantID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	return s.entitlementStore().GetReceipt(ctx, tenantID, idempotencyKey)
 }
 
-func (s *SQLIdentityStore) GetIdentityEntitlementBatchReceiptWithinDataScope(ctx context.Context, workspaceID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	return s.entitlementStore().GetReceiptWithinDataScope(ctx, workspaceID, idempotencyKey, scope)
+func (s *SQLIdentityStore) GetIdentityEntitlementBatchReceiptWithinDataScope(ctx context.Context, tenantID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	return s.entitlementStore().GetReceiptWithinDataScope(ctx, tenantID, idempotencyKey, scope)
 }
 
 func (s *SQLIdentityStore) ApplyIdentityEntitlementBatch(ctx context.Context, mutation identitymodel.IdentityEntitlementBatchMutation) (identitymodel.IdentityEntitlementBatchReceipt, error) {

@@ -67,7 +67,7 @@ func (s *IdentityDomainService) UpsertMenu(ctx context.Context, menu identitymod
 	if menu.Status == "" {
 		menu.Status = identitymodel.IdentityStatusActive
 	}
-	menus, err := s.repo.ListIdentityMenus(ctx, s.workspace)
+	menus, err := s.repo.ListIdentityMenus(ctx, s.tenant)
 	if err != nil {
 		return err
 	}
@@ -103,12 +103,12 @@ func (s *IdentityDomainService) UpsertMenu(ctx context.Context, menu identitymod
 			cursor = strings.TrimSpace(parent.ParentID)
 		}
 	}
-	return s.repo.UpsertIdentityMenu(ctx, s.workspace, menu)
+	return s.repo.UpsertIdentityMenu(ctx, s.tenant, menu)
 }
 
 func (s *IdentityDomainService) RemoveMenu(ctx context.Context, menuID string) ([]string, error) {
 	menuID = strings.TrimSpace(menuID)
-	menus, err := s.repo.ListIdentityMenus(ctx, s.workspace)
+	menus, err := s.repo.ListIdentityMenus(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func (s *IdentityDomainService) RemoveMenu(ctx context.Context, menuID string) (
 	if !ok {
 		return nil, fmt.Errorf("backend.identity.atomic_mutation_repository_unavailable")
 	}
-	if err := atomic.RemoveIdentityMenusAtomically(ctx, s.workspace, deleteMenus); err != nil {
+	if err := atomic.RemoveIdentityMenusAtomically(ctx, s.tenant, deleteMenus); err != nil {
 		return nil, err
 	}
 	return deleted, nil
@@ -154,7 +154,7 @@ func (s *IdentityDomainService) SetRoleMenus(ctx context.Context, roleID string,
 	} else if !ok {
 		return badRequest("backend.identity.role_not_found", "role", roleID)
 	}
-	menus, err := s.repo.ListIdentityMenus(ctx, s.workspace)
+	menus, err := s.repo.ListIdentityMenus(ctx, s.tenant)
 	if err != nil {
 		return err
 	}
@@ -172,9 +172,9 @@ func (s *IdentityDomainService) SetRoleMenus(ctx context.Context, roleID string,
 			return badRequest("backend.identity.menu_not_found", "menu", menuID)
 		}
 	}
-	return s.repo.SetIdentityRoleMenus(ctx, s.workspace, roleID, menuIDs)
+	return s.repo.SetIdentityRoleMenus(ctx, s.tenant, roleID, menuIDs)
 }
 
 func (s *IdentityDomainService) ListRoleMenuAssignments(ctx context.Context, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
-	return s.repo.ListIdentityRoleMenuAssignments(ctx, s.workspace, roleID)
+	return s.repo.ListIdentityRoleMenuAssignments(ctx, s.tenant, roleID)
 }

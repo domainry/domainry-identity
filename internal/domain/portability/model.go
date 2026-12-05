@@ -1,5 +1,5 @@
 // Package portability defines the versioned, secret-free contract used to
-// move one Identity workspace from an embedded deployment to SaaS.
+// move one Identity tenant from an embedded deployment to SaaS.
 package portability
 
 import (
@@ -49,7 +49,7 @@ func SecureCutoverDisposition() SecurityDisposition {
 type Bundle struct {
 	ContractVersion          string              `json:"contract_version"`
 	ExportID                 string              `json:"export_id"`
-	WorkspaceID              string              `json:"workspace_id"`
+	TenantID                 string              `json:"tenant_id"`
 	SchemaVersion            string              `json:"schema_version"`
 	MetadataSchemaSHA256     string              `json:"metadata_schema_sha256"`
 	AuthorizationStateSHA256 string              `json:"authorization_state_sha256"`
@@ -63,7 +63,7 @@ type Bundle struct {
 }
 
 type Inventory struct {
-	WorkspaceID    string           `json:"workspace_id"`
+	TenantID       string           `json:"tenant_id"`
 	DatasetCounts  map[string]int64 `json:"dataset_counts"`
 	ExcludedCounts map[string]int64 `json:"excluded_counts"`
 	ProviderKeys   []string         `json:"provider_keys"`
@@ -71,7 +71,7 @@ type Inventory struct {
 
 type ImportReceipt struct {
 	ReceiptID        string           `json:"receipt_id"`
-	WorkspaceID      string           `json:"workspace_id"`
+	TenantID         string           `json:"tenant_id"`
 	ContentSHA256    string           `json:"content_sha256"`
 	IdempotencyKey   string           `json:"idempotency_key"`
 	ImportedCounts   map[string]int64 `json:"imported_counts"`
@@ -84,7 +84,7 @@ type ImportReceipt struct {
 }
 
 type WriteFence struct {
-	WorkspaceID    string     `json:"workspace_id"`
+	TenantID       string     `json:"tenant_id"`
 	State          string     `json:"state"`
 	EvidenceSHA256 string     `json:"evidence_sha256"`
 	FrozenBy       string     `json:"frozen_by"`
@@ -118,8 +118,8 @@ func (bundle Bundle) Validate() error {
 	if bundle.ContractVersion != ContractVersionV1 {
 		return fmt.Errorf("identity.portability_contract_unsupported")
 	}
-	if _, err := identitymodel.NewWorkspaceID(bundle.WorkspaceID); err != nil {
-		return fmt.Errorf("identity.portability_workspace_invalid: %w", err)
+	if _, err := identitymodel.NewTenantID(bundle.TenantID); err != nil {
+		return fmt.Errorf("identity.portability_tenant_invalid: %w", err)
 	}
 	if strings.TrimSpace(bundle.SchemaVersion) == "" || len(strings.TrimSpace(bundle.MetadataSchemaSHA256)) != 64 || strings.TrimSpace(bundle.SourceMode) == "" || bundle.ExportedAt.IsZero() {
 		return fmt.Errorf("identity.portability_export_evidence_required")
@@ -148,7 +148,7 @@ func (bundle Bundle) Validate() error {
 }
 
 // AuthorizationStateDigest is the deterministic source/target reconciliation
-// hash. It covers every portable workspace record because users and organization
+// hash. It covers every portable tenant record because users and organization
 // units are authorization facts as much as roles and Catalog grants are.
 func AuthorizationStateDigest(datasets []Dataset) (string, error) {
 	copy := append([]Dataset(nil), datasets...)

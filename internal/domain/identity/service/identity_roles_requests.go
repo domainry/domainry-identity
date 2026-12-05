@@ -13,11 +13,11 @@ import (
 )
 
 func (s *IdentityDomainService) ListRoles(ctx context.Context) ([]identitymodel.IdentityRole, error) {
-	return s.repo.ListIdentityRoles(ctx, s.workspace)
+	return s.repo.ListIdentityRoles(ctx, s.tenant)
 }
 
 func (s *IdentityDomainService) SearchRoles(ctx context.Context, query identitymodel.IdentityListQuery) (identitymodel.IdentityRolePage, error) {
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityRolePage{}, err
 	}
@@ -80,7 +80,7 @@ func (s *IdentityDomainService) AssignUserRole(ctx context.Context, assignment i
 	if err != nil {
 		return err
 	}
-	return s.repo.AssignIdentityUserRole(ctx, s.workspace, assignment)
+	return s.repo.AssignIdentityUserRole(ctx, s.tenant, assignment)
 }
 
 func (s *IdentityDomainService) AssignUserRoleWithinDataScope(ctx context.Context, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) error {
@@ -92,7 +92,7 @@ func (s *IdentityDomainService) AssignUserRoleWithinDataScope(ctx context.Contex
 	if !ok {
 		return internalError("identity user-role assignment data-scope repository unavailable", nil)
 	}
-	assigned, err := repository.AssignIdentityUserRoleWithinDataScope(ctx, s.workspace, assignment, scope)
+	assigned, err := repository.AssignIdentityUserRoleWithinDataScope(ctx, s.tenant, assignment, scope)
 	if err != nil {
 		return err
 	}
@@ -165,7 +165,7 @@ func (s *IdentityDomainService) validateRoleEligibilityWithoutConflicts(ctx cont
 		if strings.TrimSpace(assignment.BindingKey) != strings.TrimSpace(role.RequiredBindingKey) || strings.TrimSpace(assignment.ProfileID) == "" || s.bindingEligibility == nil {
 			return forbidden("backend.identity.business_role_eligibility_required")
 		}
-		active, err := s.bindingEligibility.IdentityRoleBindingActive(ctx, s.workspace, assignment.BindingKey, assignment.ProfileID, assignment.UserID)
+		active, err := s.bindingEligibility.IdentityRoleBindingActive(ctx, s.tenant, assignment.BindingKey, assignment.ProfileID, assignment.UserID)
 		if err != nil {
 			return err
 		}
@@ -185,11 +185,11 @@ func (s *IdentityDomainService) validateRoleEligibilityWithoutConflicts(ctx cont
 }
 
 func (s *IdentityDomainService) validateRoleConflicts(ctx context.Context, userID string, target identitymodel.RoleSchema) error {
-	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, userID)
+	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, userID)
 	if err != nil {
 		return err
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func (s *IdentityDomainService) assignSystemManagedRole(ctx context.Context, ass
 		return forbidden("backend.identity.business_role_eligibility_required")
 	}
 	if !bindingAlreadyResolved {
-		active, err := s.bindingEligibility.IdentityRoleBindingActive(ctx, s.workspace, assignment.BindingKey, assignment.ProfileID, assignment.UserID)
+		active, err := s.bindingEligibility.IdentityRoleBindingActive(ctx, s.tenant, assignment.BindingKey, assignment.ProfileID, assignment.UserID)
 		if err != nil {
 			return err
 		}
@@ -265,7 +265,7 @@ func (s *IdentityDomainService) assignSystemManagedRole(ctx context.Context, ass
 	}
 	assignment.Source = "profile_binding"
 	assignment.Status = "active"
-	return s.repo.AssignIdentityUserRole(ctx, s.workspace, assignment)
+	return s.repo.AssignIdentityUserRole(ctx, s.tenant, assignment)
 }
 
 func (s *IdentityDomainService) RemoveUserRole(ctx context.Context, userID string, roleID string) error {
@@ -297,7 +297,7 @@ func (s *IdentityDomainService) removeUserRoleWithinDataScope(ctx context.Contex
 	if !ok {
 		return internalError("identity user-role assignment data-scope repository unavailable", nil)
 	}
-	assignments, err := repository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.workspace, userID, scope)
+	assignments, err := repository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.tenant, userID, scope)
 	if err != nil {
 		return err
 	}
@@ -309,7 +309,7 @@ func (s *IdentityDomainService) removeUserRoleWithinDataScope(ctx context.Contex
 		assignment.RevokedAt = time.Now().UTC().Format(time.RFC3339)
 		assignment.RevokedBy = strings.TrimSpace(actorID)
 		assignment.RevokeReason = valueOrDefault(strings.TrimSpace(reason), "manual_removal")
-		updated, updateErr := repository.AssignIdentityUserRoleWithinDataScope(ctx, s.workspace, assignment, scope)
+		updated, updateErr := repository.AssignIdentityUserRoleWithinDataScope(ctx, s.tenant, assignment, scope)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -318,7 +318,7 @@ func (s *IdentityDomainService) removeUserRoleWithinDataScope(ctx context.Contex
 		}
 		return nil
 	}
-	removed, err := repository.RemoveIdentityUserRoleWithinDataScope(ctx, s.workspace, userID, roleID, scope)
+	removed, err := repository.RemoveIdentityUserRoleWithinDataScope(ctx, s.tenant, userID, roleID, scope)
 	if err != nil {
 		return err
 	}
@@ -340,7 +340,7 @@ func (s *IdentityDomainService) removeUserRole(ctx context.Context, userID, role
 			}
 		}
 	}
-	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, userID)
+	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, userID)
 	if err != nil {
 		return err
 	}
@@ -352,13 +352,13 @@ func (s *IdentityDomainService) removeUserRole(ctx context.Context, userID, role
 		assignment.RevokedAt = time.Now().UTC().Format(time.RFC3339)
 		assignment.RevokedBy = strings.TrimSpace(actorID)
 		assignment.RevokeReason = valueOrDefault(strings.TrimSpace(reason), "manual_removal")
-		return s.repo.AssignIdentityUserRole(ctx, s.workspace, assignment)
+		return s.repo.AssignIdentityUserRole(ctx, s.tenant, assignment)
 	}
-	return s.repo.RemoveIdentityUserRole(ctx, s.workspace, userID, roleID)
+	return s.repo.RemoveIdentityUserRole(ctx, s.tenant, userID, roleID)
 }
 
 func (s *IdentityDomainService) ListUserRoleAssignments(ctx context.Context, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
-	return s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, userID)
+	return s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, userID)
 }
 
 func (s *IdentityDomainService) ListUserRoleAssignmentsWithinDataScope(ctx context.Context, userID string, actor identitymodel.Principal, permissionKey string) ([]identitymodel.IdentityUserRoleAssignment, error) {
@@ -366,7 +366,7 @@ func (s *IdentityDomainService) ListUserRoleAssignmentsWithinDataScope(ctx conte
 	if !ok {
 		return nil, internalError("identity user-role assignment data-scope repository unavailable", nil)
 	}
-	return repository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.workspace, strings.TrimSpace(userID), identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey))
+	return repository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.tenant, strings.TrimSpace(userID), identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey))
 }
 
 func (s *IdentityDomainService) ListAssignableRoles(ctx context.Context, targetUserID string, actor identitymodel.Principal) ([]identitymodel.IdentityRole, error) {
@@ -384,7 +384,7 @@ func (s *IdentityDomainService) ListAssignableRoles(ctx context.Context, targetU
 	if target.Status != identitymodel.IdentityStatusActive {
 		return []identitymodel.IdentityRole{}, nil
 	}
-	bindings, err := s.repo.ListIdentityProfileBindingsByUser(ctx, s.workspace, targetUserID)
+	bindings, err := s.repo.ListIdentityProfileBindingsByUser(ctx, s.tenant, targetUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +394,7 @@ func (s *IdentityDomainService) ListAssignableRoles(ctx context.Context, targetU
 			activeBindings[strings.TrimSpace(binding.BindingKey)] = true
 		}
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}

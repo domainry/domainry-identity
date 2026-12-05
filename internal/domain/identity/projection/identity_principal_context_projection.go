@@ -11,7 +11,7 @@ func IdentityBuildPrincipalContext(principal identitymodel.Principal) identitymo
 	context := identitymodel.IdentityPrincipalContext{
 		ContractVersion:       identitymodel.IdentityPrincipalContextContractV1,
 		Known:                 principal.Known,
-		WorkspaceID:           strings.TrimSpace(principal.WorkspaceID),
+		TenantID:              strings.TrimSpace(principal.TenantID),
 		UserID:                strings.TrimSpace(principal.UserID),
 		RoleKey:               strings.TrimSpace(principal.Role.Key),
 		AuthorizationRevision: strings.TrimSpace(principal.AuthorizationRevision),
@@ -23,7 +23,7 @@ func IdentityBuildPrincipalContext(principal identitymodel.Principal) identitymo
 	if !principal.Known {
 		return context
 	}
-	baseHeaders := identityPrincipalWorkspaceHeaders(context.WorkspaceID)
+	baseHeaders := identityPrincipalTenantHeaders(context.TenantID)
 	context.RequestContexts = append(context.RequestContexts, identitymodel.IdentityPrincipalRequestContext{
 		Key: "identity", SubjectKind: "identity", CanonicalRequestHeader: baseHeaders,
 	})
@@ -40,7 +40,7 @@ func IdentityBuildPrincipalContext(principal identitymodel.Principal) identitymo
 		context.BusinessProfiles = append(context.BusinessProfiles, identitymodel.IdentityPrincipalBusinessProfileContext{
 			BindingKey: bindingKey, ObjectKey: strings.TrimSpace(profile.ObjectKey), RecordID: recordID, Active: active,
 		})
-		headers := identityPrincipalWorkspaceHeaders(context.WorkspaceID)
+		headers := identityPrincipalTenantHeaders(context.TenantID)
 		headers["X-Business-Profile-Key"] = bindingKey
 		headers["X-Business-Profile-ID"] = recordID
 		key := strings.Join([]string{"business_profile", bindingKey, recordID}, "/")
@@ -52,10 +52,10 @@ func IdentityBuildPrincipalContext(principal identitymodel.Principal) identitymo
 	return context
 }
 
-func identityPrincipalWorkspaceHeaders(workspaceID string) map[string]string {
+func identityPrincipalTenantHeaders(tenantID string) map[string]string {
 	headers := map[string]string{}
-	if workspaceID != "" {
-		headers["X-Workspace-ID"] = workspaceID
+	if tenantID != "" {
+		headers["X-Tenant-ID"] = tenantID
 	}
 	return headers
 }

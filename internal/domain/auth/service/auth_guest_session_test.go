@@ -13,7 +13,7 @@ func TestGuestSessionRoleResolutionAndIssuance(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.roles = append(identityRepository.roles, identitymodel.IdentityRole{RoleID: "role-customer", Key: "customer", Label: "Customer", Status: identitymodel.IdentityStatusActive})
 		identityRepository.roleDefinitions["customer"] = identitymodel.RoleSchema{Key: "customer", Name: "Customer", RiskLevel: identitymodel.IdentityRoleRiskNormal}
-		session, err := auth.GuestSession(t.Context(), "workspace-primary", " ")
+		session, err := auth.GuestSession(t.Context(), "tenant-primary", " ")
 		if err != nil {
 			t.Fatalf("issue default guest session: %v", err)
 		}
@@ -26,7 +26,7 @@ func TestGuestSessionRoleResolutionAndIssuance(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.roles = append(identityRepository.roles, identitymodel.IdentityRole{RoleID: "guest-role-id", Key: "customer", Label: "Customer", Status: identitymodel.IdentityStatusActive})
 		identityRepository.roleDefinitions["customer"] = identitymodel.RoleSchema{Key: "customer", Name: "Customer", RiskLevel: identitymodel.IdentityRoleRiskNormal}
-		session, err := auth.GuestSession(t.Context(), "workspace-primary", "admin")
+		session, err := auth.GuestSession(t.Context(), "tenant-primary", "admin")
 		if err != nil || len(session.Roles) != 1 || session.Roles[0].Key != "customer" {
 			t.Fatalf("anonymous role selection changed guest authority: session=%#v err=%v", session, err)
 		}
@@ -36,7 +36,7 @@ func TestGuestSessionRoleResolutionAndIssuance(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.roles = []identitymodel.IdentityRole{{RoleID: "disabled", Key: "customer", Status: identitymodel.IdentityStatusDisabled}}
 		identityRepository.roleDefinitions["customer"] = identitymodel.RoleSchema{Key: "customer", Name: "Customer"}
-		if _, err := auth.GuestSession(t.Context(), "workspace-primary", "missing"); err == nil {
+		if _, err := auth.GuestSession(t.Context(), "tenant-primary", "missing"); err == nil {
 			t.Fatal("expected unavailable guest role")
 		}
 	})
@@ -45,7 +45,7 @@ func TestGuestSessionRoleResolutionAndIssuance(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.roles = append(identityRepository.roles, identitymodel.IdentityRole{RoleID: "role-customer", Key: "customer", Status: identitymodel.IdentityStatusActive})
 		identityRepository.roleDefinitions["customer"] = identitymodel.RoleSchema{Key: "customer", Name: "Customer", RiskLevel: identitymodel.IdentityRoleRiskPrivileged}
-		if _, err := auth.GuestSession(t.Context(), "workspace-primary", "customer"); err == nil {
+		if _, err := auth.GuestSession(t.Context(), "tenant-primary", "customer"); err == nil {
 			t.Fatal("privileged guest role was accepted")
 		}
 	})
@@ -57,7 +57,7 @@ func TestGuestSessionPropagatesDomainFailures(t *testing.T) {
 	t.Run("role listing", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.listRolesErr = fault
-		_, err := auth.GuestSession(t.Context(), "workspace-primary", "sales")
+		_, err := auth.GuestSession(t.Context(), "tenant-primary", "sales")
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -66,7 +66,7 @@ func TestGuestSessionPropagatesDomainFailures(t *testing.T) {
 		identityRepository.roles = append(identityRepository.roles, identitymodel.IdentityRole{RoleID: "role-customer", Key: "customer", Status: identitymodel.IdentityStatusActive})
 		identityRepository.roleDefinitions["customer"] = identitymodel.RoleSchema{Key: "customer", Name: "Customer"}
 		identityRepository.upsertUserErr = fault
-		_, err := auth.GuestSession(t.Context(), "workspace-primary", "sales")
+		_, err := auth.GuestSession(t.Context(), "tenant-primary", "sales")
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -75,7 +75,7 @@ func TestGuestSessionPropagatesDomainFailures(t *testing.T) {
 		identityRepository.roles = append(identityRepository.roles, identitymodel.IdentityRole{RoleID: "role-customer", Key: "customer", Status: identitymodel.IdentityStatusActive})
 		identityRepository.roleDefinitions["customer"] = identitymodel.RoleSchema{Key: "customer", Name: "Customer"}
 		identityRepository.assignRoleErr = fault
-		_, err := auth.GuestSession(t.Context(), "workspace-primary", "sales")
+		_, err := auth.GuestSession(t.Context(), "tenant-primary", "sales")
 		assertExternalAuthFault(t, err, fault)
 	})
 
@@ -84,7 +84,7 @@ func TestGuestSessionPropagatesDomainFailures(t *testing.T) {
 		identityRepository.roles = append(identityRepository.roles, identitymodel.IdentityRole{RoleID: "role-customer", Key: "customer", Status: identitymodel.IdentityStatusActive})
 		identityRepository.roleDefinitions["customer"] = identitymodel.RoleSchema{Key: "customer", Name: "Customer"}
 		identityRepository.listAssignmentsErr = fault
-		_, err := auth.GuestSession(t.Context(), "workspace-primary", "sales")
+		_, err := auth.GuestSession(t.Context(), "tenant-primary", "sales")
 		assertExternalAuthFault(t, err, fault)
 	})
 }

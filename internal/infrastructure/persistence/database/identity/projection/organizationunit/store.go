@@ -32,8 +32,8 @@ type Store struct {
 
 func New(backend Backend, now func() string) *Store { return &Store{backend: backend, now: now} }
 
-func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, item identitymodel.IdentityOrganizationUnit) error {
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+func (s *Store) Upsert(ctx context.Context, execer Execer, tenantID string, item identitymodel.IdentityOrganizationUnit) error {
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, i
 		item.Status = identitymodel.IdentityStatusActive
 	}
 	ancestors, _ := json.Marshal(item.AncestorIDs)
-	insert := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_organization_units", workspace.String()).
+	insert := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_organization_units", tenant.String()).
 		Columns("organization_unit_id", "code", "name", "sibling_key", "node_type", "parent_id", "path", "ancestor_ids", "depth", "sort_order", "status", "created_at", "updated_at").
 		Values(item.OrganizationUnitID, item.Code, item.Name, identitymodel.IdentityOrganizationUnitSiblingKey(item.ParentID, item.Name), string(item.NodeType), nullablePointer(item.ParentID), item.Path, string(ancestors), item.Depth, item.SortOrder, string(item.Status), timevalue.Millis(s.now()), timevalue.Millis(s.now()))
 	s.backend.ApplyUpsert(insert, []string{"organization_unit_id"}, "code", "name", "sibling_key", "node_type", "parent_id", "path", "ancestor_ids", "depth", "sort_order", "status", "updated_at")
@@ -56,8 +56,8 @@ func (s *Store) Upsert(ctx context.Context, execer Execer, workspaceID string, i
 	return err
 }
 
-func (s *Store) UpsertManyWithinDataScope(ctx context.Context, workspaceID string, items []identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+func (s *Store) UpsertManyWithinDataScope(ctx context.Context, tenantID string, items []identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -71,7 +71,7 @@ func (s *Store) UpsertManyWithinDataScope(ctx context.Context, workspaceID strin
 		if item.OrganizationUnitID == "" {
 			return false, fmt.Errorf("organization unit id is required")
 		}
-		exists, allowed, persistedParentID, err := s.scopedMutationCandidate(ctx, tx, workspace.String(), item.OrganizationUnitID, scope)
+		exists, allowed, persistedParentID, err := s.scopedMutationCandidate(ctx, tx, tenant.String(), item.OrganizationUnitID, scope)
 		if err != nil {
 			return false, err
 		}
@@ -89,12 +89,12 @@ func (s *Store) UpsertManyWithinDataScope(ctx context.Context, workspaceID strin
 			}
 		}
 		if exists {
-			if err := s.updateWithinDataScope(ctx, tx, workspace.String(), item, scope); err != nil {
+			if err := s.updateWithinDataScope(ctx, tx, tenant.String(), item, scope); err != nil {
 				return false, err
 			}
 			continue
 		}
-		if err := s.insert(ctx, tx, workspace.String(), item); err != nil {
+		if err := s.insert(ctx, tx, tenant.String(), item); err != nil {
 			return false, err
 		}
 	}
@@ -104,8 +104,8 @@ func (s *Store) UpsertManyWithinDataScope(ctx context.Context, workspaceID strin
 	return true, nil
 }
 
-func (s *Store) scopedMutationCandidate(ctx context.Context, tx *sql.Tx, workspaceID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (exists bool, allowed bool, parentID string, err error) {
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_organization_units", workspaceID).
+func (s *Store) scopedMutationCandidate(ctx context.Context, tx *sql.Tx, tenantID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (exists bool, allowed bool, parentID string, err error) {
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_organization_units", tenantID).
 		Columns("organization_unit_id", "parent_id").Where(query.Equal("organization_unit_id", organizationUnitID)).Build()
 	if err != nil {
 		return false, false, "", fmt.Errorf("build identity organization unit mutation candidate query: %w", err)
@@ -124,13 +124,13 @@ func (s *Store) scopedMutationCandidate(ctx context.Context, tx *sql.Tx, workspa
 	return true, scope.Unrestricted || organizationUnitIDInScope(scope, organizationUnitID), persistedParentID.String, nil
 }
 
-func (s *Store) updateWithinDataScope(ctx context.Context, tx *sql.Tx, workspaceID string, item identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) error {
+func (s *Store) updateWithinDataScope(ctx context.Context, tx *sql.Tx, tenantID string, item identitymodel.IdentityOrganizationUnit, scope identitymodel.IdentityDataScopeFilter) error {
 	ancestors, _ := json.Marshal(item.AncestorIDs)
 	predicates := []query.Predicate{query.Equal("organization_unit_id", item.OrganizationUnitID)}
 	if !scope.Unrestricted {
 		predicates = append(predicates, organizationUnitDataScopePredicate(scope))
 	}
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_organization_units", workspaceID).
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_organization_units", tenantID).
 		Set("code", item.Code).Set("name", item.Name).Set("sibling_key", identitymodel.IdentityOrganizationUnitSiblingKey(item.ParentID, item.Name)).Set("node_type", string(item.NodeType)).
 		Set("parent_id", nullablePointer(item.ParentID)).Set("path", item.Path).Set("ancestor_ids", string(ancestors)).
 		Set("depth", item.Depth).Set("sort_order", item.SortOrder).Set("status", string(item.Status)).Set("updated_at", timevalue.Millis(s.now())).
@@ -152,9 +152,9 @@ func (s *Store) updateWithinDataScope(ctx context.Context, tx *sql.Tx, workspace
 	return nil
 }
 
-func (s *Store) insert(ctx context.Context, tx *sql.Tx, workspaceID string, item identitymodel.IdentityOrganizationUnit) error {
+func (s *Store) insert(ctx context.Context, tx *sql.Tx, tenantID string, item identitymodel.IdentityOrganizationUnit) error {
 	ancestors, _ := json.Marshal(item.AncestorIDs)
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_organization_units", workspaceID).
+	statement, arguments, err := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_organization_units", tenantID).
 		Columns("organization_unit_id", "code", "name", "sibling_key", "node_type", "parent_id", "path", "ancestor_ids", "depth", "sort_order", "status", "created_at", "updated_at").
 		Values(item.OrganizationUnitID, item.Code, item.Name, identitymodel.IdentityOrganizationUnitSiblingKey(item.ParentID, item.Name), string(item.NodeType), nullablePointer(item.ParentID), item.Path, string(ancestors), item.Depth, item.SortOrder, string(item.Status), timevalue.Millis(s.now()), timevalue.Millis(s.now())).
 		Build()
@@ -175,16 +175,16 @@ func organizationUnitIDInScope(scope identitymodel.IdentityDataScopeFilter, id s
 	return false
 }
 
-func (s *Store) List(ctx context.Context, workspaceID string) ([]identitymodel.IdentityOrganizationUnit, error) {
-	return s.ListWithinDataScope(ctx, workspaceID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) List(ctx context.Context, tenantID string) ([]identitymodel.IdentityOrganizationUnit, error) {
+	return s.ListWithinDataScope(ctx, tenantID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) ListWithinDataScope(ctx context.Context, workspaceID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityOrganizationUnit, error) {
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+func (s *Store) ListWithinDataScope(ctx context.Context, tenantID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityOrganizationUnit, error) {
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	builder := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_organization_units", workspace.String()).
+	builder := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_organization_units", tenant.String()).
 		Columns("id", "organization_unit_id", "code", "name", "node_type", "parent_id", "path", "ancestor_ids", "depth", "sort_order", "status").
 		OrderBy(query.Ascending("depth"), query.Ascending("parent_id"), query.Ascending("sort_order"), query.Ascending("id"))
 	if !scope.Unrestricted {
@@ -219,8 +219,8 @@ func (s *Store) ListWithinDataScope(ctx context.Context, workspaceID string, sco
 	return out, rows.Err()
 }
 
-func (s *Store) GetWithinDataScope(ctx context.Context, workspaceID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnit, bool, error) {
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+func (s *Store) GetWithinDataScope(ctx context.Context, tenantID, organizationUnitID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnit, bool, error) {
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, err
 	}
@@ -228,7 +228,7 @@ func (s *Store) GetWithinDataScope(ctx context.Context, workspaceID, organizatio
 	if !scope.Unrestricted {
 		predicates = append(predicates, organizationUnitDataScopePredicate(scope))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_organization_units", workspace.String()).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_organization_units", tenant.String()).
 		Columns("id", "organization_unit_id", "code", "name", "node_type", "parent_id", "path", "ancestor_ids", "depth", "sort_order", "status").
 		Where(query.And(predicates...)).
 		Build()

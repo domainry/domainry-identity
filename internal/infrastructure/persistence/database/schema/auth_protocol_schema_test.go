@@ -46,10 +46,10 @@ func TestAuthenticationProtocolsKeepDedicatedStoresAndSecurityIndexes(t *testing
 	}
 
 	for index, expectedColumns := range map[string][]string{
-		"idx_auth_refresh_tokens_hash":        {"token_hash", "workspace_id"},
-		"idx_auth_refresh_tokens_replaced_by": {"workspace_id", "replaced_by_hash"},
-		"idx_auth_login_transactions_state":   {"state_hash", "provider_key", "workspace_id"},
-		"idx_auth_assertion_replays_expiry":   {"workspace_id", "expires_at"},
+		"idx_auth_refresh_tokens_hash":        {"token_hash", "tenant_id"},
+		"idx_auth_refresh_tokens_replaced_by": {"tenant_id", "replaced_by_hash"},
+		"idx_auth_login_transactions_state":   {"state_hash", "provider_key", "tenant_id"},
+		"idx_auth_assertion_replays_expiry":   {"tenant_id", "expires_at"},
 	} {
 		actualColumns, err := authProtocolSQLiteIndexColumns(store.DB(), index)
 		if err != nil {

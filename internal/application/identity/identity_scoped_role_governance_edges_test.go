@@ -10,7 +10,7 @@ import (
 )
 
 func TestAssignUserRoleGovernedCoversRiskAndGrantCeilingPolicies(t *testing.T) {
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant")
 	base := &identityScopedRepository{
 		users: []identitymodel.IdentityUser{{UserID: "target", Status: identitymodel.IdentityStatusActive}, {UserID: "actor", Status: identitymodel.IdentityStatusActive}},
 		roles: []identitymodel.IdentityRole{
@@ -30,9 +30,9 @@ func TestAssignUserRoleGovernedCoversRiskAndGrantCeilingPolicies(t *testing.T) {
 		{Key: "privileged", RiskLevel: identitymodel.IdentityRoleRiskPrivileged, AssignmentMode: identitymodel.IdentityRoleAssignmentManual},
 	})
 	assignment := identitymodel.IdentityUserRoleAssignment{UserID: "target", RoleID: "normal", Status: "active"}
-	actor := identityAllowAllRoleAssignments(identitymodel.Principal{Known: true, UserID: "actor", WorkspaceID: "workspace"})
+	actor := identityAllowAllRoleAssignments(identitymodel.Principal{Known: true, UserID: "actor", TenantID: "tenant"})
 
-	if err := service.AssignUserRoleGoverned(t.Context(), assignment, actor); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if err := service.AssignUserRoleGoverned(t.Context(), assignment, actor); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("missing scope=%v", err)
 	}
 	unknown := actor
@@ -91,7 +91,7 @@ func TestAssignUserRoleGovernedCoversRiskAndGrantCeilingPolicies(t *testing.T) {
 }
 
 func TestValidateRoleMenusCoversRoleMenuAndRoutePolicies(t *testing.T) {
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant")
 	base := &identityScopedRepository{
 		roles: []identitymodel.IdentityRole{
 			{RoleID: "role", Key: "role", Status: identitymodel.IdentityStatusActive},
@@ -111,7 +111,7 @@ func TestValidateRoleMenusCoversRoleMenuAndRoutePolicies(t *testing.T) {
 	service := NewIdentityApplicationService(repository, nil)
 	service.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "role", Permissions: identityTestRolePermissions("identity.users.list")}})
 
-	if err := service.ValidateRoleMenus(t.Context(), "role", nil); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if err := service.ValidateRoleMenus(t.Context(), "role", nil); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("missing scope=%v", err)
 	}
 	repository.fail, repository.err = "roles", errors.New("roles")

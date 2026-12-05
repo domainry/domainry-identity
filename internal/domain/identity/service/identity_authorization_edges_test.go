@@ -45,7 +45,7 @@ func TestIdentityPrincipalWithoutRolesHasNoImplicitManagementScope(t *testing.T)
 	repository := &identityAuthorizationRepository{identityRolesRepositoryStub: &identityRolesRepositoryStub{
 		users: []identitymodel.IdentityUser{{UserID: "user", Status: identitymodel.IdentityStatusActive}},
 	}}
-	principal, err := NewIdentityDomainService(repository, nil).mustForWorkspace(t, "workspace").ResolvePrincipal(t.Context(), "user")
+	principal, err := NewIdentityDomainService(repository, nil).mustForTenant(t, "tenant").ResolvePrincipal(t.Context(), "user")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestIdentityAuthorizationContextBoundaryAndDelegation(t *testing.T) {
 		menus:                 []identitymodel.IdentityMenu{{MenuID: "menu", Key: "menu", Status: identitymodel.IdentityStatusActive}},
 		menuAssignments:       []identitymodel.IdentityRoleMenuAssignment{{RoleID: "role", MenuID: "menu"}},
 	}
-	service := NewIdentityDomainService(repository, nil).mustForWorkspace(t, "workspace")
+	service := NewIdentityDomainService(repository, nil).mustForTenant(t, "tenant")
 	activateIdentityTestPermissions(service, "record.read")
 	service.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "role", Permissions: identityTestRolePermissions("record.read")}})
 	if assignments, err := service.ResolveEffectiveRoleAssignments(t.Context(), "user"); err != nil || len(assignments) != 1 {
@@ -187,7 +187,7 @@ func TestIdentityPrincipalResolutionNeverDefaultsAnEmptySubjectToAdmin(t *testin
 	repository := &identityAuthorizationRepository{identityRolesRepositoryStub: &identityRolesRepositoryStub{
 		users: []identitymodel.IdentityUser{{UserID: "admin", Status: identitymodel.IdentityStatusActive}},
 	}}
-	service := NewIdentityDomainService(repository, nil).mustForWorkspace(t, "workspace")
+	service := NewIdentityDomainService(repository, nil).mustForTenant(t, "tenant")
 	for _, resolve := range []func() (identitymodel.Principal, error){
 		func() (identitymodel.Principal, error) { return service.ResolvePrincipal(t.Context(), "") },
 		func() (identitymodel.Principal, error) {
@@ -201,9 +201,9 @@ func TestIdentityPrincipalResolutionNeverDefaultsAnEmptySubjectToAdmin(t *testin
 	}
 }
 
-func (s *IdentityDomainService) mustForWorkspace(t *testing.T, workspace string) *IdentityDomainService {
+func (s *IdentityDomainService) mustForTenant(t *testing.T, tenant string) *IdentityDomainService {
 	t.Helper()
-	scoped, err := s.ForWorkspace(workspace)
+	scoped, err := s.ForTenant(tenant)
 	if err != nil {
 		t.Fatal(err)
 	}

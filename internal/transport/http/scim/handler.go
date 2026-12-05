@@ -73,22 +73,22 @@ func (h *Handler) RegisterRoutes(registrar routeRegistrar) {
 
 func (h *Handler) authenticated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
-		workspaceID, ok := h.credentials.authorize(request.Header.Get("Authorization"))
+		tenantID, ok := h.credentials.authorize(request.Header.Get("Authorization"))
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="SCIM"`)
 			h.writeError(w, http.StatusUnauthorized, "", "A valid SCIM bearer token is required")
 			return
 		}
-		ctx := requestcontext.WithWorkspaceID(request.Context(), workspaceID)
+		ctx := requestcontext.WithTenantID(request.Context(), tenantID)
 		request = request.WithContext(ctx)
 		if request.Method != http.MethodGet && request.Method != http.MethodHead && h.writesFrozen != nil {
-			frozen, err := h.writesFrozen(ctx, workspaceID)
+			frozen, err := h.writesFrozen(ctx, tenantID)
 			if err != nil {
 				h.writeError(w, http.StatusServiceUnavailable, "", "SCIM provisioning is temporarily unavailable")
 				return
 			}
 			if frozen {
-				h.writeError(w, http.StatusLocked, "", "Workspace writes are frozen")
+				h.writeError(w, http.StatusLocked, "", "Tenant writes are frozen")
 				return
 			}
 		}

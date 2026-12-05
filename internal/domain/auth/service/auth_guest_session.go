@@ -13,7 +13,7 @@ const guestRoleKey = "customer"
 
 // GuestSession deliberately ignores the legacy role argument. Guest authority
 // is a server-owned policy and must never be selected by an anonymous caller.
-func (s *AuthDomainService) GuestSession(ctx context.Context, workspaceID, _ string) (authmodel.AuthSession, error) {
+func (s *AuthDomainService) GuestSession(ctx context.Context, tenantID, _ string) (authmodel.AuthSession, error) {
 	s.guestMu.Lock()
 	defer s.guestMu.Unlock()
 
@@ -59,7 +59,7 @@ func (s *AuthDomainService) GuestSession(ctx context.Context, workspaceID, _ str
 	if err := s.identity.AssignUserRole(ctx, identitymodel.IdentityUserRoleAssignment{UserID: user.UserID, RoleID: guestRole.RoleID}); err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, s.audience, authmodel.AuthenticationContext{Methods: []string{"guest"}, AssuranceLevel: "urn:domainry:acr:0"})
+	return s.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, s.audience, authmodel.AuthenticationContext{Methods: []string{"guest"}, AssuranceLevel: "urn:domainry:acr:0"})
 }
 
 func guestAssignableRole(role identitymodel.RoleSchema) bool {

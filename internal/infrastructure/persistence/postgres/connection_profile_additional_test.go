@@ -119,7 +119,7 @@ func TestPostgresMigrationProfileValidationAndOpen(t *testing.T) {
 	}
 }
 
-func TestPostgresProfileOpenAndWorkspaceInitializer(t *testing.T) {
+func TestPostgresProfileOpenAndTenantInitializer(t *testing.T) {
 	if _, err := (ConnectionProfile{}).Open(); err == nil {
 		t.Fatal("expected uninitialized profile error")
 	}

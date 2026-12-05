@@ -18,13 +18,13 @@ func TestProviderAuthenticationAuditUsesStableTraceAndSafeFields(t *testing.T) {
 
 	successContext := requestcontext.WithRequestID(t.Context(), "provider-success-request")
 	err := service.appendAuthenticationSuccess(successContext, "provider", "oidc", "member-app", authmodel.AuthSession{
-		WorkspaceID: "workspace-1", User: authmodel.AuthUser{UserID: "user-1"}, DefaultRole: "member",
+		TenantID: "tenant-1", User: authmodel.AuthUser{UserID: "user-1"}, DefaultRole: "member",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	failureContext := requestcontext.WithRequestID(t.Context(), "provider-failure-request")
-	if err := service.appendAuthenticationFailure(failureContext, "workspace-1", "provider", "oidc", "member-app", "", "authentication_failed", "auth.provider_state_invalid"); err != nil {
+	if err := service.appendAuthenticationFailure(failureContext, "tenant-1", "provider", "oidc", "member-app", "", "authentication_failed", "auth.provider_state_invalid"); err != nil {
 		t.Fatal(err)
 	}
 

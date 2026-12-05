@@ -14,11 +14,11 @@ func (s *IdentityDomainService) ReconcileSystemManagedBusinessRoles(ctx context.
 	if s == nil || userID == "" || s.businessProfiles == nil {
 		return nil
 	}
-	profiles, err := s.businessProfiles.ResolveIdentityBusinessProfiles(ctx, s.workspace, userID)
+	profiles, err := s.businessProfiles.ResolveIdentityBusinessProfiles(ctx, s.tenant, userID)
 	if err != nil {
 		return err
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return err
 	}

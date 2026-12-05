@@ -99,19 +99,19 @@ type PatchOperation struct {
 }
 
 type UserLink struct {
-	WorkspaceID string
-	UserID      string
-	ExternalID  string
-	UserName    string
-	Department  string
-	Version     int64
-	CreatedAt   string
-	UpdatedAt   string
-	DeletedAt   string
+	TenantID   string
+	UserID     string
+	ExternalID string
+	UserName   string
+	Department string
+	Version    int64
+	CreatedAt  string
+	UpdatedAt  string
+	DeletedAt  string
 }
 
 type DirectoryGroup struct {
-	WorkspaceID string
+	TenantID    string
 	GroupID     string
 	ExternalID  string
 	DisplayName string

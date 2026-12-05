@@ -11,7 +11,7 @@ func installAndBindTestSharedOperations(t *testing.T, core *Core, store *databas
 	t.Helper()
 	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE IF NOT EXISTS _operations (
 		id TEXT PRIMARY KEY,
-		workspace_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
 		system_purpose TEXT NOT NULL DEFAULT '',
 		owner TEXT NOT NULL,
 		kind TEXT NOT NULL,
@@ -44,7 +44,7 @@ func installAndBindTestSharedOperations(t *testing.T, core *Core, store *databas
 	)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `CREATE UNIQUE INDEX IF NOT EXISTS uniq_runtime_operation_key ON _operations(workspace_id,system_purpose,owner,kind,idempotency_key)`); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `CREATE UNIQUE INDEX IF NOT EXISTS uniq_runtime_operation_key ON _operations(tenant_id,system_purpose,owner,kind,idempotency_key)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE IF NOT EXISTS _operation_controls (

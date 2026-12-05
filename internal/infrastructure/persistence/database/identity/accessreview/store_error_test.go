@@ -8,7 +8,7 @@ import (
 )
 
 func TestNormalizeAccessReviewCreateError(t *testing.T) {
-	duplicate := errors.New("UNIQUE constraint failed: _identity_access_reviews.workspace_id, _identity_access_reviews.id")
+	duplicate := errors.New("UNIQUE constraint failed: _identity_access_reviews.tenant_id, _identity_access_reviews.id")
 	if code := apperror.CodeOf(normalizeAccessReviewCreateError(duplicate)); code != "backend.identity.access_review_exists" {
 		t.Fatalf("duplicate code=%q", code)
 	}

@@ -23,11 +23,11 @@ func (s *IdentityPrincipalDomainService) Resolve(ctx context.Context, userID, ro
 	if userID == "" {
 		return identitymodel.Principal{Known: false}
 	}
-	workspace, err := identitymodel.NewWorkspaceID(requestcontext.WorkspaceID(ctx))
+	tenant, err := identitymodel.NewTenantID(requestcontext.TenantID(ctx))
 	if err != nil {
 		return identitymodel.Principal{UserID: userID, Known: false}
 	}
-	workspaceID := workspace.String()
+	tenantID := tenant.String()
 	if strings.TrimSpace(roleKey) == "" {
 		roleKey = alternateRoleKey
 	}
@@ -39,12 +39,12 @@ func (s *IdentityPrincipalDomainService) Resolve(ctx context.Context, userID, ro
 		roles = s.roles()
 	}
 	if len(roles) == 0 {
-		return identitymodel.Principal{UserID: userID, WorkspaceID: workspaceID, Known: false}
+		return identitymodel.Principal{UserID: userID, TenantID: tenantID, Known: false}
 	}
 	for _, role := range roles {
 		if role.Key == strings.TrimSpace(roleKey) {
-			return identitymodel.Principal{UserID: userID, WorkspaceID: workspaceID, Role: role, Known: true}
+			return identitymodel.Principal{UserID: userID, TenantID: tenantID, Role: role, Known: true}
 		}
 	}
-	return identitymodel.Principal{UserID: userID, WorkspaceID: workspaceID, Known: false}
+	return identitymodel.Principal{UserID: userID, TenantID: tenantID, Known: false}
 }

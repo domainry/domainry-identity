@@ -102,7 +102,7 @@ func TestIdentitySubjectLifecycleRootFileRemainsFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(source)
-	for _, forbidden := range []string{"NewWorkspaceSelectBuilder", "NewWorkspaceUpdateBuilder", "NewWorkspaceDeleteBuilder", ".BeginTx(", ".ExecContext("} {
+	for _, forbidden := range []string{"NewTenantSelectBuilder", "NewTenantUpdateBuilder", "NewTenantDeleteBuilder", ".BeginTx(", ".ExecContext("} {
 		if strings.Contains(text, forbidden) {
 			t.Errorf("Identity subject lifecycle facade owns persistence implementation %q", forbidden)
 		}

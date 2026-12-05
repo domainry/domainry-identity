@@ -92,7 +92,7 @@ func newAuthRouteTestAuthorizer(t *testing.T) *identityapplication.IdentityActio
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog, err := identityapplication.NewIdentityPermissionCatalogApplicationService(&authRoutePermissionRepository{}, registry, "workspace")
+	catalog, err := identityapplication.NewIdentityPermissionCatalogApplicationService(&authRoutePermissionRepository{}, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}

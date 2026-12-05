@@ -35,8 +35,8 @@ func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider
 	if !principal.Known {
 		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindForbidden, "auth.token_required")
 	}
-	if _, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID); err != nil {
-		return authmodel.AuthProviderConfig{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := identitymodel.NewTenantCommandScope(principal.TenantID); err != nil {
+		return authmodel.AuthProviderConfig{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	if !identitycontract.IdentityRoleHasPermissionKey(principal.Role, identitycontract.IdentityActionAuthProvidersSetup) {
 		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindForbidden, "auth.permission_denied")

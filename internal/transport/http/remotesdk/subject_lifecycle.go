@@ -17,8 +17,8 @@ func registerSubjectLifecycleRoutes(registrar RouteRegistrar, binding identitysd
 			if !authorizeRuntimeApplicationCredential(w, r, support, credentials, browserApplications, scope) {
 				return
 			}
-			if request.WorkspaceID != string(scope.WorkspaceID) {
-				support.writeServiceError(w, r, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.workspace_mismatch"})
+			if request.TenantID != string(scope.TenantID) {
+				support.writeServiceError(w, r, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.tenant_mismatch"})
 				return
 			}
 			subjects, ok := binding.(identitysdk.SystemSubjectBinding)
@@ -31,9 +31,9 @@ func registerSubjectLifecycleRoutes(registrar RouteRegistrar, binding identitysd
 			var err error
 			switch operation {
 			case "preview":
-				output, err = subjects.SystemSubjects().PreviewSubject(ctx, request.WorkspaceID, request.SubjectID)
+				output, err = subjects.SystemSubjects().PreviewSubject(ctx, request.TenantID, request.SubjectID)
 			case "export":
-				output, err = subjects.SystemSubjects().ExportSubject(ctx, request.WorkspaceID, request.SubjectID)
+				output, err = subjects.SystemSubjects().ExportSubject(ctx, request.TenantID, request.SubjectID)
 			case "erase":
 				output, err = subjects.SystemSubjects().EraseSubjectForRequest(ctx, request)
 			}

@@ -50,9 +50,9 @@ func (factory *Factory) OpenWithDatabase(ctx context.Context, application identi
 	return factory.open(ctx, application, &handle)
 }
 
-// OpenBootstrapWithDatabase opens only the atomic workspace provisioner. It
-// creates no compatibility Workspace, user, role, credential, browser route,
-// or ordinary Identity Binding before the host commits the first Workspace.
+// OpenBootstrapWithDatabase opens only the atomic tenant provisioner. It
+// creates no compatibility Tenant, user, role, credential, browser route,
+// or ordinary Identity Binding before the host commits the first Tenant.
 func (factory *Factory) OpenBootstrapWithDatabase(ctx context.Context, applicationKey identitysdk.ApplicationKey, handle identitysdk.DatabaseHandle) (identitysdk.BootstrapBinding, error) {
 	if ctx == nil {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassInternal, Code: "identity.context_required"}
@@ -131,7 +131,7 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 	if err := ctx.Err(); err != nil {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.context_unavailable", Cause: err}
 	}
-	if !application.WorkspaceID.Valid() || !application.ApplicationKey.Valid() {
+	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.module_application_scope_required"}
 	}
 	cfg, _, err := loadModuleConfig(factory.Options)
@@ -142,7 +142,7 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 	// authoritative token audience, avoiding a split trust scope between
 	// Runtime IDENTITY_AUDIENCE and module-local environment configuration.
 	cfg.AuthAudience = string(application.ApplicationKey)
-	cfg.IdentityWorkspaceID = string(application.WorkspaceID)
+	cfg.IdentityTenantID = string(application.TenantID)
 	var store *database.IdentityStore
 	if handle == nil {
 		store, err = database.OpenContext(ctx, cfg)
@@ -198,20 +198,20 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 		_ = store.CloseContext(context.Background())
 		return nil, err
 	}
-	var workspaceResolver identitysdk.WorkspaceResolver
+	var tenantResolver identitysdk.TenantResolver
 	if handle != nil {
-		workspaceResolver = handle.WorkspaceResolver
-		if workspaceResolver != nil {
+		tenantResolver = handle.TenantResolver
+		if tenantResolver != nil {
 			cfg.IdentityBrowserApplicationKey = string(application.ApplicationKey)
 		}
 	}
 	identityRuntime, err := identitycomposition.NewWithManifest(ctx, cfg, store, manifest, identitycomposition.Options{
-		WorkspaceResolver:          workspaceResolver,
+		TenantResolver:             tenantResolver,
 		Clock:                      factory.Options.Clock,
 		CredentialEmail:            factory.Options.CredentialEmail,
 		CredentialSetupURL:         factory.Options.CredentialSetupURL,
 		AuthProviderConfigurations: factory.Options.AuthProviderConfigurations,
-		WorkspaceID:                string(application.WorkspaceID),
+		TenantID:                   string(application.TenantID),
 		AuditFactory:               factory.Options.AuditFactory,
 		MetadataFactory:            factory.Options.MetadataFactory,
 	})
@@ -222,18 +222,18 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 	if handle != nil && handle.BusinessProfileResolver != nil {
 		identityRuntime.Identity.UseBusinessProfileResolver(moduleBusinessProfileResolver{resolve: handle.BusinessProfileResolver})
 	}
-	var workspaceUsage *identityapplicationinternal.IdentityWorkspaceUsageApplicationService
-	if handle != nil && handle.WorkspaceIdentityUsageAuthority != nil {
-		if len(handle.WorkspaceIdentityUsageCursorKey) != 32 {
+	var tenantUsage *identityapplicationinternal.IdentityTenantUsageApplicationService
+	if handle != nil && handle.TenantIdentityUsageAuthority != nil {
+		if len(handle.TenantIdentityUsageCursorKey) != 32 {
 			_ = identityRuntime.CloseContext(ctx)
-			return nil, &identitysdk.Error{Class: identitysdk.ErrorClassInternal, Code: "identity.workspace_usage_cursor_key_required"}
+			return nil, &identitysdk.Error{Class: identitysdk.ErrorClassInternal, Code: "identity.tenant_usage_cursor_key_required"}
 		}
-		workspaceUsage = identityapplicationinternal.NewIdentityWorkspaceUsageApplicationService(identityapplicationinternal.IdentityWorkspaceUsageDependencies{
+		tenantUsage = identityapplicationinternal.NewIdentityTenantUsageApplicationService(identityapplicationinternal.IdentityTenantUsageDependencies{
 			ApplicationKey: string(application.ApplicationKey),
-			Authority:      moduleWorkspaceIdentityUsageAuthority{authority: handle.WorkspaceIdentityUsageAuthority},
+			Authority:      moduleTenantIdentityUsageAuthority{authority: handle.TenantIdentityUsageAuthority},
 			Repository:     identityRuntime.IdentityStore,
 			Audit:          identityRuntime.Audit,
-			CursorKey:      append([]byte(nil), handle.WorkspaceIdentityUsageCursorKey...),
+			CursorKey:      append([]byte(nil), handle.TenantIdentityUsageCursorKey...),
 		})
 	}
 	binding := identityRuntime.Binding
@@ -242,8 +242,8 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.module_binding_unavailable"}
 	}
 	var scopedBinding identitysdk.Binding
-	if workspaceResolver != nil {
-		scopedBinding, err = identityapplication.BindWithWorkspaceResolver(binding, application, workspaceResolver)
+	if tenantResolver != nil {
+		scopedBinding, err = identityapplication.BindWithTenantResolver(binding, application, tenantResolver)
 	} else {
 		scopedBinding, err = identityapplication.Bind(binding, application)
 	}
@@ -277,23 +277,23 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 	auditRecorder := moduleAuditRecorder{append: identityRuntime.Audit.AppendAudit}
 	managementAdapter := modulehttptransport.NewAdapter("identity_management", managementServer.Routes(), managementRoutes, auditRecorder)
 	browserBinding := scopedBinding
-	if workspaceResolver != nil {
-		// Browser authentication derives Workspace from credentials and provider
+	if tenantResolver != nil {
+		// Browser authentication derives Tenant from credentials and provider
 		// identities. The application-scoped wrapper expects a caller-supplied
-		// Workspace, so the internal gateway uses the source binding instead.
+		// Tenant, so the internal gateway uses the source binding instead.
 		browserBinding = binding
 	}
 	browserGateway, err := browsergateway.New(browserBinding, browsergateway.Config{
-		ApplicationKey:           application.ApplicationKey,
-		DefaultWorkspaceID:       application.WorkspaceID,
-		RequireExplicitWorkspace: false,
-		ResolvePasswordLoginWorkspace: func(ctx context.Context, login string) (identitysdk.WorkspaceID, bool, error) {
-			workspaceID, found, err := identityRuntime.IdentityStore.GlobalLoginWorkspace(ctx, login)
-			return identitysdk.WorkspaceID(workspaceID), found, err
+		ApplicationKey:        application.ApplicationKey,
+		DefaultTenantID:       application.TenantID,
+		RequireExplicitTenant: false,
+		ResolvePasswordLoginTenant: func(ctx context.Context, login string) (identitysdk.TenantID, bool, error) {
+			tenantID, found, err := identityRuntime.IdentityStore.GlobalLoginTenant(ctx, login)
+			return identitysdk.TenantID(tenantID), found, err
 		},
-		ResolveRefreshSessionWorkspace: func(ctx context.Context, refreshToken string) (identitysdk.WorkspaceID, bool, error) {
-			workspaceID, found, err := identityRuntime.AuthStore.GlobalRefreshTokenWorkspace(ctx, authpolicy.AuthHashRefreshToken(refreshToken))
-			return identitysdk.WorkspaceID(workspaceID), found, err
+		ResolveRefreshSessionTenant: func(ctx context.Context, refreshToken string) (identitysdk.TenantID, bool, error) {
+			tenantID, found, err := identityRuntime.AuthStore.GlobalRefreshTokenTenant(ctx, authpolicy.AuthHashRefreshToken(refreshToken))
+			return identitysdk.TenantID(tenantID), found, err
 		},
 		MaxRequestBodySize: int64(cfg.HTTPPublicMaxJSONBodyBytes),
 		Cookie: browsergateway.CookieConfig{
@@ -377,7 +377,7 @@ func (factory *Factory) open(ctx context.Context, application identitysdk.Applic
 	}
 	return &moduleBinding{
 		Binding: scopedBinding, runtime: identityRuntime, application: application, adapters: adapters,
-		portability: &identityPortabilityDataExchangeProvider{service: portabilityService}, workspaceUsage: workspaceUsage,
+		portability: &identityPortabilityDataExchangeProvider{service: portabilityService}, tenantUsage: tenantUsage,
 		workflowWorkloads: workflowWorkloads, monitoring: monitoringProvider,
 		initialCredentialRotation: initialCredentialRotationPolicyFromConfig(cfg.AuthInitialCredentialRotationRequired),
 	}, nil
@@ -393,7 +393,7 @@ func (recorder moduleAuditRecorder) Record(ctx context.Context, event modulehttp
 		metadata[key] = value
 	}
 	principal := identitymodel.Principal{
-		Known: true, WorkspaceID: event.WorkspaceID, UserID: event.ActorID,
+		Known: true, TenantID: event.TenantID, UserID: event.ActorID,
 		Role: identitymodel.RoleSchema{Key: event.RoleKey},
 	}
 	if value, ok := metadata["request_id"].(string); ok {
@@ -447,8 +447,8 @@ type moduleBusinessProfileResolver struct {
 	resolve identitysdk.BusinessProfileResolver
 }
 
-func (resolver moduleBusinessProfileResolver) ResolveIdentityBusinessProfiles(ctx context.Context, workspaceID, userID string) ([]identityservice.IdentityBusinessProfile, error) {
-	profiles, err := resolver.resolve(ctx, workspaceID, userID)
+func (resolver moduleBusinessProfileResolver) ResolveIdentityBusinessProfiles(ctx context.Context, tenantID, userID string) ([]identityservice.IdentityBusinessProfile, error) {
+	profiles, err := resolver.resolve(ctx, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -465,12 +465,12 @@ type moduleBinding struct {
 	application               identitysdk.ApplicationRef
 	adapters                  []identityhttpapi.Adapter
 	portability               *identityPortabilityDataExchangeProvider
-	workspaceUsage            *identityapplicationinternal.IdentityWorkspaceUsageApplicationService
+	tenantUsage               *identityapplicationinternal.IdentityTenantUsageApplicationService
 	workflowWorkloads         identitysdk.WorkflowWorkloadIdentity
 	monitoring                monitoringmodulehost.Provider
 	bootstrapMu               sync.Mutex
-	bootstrapCredentials      map[string]*workspaceBootstrapPendingCredential
-	bootstrapRoleCatalog      workspaceBootstrapRoleCatalog
+	bootstrapCredentials      map[string]*tenantBootstrapPendingCredential
+	bootstrapRoleCatalog      tenantBootstrapRoleCatalog
 	initialCredentialRotation initialCredentialRotationPolicy
 }
 
@@ -592,7 +592,7 @@ func (binding *moduleBinding) Close(ctx context.Context) error {
 		delete(binding.bootstrapCredentials, receiptID)
 	}
 	binding.bootstrapCredentials = nil
-	binding.bootstrapRoleCatalog = workspaceBootstrapRoleCatalog{}
+	binding.bootstrapRoleCatalog = tenantBootstrapRoleCatalog{}
 	binding.bootstrapMu.Unlock()
 	return binding.runtime.CloseContext(ctx)
 }
@@ -610,7 +610,7 @@ var _ identitysdk.ChallengeAuthenticationBinding = (*moduleBinding)(nil)
 var _ identitysdk.ActionAssuranceBinding = (*moduleBinding)(nil)
 var _ identitysdk.WorkflowWorkloadIdentityBinding = (*moduleBinding)(nil)
 var _ identitysdk.ProjectRoleCatalogPublisher = (*moduleBinding)(nil)
-var _ identitysdk.EmbeddedWorkspaceIdentityUsageBinding = (*moduleBinding)(nil)
+var _ identitysdk.EmbeddedTenantIdentityUsageBinding = (*moduleBinding)(nil)
 var _ identityhttpapi.Provider = (*moduleBinding)(nil)
 var _ actioncontract.Provider = (*moduleBinding)(nil)
 

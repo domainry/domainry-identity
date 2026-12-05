@@ -14,7 +14,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_organization_units": {
 			"id " + types.AutoIncrementBigInt,
 			"organization_unit_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"code " + text + " NOT NULL",
 			"name TEXT NOT NULL",
 			"sibling_key " + identityIndexText + " NOT NULL DEFAULT ''",
@@ -34,7 +34,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_users": {
 			"id " + types.AutoIncrementBigInt,
 			"user_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"name TEXT NOT NULL",
 			"given_name TEXT NOT NULL DEFAULT ''",
 			"middle_name TEXT NOT NULL DEFAULT ''",
@@ -66,7 +66,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_roles": {
 			"id " + types.AutoIncrementBigInt,
 			"role_id " + text + " NOT NULL",
-			"workspace_id " + text,
+			"tenant_id " + text,
 			"scope_type " + text + " NOT NULL",
 			"source_owner " + text + " NOT NULL",
 			"role_key " + text + " NOT NULL",
@@ -80,7 +80,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_role_requests": {
 			"id " + types.AutoIncrementBigInt,
 			"role_request_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"requested_by " + text,
 			"provider " + text,
@@ -96,7 +96,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_user_role_assignments": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"role_id " + text + " NOT NULL",
 			"binding_key " + text,
@@ -116,7 +116,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_workflow_workload_bindings": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"application_key " + text + " NOT NULL",
 			"subject_id " + text + " NOT NULL",
 			"workflow_key " + text + " NOT NULL",
@@ -136,7 +136,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_access_reviews": {
 			"id " + types.AutoIncrementBigInt,
 			"review_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"period_start BIGINT NOT NULL",
 			"period_end BIGINT NOT NULL",
 			"due_at BIGINT NOT NULL",
@@ -148,7 +148,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_access_review_items": {
 			"id " + types.AutoIncrementBigInt,
 			"review_item_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"review_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"role_id " + text + " NOT NULL",
@@ -195,7 +195,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_credentials": {
 			"id " + types.AutoIncrementBigInt,
 			"user_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"password_hash TEXT NOT NULL",
 			"password_updated_at BIGINT NOT NULL",
 			"failed_login_count INTEGER NOT NULL DEFAULT 0",
@@ -207,7 +207,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_auth_refresh_tokens": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"session_id " + text + " NOT NULL",
 			"audience " + text + " NOT NULL DEFAULT ''",
@@ -224,7 +224,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_auth_provider_credentials": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"provider_key " + text + " NOT NULL",
 			"configuration_json TEXT NOT NULL",
 			"secret_envelope TEXT NOT NULL",
@@ -235,7 +235,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_auth_login_transactions": {
 			"id " + types.AutoIncrementBigInt,
 			"state_hash " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"provider_key " + text + " NOT NULL",
 			"subject_key_hash " + text,
 			"challenge_status " + text + " NOT NULL DEFAULT 'active'",
@@ -252,7 +252,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_auth_otp_delivery_limits": {
 			"id " + types.AutoIncrementBigInt,
 			"subject_key_hash " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"provider_key " + text + " NOT NULL",
 			"next_allowed_at BIGINT NOT NULL",
 			"created_at BIGINT NOT NULL",
@@ -261,7 +261,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_auth_assertion_replays": {
 			"id " + types.AutoIncrementBigInt,
 			"replay_hash " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"provider_key " + text + " NOT NULL",
 			"expires_at BIGINT NOT NULL",
 			"created_at BIGINT NOT NULL",
@@ -269,7 +269,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_auth_authorization_codes": {
 			"id " + types.AutoIncrementBigInt,
 			"code_hash " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"application_key " + text + " NOT NULL",
 			"session_json TEXT NOT NULL",
 			"redirect_url TEXT NOT NULL",
@@ -282,7 +282,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_external_accounts": {
 			"id " + types.AutoIncrementBigInt,
 			"external_account_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"provider " + text + " NOT NULL",
 			"provider_subject " + text + " NOT NULL",
@@ -298,7 +298,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		"_identity_mfa_factors": {
 			"id " + types.AutoIncrementBigInt,
 			"mfa_factor_id " + text + " NOT NULL",
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"factor_type " + text + " NOT NULL",
 			"label TEXT",
@@ -316,7 +316,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_profile_bindings": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + identityIndexText + " NOT NULL",
+			"tenant_id " + identityIndexText + " NOT NULL",
 			"binding_key " + identityIndexText + " NOT NULL",
 			"object_key " + identityIndexText + " NOT NULL",
 			"profile_id " + identityIndexText + " NOT NULL",
@@ -330,7 +330,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_scim_users": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"external_id " + text,
 			"user_name " + text + " NOT NULL",
@@ -343,7 +343,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_scim_groups": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"group_id " + text + " NOT NULL",
 			"external_id " + text,
 			"display_name TEXT NOT NULL",
@@ -354,7 +354,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		},
 		"_identity_scim_group_members": {
 			"id " + types.AutoIncrementBigInt,
-			"workspace_id " + text + " NOT NULL",
+			"tenant_id " + text + " NOT NULL",
 			"group_id " + text + " NOT NULL",
 			"user_id " + text + " NOT NULL",
 			"created_at BIGINT NOT NULL",
@@ -371,22 +371,22 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 	if err := ensureIdentityGlobalLoginNames(ctx, s); err != nil {
 		return err
 	}
-	if err := s.CreateIndexIfMissing(ctx, "_identity_organization_units", "idx_identity_organization_unit_type_page", false, "workspace_id", "node_type", "id"); err != nil {
+	if err := s.CreateIndexIfMissing(ctx, "_identity_organization_units", "idx_identity_organization_unit_type_page", false, "tenant_id", "node_type", "id"); err != nil {
 		return fmt.Errorf("create Identity organization unit type page index: %w", err)
 	}
-	if err := s.CreateIndexIfMissing(ctx, "_identity_users", "idx_identity_users_workspace_usage", false, "workspace_id", "account_type", "status"); err != nil {
-		return fmt.Errorf("create Identity Workspace usage index: %w", err)
+	if err := s.CreateIndexIfMissing(ctx, "_identity_users", "idx_identity_users_tenant_usage", false, "tenant_id", "account_type", "status"); err != nil {
+		return fmt.Errorf("create Identity Tenant usage index: %w", err)
 	}
-	if err := s.CreateIndexIfMissing(ctx, "_identity_users", "idx_identity_users_workspace_active_role_usage", false, "workspace_id", "account_type", "status", "id"); err != nil {
-		return fmt.Errorf("create active human Identity Workspace role usage user index: %w", err)
+	if err := s.CreateIndexIfMissing(ctx, "_identity_users", "idx_identity_users_tenant_active_role_usage", false, "tenant_id", "account_type", "status", "id"); err != nil {
+		return fmt.Errorf("create active human Identity Tenant role usage user index: %w", err)
 	}
-	if err := s.CreateIndexIfMissing(ctx, "_identity_user_role_assignments", "idx_identity_user_roles_workspace_active_usage", false, "workspace_id", "status", "user_id"); err != nil {
-		return fmt.Errorf("create active human Identity Workspace role usage assignment index: %w", err)
+	if err := s.CreateIndexIfMissing(ctx, "_identity_user_role_assignments", "idx_identity_user_roles_tenant_active_usage", false, "tenant_id", "status", "user_id"); err != nil {
+		return fmt.Errorf("create active human Identity Tenant role usage assignment index: %w", err)
 	}
-	if err := s.CreateIndexIfMissing(ctx, "_identity_workflow_workload_bindings", "idx_identity_workflow_workload_release", false, "workspace_id", "application_key", "release_digest", "status"); err != nil {
+	if err := s.CreateIndexIfMissing(ctx, "_identity_workflow_workload_bindings", "idx_identity_workflow_workload_release", false, "tenant_id", "application_key", "release_digest", "status"); err != nil {
 		return fmt.Errorf("create Identity workflow workload release index: %w", err)
 	}
-	if err := s.CreateIndexIfMissing(ctx, "_identity_access_review_items", "uniq_identity_access_review_assignment", true, "workspace_id", "review_id", "user_id", "role_id"); err != nil {
+	if err := s.CreateIndexIfMissing(ctx, "_identity_access_review_items", "uniq_identity_access_review_assignment", true, "tenant_id", "review_id", "user_id", "role_id"); err != nil {
 		return fmt.Errorf("create identity access review item unique index: %w", err)
 	}
 	for _, index := range []struct {
@@ -394,29 +394,29 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		name    string
 		columns []string
 	}{
-		{table: "_identity_organization_units", name: "idx_identity_organization_units_parent", columns: []string{"workspace_id", "parent_id"}},
-		{table: "_identity_users", name: "idx_identity_users_organization_unit", columns: []string{"workspace_id", "org_id"}},
-		{table: "_identity_users", name: "idx_identity_users_support_organization_unit", columns: []string{"workspace_id", "support_org_id"}},
-		{table: "_identity_users", name: "idx_identity_users_manager", columns: []string{"workspace_id", "manager_user_id"}},
-		{table: "_identity_users", name: "idx_identity_users_reporting_path", columns: []string{"workspace_id", "reporting_path"}},
-		{table: "_identity_user_role_assignments", name: "idx_identity_user_roles_user", columns: []string{"workspace_id", "user_id"}},
-		{table: "_identity_user_role_assignments", name: "idx_identity_user_roles_role", columns: []string{"workspace_id", "role_id"}},
-		{table: "_identity_roles", name: "idx_identity_roles_scope", columns: []string{"scope_type", "workspace_id", "role_key"}},
+		{table: "_identity_organization_units", name: "idx_identity_organization_units_parent", columns: []string{"tenant_id", "parent_id"}},
+		{table: "_identity_users", name: "idx_identity_users_organization_unit", columns: []string{"tenant_id", "org_id"}},
+		{table: "_identity_users", name: "idx_identity_users_support_organization_unit", columns: []string{"tenant_id", "support_org_id"}},
+		{table: "_identity_users", name: "idx_identity_users_manager", columns: []string{"tenant_id", "manager_user_id"}},
+		{table: "_identity_users", name: "idx_identity_users_reporting_path", columns: []string{"tenant_id", "reporting_path"}},
+		{table: "_identity_user_role_assignments", name: "idx_identity_user_roles_user", columns: []string{"tenant_id", "user_id"}},
+		{table: "_identity_user_role_assignments", name: "idx_identity_user_roles_role", columns: []string{"tenant_id", "role_id"}},
+		{table: "_identity_roles", name: "idx_identity_roles_scope", columns: []string{"scope_type", "tenant_id", "role_key"}},
 		{table: "_identity_menus", name: "idx_identity_menus_parent", columns: []string{"parent_id"}},
 		{table: "_identity_role_menu_assignments", name: "idx_identity_role_menus_role", columns: []string{"role_id"}},
 		{table: "_identity_role_menu_assignments", name: "idx_identity_role_menus_menu", columns: []string{"menu_id"}},
-		{table: "_identity_auth_refresh_tokens", name: "idx_auth_refresh_tokens_hash", columns: []string{"token_hash", "workspace_id"}},
-		{table: "_identity_auth_refresh_tokens", name: "idx_auth_refresh_tokens_user", columns: []string{"workspace_id", "user_id"}},
-		{table: "_identity_auth_refresh_tokens", name: "idx_auth_refresh_tokens_replaced_by", columns: []string{"workspace_id", "replaced_by_hash"}},
-		{table: "_identity_auth_login_transactions", name: "idx_auth_login_transactions_state", columns: []string{"state_hash", "provider_key", "workspace_id"}},
-		{table: "_identity_auth_login_transactions", name: "idx_auth_login_transactions_subject", columns: []string{"workspace_id", "provider_key", "subject_key_hash", "challenge_status"}},
-		{table: "_identity_auth_assertion_replays", name: "idx_auth_assertion_replays_expiry", columns: []string{"workspace_id", "expires_at"}},
-		{table: "_identity_external_accounts", name: "idx_identity_external_accounts_user", columns: []string{"workspace_id", "user_id"}},
-		{table: "_identity_mfa_factors", name: "idx_identity_mfa_factors_user", columns: []string{"workspace_id", "user_id"}},
-		{table: "_identity_profile_bindings", name: "idx_identity_profile_bindings_user", columns: []string{"workspace_id", "binding_key", "identity_user_id"}},
-		{table: "_identity_scim_users", name: "idx_identity_scim_users_active", columns: []string{"workspace_id", "deleted_at", "id"}},
-		{table: "_identity_scim_groups", name: "idx_identity_scim_groups_active", columns: []string{"workspace_id", "deleted_at", "id"}},
-		{table: "_identity_scim_group_members", name: "idx_identity_scim_group_members_user", columns: []string{"workspace_id", "user_id"}},
+		{table: "_identity_auth_refresh_tokens", name: "idx_auth_refresh_tokens_hash", columns: []string{"token_hash", "tenant_id"}},
+		{table: "_identity_auth_refresh_tokens", name: "idx_auth_refresh_tokens_user", columns: []string{"tenant_id", "user_id"}},
+		{table: "_identity_auth_refresh_tokens", name: "idx_auth_refresh_tokens_replaced_by", columns: []string{"tenant_id", "replaced_by_hash"}},
+		{table: "_identity_auth_login_transactions", name: "idx_auth_login_transactions_state", columns: []string{"state_hash", "provider_key", "tenant_id"}},
+		{table: "_identity_auth_login_transactions", name: "idx_auth_login_transactions_subject", columns: []string{"tenant_id", "provider_key", "subject_key_hash", "challenge_status"}},
+		{table: "_identity_auth_assertion_replays", name: "idx_auth_assertion_replays_expiry", columns: []string{"tenant_id", "expires_at"}},
+		{table: "_identity_external_accounts", name: "idx_identity_external_accounts_user", columns: []string{"tenant_id", "user_id"}},
+		{table: "_identity_mfa_factors", name: "idx_identity_mfa_factors_user", columns: []string{"tenant_id", "user_id"}},
+		{table: "_identity_profile_bindings", name: "idx_identity_profile_bindings_user", columns: []string{"tenant_id", "binding_key", "identity_user_id"}},
+		{table: "_identity_scim_users", name: "idx_identity_scim_users_active", columns: []string{"tenant_id", "deleted_at", "id"}},
+		{table: "_identity_scim_groups", name: "idx_identity_scim_groups_active", columns: []string{"tenant_id", "deleted_at", "id"}},
+		{table: "_identity_scim_group_members", name: "idx_identity_scim_group_members_user", columns: []string{"tenant_id", "user_id"}},
 	} {
 		if err := s.CreateIndexIfMissing(ctx, index.table, index.name, false, index.columns...); err != nil {
 			return fmt.Errorf("create %s: %w", index.name, err)
@@ -427,11 +427,11 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		name    string
 		columns []string
 	}{
-		{table: "_identity_organization_units", name: "uniq_identity_organization_unit_code", columns: []string{"workspace_id", "code"}},
+		{table: "_identity_organization_units", name: "uniq_identity_organization_unit_code", columns: []string{"tenant_id", "code"}},
 		{table: "_identity_organization_units", name: "uniq_identity_organization_unit_id", columns: []string{"organization_unit_id"}},
 		{table: "_identity_users", name: "uniq_identity_user_id", columns: []string{"user_id"}},
 		{table: "_identity_roles", name: "uniq_identity_role_id", columns: []string{"role_id"}},
-		{table: "_identity_roles", name: "uniq_identity_tenant_role_key", columns: []string{"workspace_id", "role_key"}},
+		{table: "_identity_roles", name: "uniq_identity_tenant_role_key", columns: []string{"tenant_id", "role_key"}},
 		{table: "_identity_role_requests", name: "uniq_identity_role_request_id", columns: []string{"role_request_id"}},
 		{table: "_identity_access_reviews", name: "uniq_identity_access_review_id", columns: []string{"review_id"}},
 		{table: "_identity_access_review_items", name: "uniq_identity_access_review_item_id", columns: []string{"review_item_id"}},
@@ -439,24 +439,24 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		{table: "_identity_menus", name: "uniq_identity_menu_key", columns: []string{"menu_key"}},
 		{table: "_identity_external_accounts", name: "uniq_identity_external_account_id", columns: []string{"external_account_id"}},
 		{table: "_identity_mfa_factors", name: "uniq_identity_mfa_factor_id", columns: []string{"mfa_factor_id"}},
-		{table: "_identity_mfa_factors", name: "uniq_identity_mfa_user_provider", columns: []string{"workspace_id", "user_id", "factor_type", "provider"}},
-		{table: "_identity_user_role_assignments", name: "uniq_identity_user_role_assignment", columns: []string{"workspace_id", "user_id", "role_id"}},
-		{table: "_identity_workflow_workload_bindings", name: "uniq_identity_workflow_workload", columns: []string{"workspace_id", "application_key", "workflow_key"}},
+		{table: "_identity_mfa_factors", name: "uniq_identity_mfa_user_provider", columns: []string{"tenant_id", "user_id", "factor_type", "provider"}},
+		{table: "_identity_user_role_assignments", name: "uniq_identity_user_role_assignment", columns: []string{"tenant_id", "user_id", "role_id"}},
+		{table: "_identity_workflow_workload_bindings", name: "uniq_identity_workflow_workload", columns: []string{"tenant_id", "application_key", "workflow_key"}},
 		{table: "_identity_role_menu_assignments", name: "uniq_identity_role_menu_assignment", columns: []string{"role_id", "menu_id"}},
-		{table: "_identity_credentials", name: "uniq_identity_credential_user", columns: []string{"workspace_id", "user_id"}},
-		{table: "_identity_auth_refresh_tokens", name: "uniq_identity_auth_refresh_token", columns: []string{"workspace_id", "token_hash"}},
-		{table: "_identity_auth_provider_credentials", name: "uniq_identity_auth_provider_credential", columns: []string{"workspace_id", "provider_key"}},
-		{table: "_identity_auth_login_transactions", name: "uniq_identity_auth_login_transaction", columns: []string{"workspace_id", "state_hash"}},
-		{table: "_identity_auth_otp_delivery_limits", name: "uniq_identity_auth_otp_delivery_limit", columns: []string{"workspace_id", "subject_key_hash"}},
-		{table: "_identity_auth_assertion_replays", name: "uniq_identity_auth_assertion_replay", columns: []string{"workspace_id", "replay_hash"}},
-		{table: "_identity_auth_authorization_codes", name: "uniq_identity_auth_authorization_code", columns: []string{"workspace_id", "code_hash"}},
-		{table: "_identity_organization_units", name: "uniq_identity_organization_unit_sibling_name", columns: []string{"workspace_id", "sibling_key"}},
-		{table: "_identity_profile_bindings", name: "uniq_identity_profile_binding_profile", columns: []string{"workspace_id", "object_key", "profile_id"}},
-		{table: "_identity_profile_bindings", name: "uniq_identity_profile_binding_user", columns: []string{"workspace_id", "binding_key", "identity_user_id"}},
-		{table: "_identity_scim_users", name: "uniq_identity_scim_user", columns: []string{"workspace_id", "user_id"}},
-		{table: "_identity_scim_users", name: "uniq_identity_scim_user_name", columns: []string{"workspace_id", "user_name_key"}},
-		{table: "_identity_scim_groups", name: "uniq_identity_scim_group", columns: []string{"workspace_id", "group_id"}},
-		{table: "_identity_scim_group_members", name: "uniq_identity_scim_group_member", columns: []string{"workspace_id", "group_id", "user_id"}},
+		{table: "_identity_credentials", name: "uniq_identity_credential_user", columns: []string{"tenant_id", "user_id"}},
+		{table: "_identity_auth_refresh_tokens", name: "uniq_identity_auth_refresh_token", columns: []string{"tenant_id", "token_hash"}},
+		{table: "_identity_auth_provider_credentials", name: "uniq_identity_auth_provider_credential", columns: []string{"tenant_id", "provider_key"}},
+		{table: "_identity_auth_login_transactions", name: "uniq_identity_auth_login_transaction", columns: []string{"tenant_id", "state_hash"}},
+		{table: "_identity_auth_otp_delivery_limits", name: "uniq_identity_auth_otp_delivery_limit", columns: []string{"tenant_id", "subject_key_hash"}},
+		{table: "_identity_auth_assertion_replays", name: "uniq_identity_auth_assertion_replay", columns: []string{"tenant_id", "replay_hash"}},
+		{table: "_identity_auth_authorization_codes", name: "uniq_identity_auth_authorization_code", columns: []string{"tenant_id", "code_hash"}},
+		{table: "_identity_organization_units", name: "uniq_identity_organization_unit_sibling_name", columns: []string{"tenant_id", "sibling_key"}},
+		{table: "_identity_profile_bindings", name: "uniq_identity_profile_binding_profile", columns: []string{"tenant_id", "object_key", "profile_id"}},
+		{table: "_identity_profile_bindings", name: "uniq_identity_profile_binding_user", columns: []string{"tenant_id", "binding_key", "identity_user_id"}},
+		{table: "_identity_scim_users", name: "uniq_identity_scim_user", columns: []string{"tenant_id", "user_id"}},
+		{table: "_identity_scim_users", name: "uniq_identity_scim_user_name", columns: []string{"tenant_id", "user_name_key"}},
+		{table: "_identity_scim_groups", name: "uniq_identity_scim_group", columns: []string{"tenant_id", "group_id"}},
+		{table: "_identity_scim_group_members", name: "uniq_identity_scim_group_member", columns: []string{"tenant_id", "group_id", "user_id"}},
 	} {
 		if err := s.CreateIndexIfMissing(ctx, index.table, index.name, true, index.columns...); err != nil {
 			return fmt.Errorf("create %s: %w", index.name, err)

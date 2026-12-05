@@ -93,8 +93,8 @@ func writeIdentityOperationHeaders(w http.ResponseWriter, result identityAuthori
 }
 
 func identityAuthoringScopeAllowed(principal identitymodel.Principal) error {
-	if !principal.Known || strings.TrimSpace(principal.WorkspaceID) == "" {
-		return apperror.New(apperror.KindBadRequest, "backend.workspace_scope_required", nil, nil)
+	if !principal.Known || strings.TrimSpace(principal.TenantID) == "" {
+		return apperror.New(apperror.KindBadRequest, "backend.tenant_scope_required", nil, nil)
 	}
 	return nil
 }

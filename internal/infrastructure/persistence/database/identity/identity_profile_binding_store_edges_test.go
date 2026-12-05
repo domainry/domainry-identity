@@ -23,11 +23,11 @@ func profileBindingOperationRow(fingerprint, resultJSON string) []driver.Value {
 	return []driver.Value{int64(1), "receipt", "profile", fingerprint, "actor", resultJSON, int64(1_700_000_000_000), "succeeded"}
 }
 
-const profileBindingReceiptJSON = `{"operation_id":"receipt","workspace_id":"workspace","binding_key":"member","object_key":"member_profile","profile_id":"profile","operation":"invite","idempotency_key":"key","request_fingerprint":"fingerprint","binding":{"status":"invited","created_at":1700000000000,"updated_at":1700000000000},"created_at":1700000000000}`
+const profileBindingReceiptJSON = `{"operation_id":"receipt","tenant_id":"tenant","binding_key":"member","object_key":"member_profile","profile_id":"profile","operation":"invite","idempotency_key":"key","request_fingerprint":"fingerprint","binding":{"status":"invited","created_at":1700000000000,"updated_at":1700000000000},"created_at":1700000000000}`
 
 func validProfileBindingMutation(operation identitymodel.IdentityProfileBindingOperation) identitymodel.IdentityProfileBindingMutation {
 	return identitymodel.IdentityProfileBindingMutation{
-		WorkspaceID: "workspace", BindingKey: "member", ObjectKey: "member_profile", ProfileID: "profile",
+		TenantID: "tenant", BindingKey: "member", ObjectKey: "member_profile", ProfileID: "profile",
 		IdentityField: "identity_user_id", Operation: operation, IdempotencyKey: "key",
 		RequestFingerprint: "fingerprint", ExpectedVersion: 0, ActorID: "actor",
 	}
@@ -61,14 +61,14 @@ func TestIdentityProfileBindingStoreUnavailableAndLookupEdges(t *testing.T) {
 		t.Fatal("empty mutation store")
 	}
 
-	bindingColumns := []string{"workspace_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at"}
-	bindingRow := []driver.Value{"workspace", "member", "member_profile", "profile", "user", "active", "", "", int64(1), int64(1), int64(2)}
+	bindingColumns := []string{"tenant_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at"}
+	bindingRow := []driver.Value{"tenant", "member", "member_profile", "profile", "user", "active", "", "", int64(1), int64(1), int64(2)}
 	for _, lookup := range []func(*IdentityProfileBindingStore) (identitymodel.IdentityProfileBinding, bool, error){
 		func(store *IdentityProfileBindingStore) (identitymodel.IdentityProfileBinding, bool, error) {
-			return store.GetIdentityProfileBinding(t.Context(), "workspace", "member_profile", "profile")
+			return store.GetIdentityProfileBinding(t.Context(), "tenant", "member_profile", "profile")
 		},
 		func(store *IdentityProfileBindingStore) (identitymodel.IdentityProfileBinding, bool, error) {
-			return store.GetIdentityProfileBindingByKey(t.Context(), "workspace", "member", "profile")
+			return store.GetIdentityProfileBindingByKey(t.Context(), "tenant", "member", "profile")
 		},
 	} {
 		store, closeDB := scriptedProfileBindingStore(&identitySQLState{})
@@ -93,14 +93,14 @@ func TestIdentityProfileBindingStoreUnavailableAndLookupEdges(t *testing.T) {
 }
 
 func TestIdentityRoleBindingActiveEdges(t *testing.T) {
-	columns := []string{"workspace_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at"}
+	columns := []string{"tenant_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at"}
 	for _, row := range [][]driver.Value{
-		{"workspace", "member", "member_profile", "profile", " user ", "active", "", "", int64(1), int64(0), int64(0)},
-		{"workspace", "member", "member_profile", "profile", "other", "active", "", "", int64(1), int64(0), int64(0)},
-		{"workspace", "member", "member_profile", "profile", "user", "unlinked", "", "", int64(1), int64(0), int64(0)},
+		{"tenant", "member", "member_profile", "profile", " user ", "active", "", "", int64(1), int64(0), int64(0)},
+		{"tenant", "member", "member_profile", "profile", "other", "active", "", "", int64(1), int64(0), int64(0)},
+		{"tenant", "member", "member_profile", "profile", "user", "unlinked", "", "", int64(1), int64(0), int64(0)},
 	} {
 		store, closeDB := scriptedProfileBindingStore(&identitySQLState{querySteps: []identitySQLQueryStep{{columns: columns, rows: [][]driver.Value{row}}}})
-		active, err := store.IdentityRoleBindingActive(t.Context(), "workspace", " member ", " profile ", "user")
+		active, err := store.IdentityRoleBindingActive(t.Context(), "tenant", " member ", " profile ", "user")
 		want := row[4] == " user "
 		if err != nil || active != want {
 			t.Fatalf("active=%v want=%v err=%v", active, want, err)
@@ -108,12 +108,12 @@ func TestIdentityRoleBindingActiveEdges(t *testing.T) {
 		closeDB()
 	}
 	store, closeDB := scriptedProfileBindingStore(&identitySQLState{})
-	if active, err := store.IdentityRoleBindingActive(t.Context(), "workspace", "member", "profile", "user"); err != nil || active {
+	if active, err := store.IdentityRoleBindingActive(t.Context(), "tenant", "member", "profile", "user"); err != nil || active {
 		t.Fatalf("missing binding active=%v err=%v", active, err)
 	}
 	closeDB()
 	store, closeDB = scriptedProfileBindingStore(&identitySQLState{queryFailAt: 1, failure: errProfileBindingSQL})
-	if active, err := store.IdentityRoleBindingActive(t.Context(), "workspace", "member", "profile", "user"); err != errProfileBindingSQL || active {
+	if active, err := store.IdentityRoleBindingActive(t.Context(), "tenant", "member", "profile", "user"); err != errProfileBindingSQL || active {
 		t.Fatalf("failed binding query active=%v err=%v", active, err)
 	}
 	closeDB()
@@ -224,10 +224,10 @@ func TestIdentityProfileBindingMutationLoadAndVersionEdges(t *testing.T) {
 	}
 	closeDB()
 
-	bindingColumns := []string{"workspace_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at"}
+	bindingColumns := []string{"tenant_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at"}
 	store, closeDB = scriptedProfileBindingStore(&identitySQLState{querySteps: []identitySQLQueryStep{
 		{}, {columns: []string{"identity_user_id"}, rows: [][]driver.Value{{""}}},
-		{columns: bindingColumns, rows: [][]driver.Value{{"workspace", "member", "member_profile", "profile", "", "invited", "", "", int64(2), int64(1), int64(2)}}},
+		{columns: bindingColumns, rows: [][]driver.Value{{"tenant", "member", "member_profile", "profile", "", "invited", "", "", int64(2), int64(1), int64(2)}}},
 	}})
 	if _, err := store.ExecuteIdentityProfileBindingMutation(t.Context(), mutation); apperror.CodeOf(err) != "backend.identity.profile_binding_version_conflict" {
 		t.Fatalf("version error=%v", err)
@@ -285,7 +285,7 @@ func TestIdentityProfileBindingTransitionAndValidationEdges(t *testing.T) {
 
 	base := validProfileBindingMutation(identitymodel.IdentityProfileBindingInvite)
 	invalid := []identitymodel.IdentityProfileBindingMutation{
-		func() identitymodel.IdentityProfileBindingMutation { m := base; m.WorkspaceID = ""; return m }(),
+		func() identitymodel.IdentityProfileBindingMutation { m := base; m.TenantID = ""; return m }(),
 		func() identitymodel.IdentityProfileBindingMutation { m := base; m.BindingKey = ""; return m }(),
 		func() identitymodel.IdentityProfileBindingMutation { m := base; m.ObjectKey = ""; return m }(),
 		func() identitymodel.IdentityProfileBindingMutation { m := base; m.ProfileID = ""; return m }(),
@@ -338,21 +338,21 @@ func TestIdentityProfileBindingWriteAndEventFailureHelpers(t *testing.T) {
 		}
 	}
 	store, closeDB := scriptedProfileBindingStore(&identitySQLState{queryFailAt: 1, failure: errProfileBindingSQL})
-	if _, err := store.ListIdentityProfileBindingEvents(t.Context(), "workspace", "object", "profile"); err == nil {
+	if _, err := store.ListIdentityProfileBindingEvents(t.Context(), "tenant", "object", "profile"); err == nil {
 		t.Fatal("event query failure ignored")
 	}
 	closeDB()
 	store, closeDB = scriptedProfileBindingStore(&identitySQLState{querySteps: []identitySQLQueryStep{{
 		columns: []string{"only"}, rows: [][]driver.Value{{"value"}},
 	}}})
-	if _, err := store.ListIdentityProfileBindingEvents(t.Context(), "workspace", "object", "profile"); err == nil {
+	if _, err := store.ListIdentityProfileBindingEvents(t.Context(), "tenant", "object", "profile"); err == nil {
 		t.Fatal("event scan failure ignored")
 	}
 	closeDB()
 	store, closeDB = scriptedProfileBindingStore(&identitySQLState{querySteps: []identitySQLQueryStep{{
 		columns: []string{"id"}, nextErr: errProfileBindingSQL,
 	}}})
-	if _, err := store.ListIdentityProfileBindingEvents(t.Context(), "workspace", "object", "profile"); err == nil {
+	if _, err := store.ListIdentityProfileBindingEvents(t.Context(), "tenant", "object", "profile"); err == nil {
 		t.Fatal("event iteration failure ignored")
 	}
 	closeDB()

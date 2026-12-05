@@ -19,14 +19,14 @@ func TestIdentityServiceValidatesPermissionsAndComputesEffectiveKeys(t *testing.
 	service, _ := identitybusiness.NewIdentityDomainService(repo, []identitymodel.IdentityPermissionDefinition{
 		currentPermission("crm.customer.view", "crm.customer", "view"),
 		currentPermission("crm.customer.edit", "crm.customer", "edit"),
-	}).ForWorkspace("workspace-primary")
+	}).ForTenant("tenant-primary")
 	if err := service.UpsertOrganizationUnit(t.Context(), identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "company", Code: "company", NodeType: identitymodel.IdentityOrganizationUnitType("department"), Name: "Company", Path: "/company"}); err != nil {
 		t.Fatalf("upsert company organizationUnit: %v", err)
 	}
 	if err := service.UpsertUser(t.Context(), identitymodel.IdentityUser{UserID: "u-admin", Name: "Admin", Email: "admin@example.com"}); err != nil {
 		t.Fatalf("upsert user: %v", err)
 	}
-	seedIdentityProjectionRole(t, repo, "workspace-primary", identitymodel.IdentityRole{RoleID: "r-admin", Key: "admin", Label: "Admin"})
+	seedIdentityProjectionRole(t, repo, "tenant-primary", identitymodel.IdentityRole{RoleID: "r-admin", Key: "admin", Label: "Admin"})
 	if err := service.AssignUserRole(t.Context(), identitymodel.IdentityUserRoleAssignment{UserID: "u-admin", RoleID: "r-admin"}); err != nil {
 		t.Fatalf("assign role: %v", err)
 	}
@@ -78,8 +78,8 @@ func TestIdentityServiceValidatesPermissionsAndComputesEffectiveKeys(t *testing.
 	if err := service.UpsertUser(t.Context(), identitymodel.IdentityUser{UserID: "u-temp", Name: "Temp", Email: "temp@example.com"}); err != nil {
 		t.Fatalf("upsert temporary user: %v", err)
 	}
-	seedIdentityProjectionRole(t, repo, "workspace-primary", identitymodel.IdentityRole{RoleID: "r-temp-active", Key: "temp_active", Label: "Temporary Active"})
-	seedIdentityProjectionRole(t, repo, "workspace-primary", identitymodel.IdentityRole{RoleID: "r-temp-expired", Key: "temp_expired", Label: "Temporary Expired"})
+	seedIdentityProjectionRole(t, repo, "tenant-primary", identitymodel.IdentityRole{RoleID: "r-temp-active", Key: "temp_active", Label: "Temporary Active"})
+	seedIdentityProjectionRole(t, repo, "tenant-primary", identitymodel.IdentityRole{RoleID: "r-temp-expired", Key: "temp_expired", Label: "Temporary Expired"})
 	service.ReplaceRoleDefinitions([]identitymodel.RoleSchema{
 		{Key: "admin", Name: "Admin", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "crm.customer.edit", "crm.customer.view")},
 		{Key: "temp_active", Name: "Temporary Active", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "crm.customer.view")},
@@ -140,7 +140,7 @@ func TestIdentityServiceValidatesPermissionsAndComputesEffectiveKeys(t *testing.
 
 func TestIdentityServiceRejectsDuplicateMenuKeys(t *testing.T) {
 	repo := identitypersistence.NewMemoryIdentityStore()
-	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForWorkspace("workspace-primary")
+	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForTenant("tenant-primary")
 	if err := service.UpsertMenu(t.Context(), identitymodel.IdentityMenu{MenuID: "menu-a", SourceOwner: "application:test", Key: "org_users", Label: "Users"}); err != nil {
 		t.Fatalf("upsert first menu: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestIdentityServiceRejectsDuplicateMenuKeys(t *testing.T) {
 
 func TestIdentityServiceValidatesMenuHierarchy(t *testing.T) {
 	repo := identitypersistence.NewMemoryIdentityStore()
-	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForWorkspace("workspace-primary")
+	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForTenant("tenant-primary")
 	if err := service.UpsertMenu(t.Context(), identitymodel.IdentityMenu{MenuID: "root", SourceOwner: "application:test", Key: "root", Label: "Root"}); err != nil {
 		t.Fatalf("upsert root menu: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestIdentityServiceValidatesMenuHierarchy(t *testing.T) {
 
 func TestIdentityServiceRejectsDuplicateUserEmails(t *testing.T) {
 	repo := identitypersistence.NewMemoryIdentityStore()
-	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForWorkspace("workspace-primary")
+	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForTenant("tenant-primary")
 	if err := service.UpsertUser(t.Context(), identitymodel.IdentityUser{UserID: "user-a", Name: "A", Email: "Person@Example.com"}); err != nil {
 		t.Fatalf("upsert first user: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestIdentityServiceRejectsDuplicateUserEmails(t *testing.T) {
 
 func TestIdentityServiceRejectsMissingAndDuplicateSiblingOrganizationUnitNames(t *testing.T) {
 	repo := identitypersistence.NewMemoryIdentityStore()
-	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForWorkspace("workspace-primary")
+	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForTenant("tenant-primary")
 	if err := service.UpsertOrganizationUnit(t.Context(), identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "root-a", Code: "root-a", NodeType: identitymodel.IdentityOrganizationUnitType("department"), Name: "Company"}); err != nil {
 		t.Fatalf("upsert first root organizationUnit: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestIdentityServiceRejectsMissingAndDuplicateSiblingOrganizationUnitNames(t
 
 func TestIdentityServiceKeepsOrganizationUnitSortOrder(t *testing.T) {
 	repo := identitypersistence.NewMemoryIdentityStore()
-	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForWorkspace("workspace-primary")
+	service, _ := identitybusiness.NewIdentityDomainService(repo, nil).ForTenant("tenant-primary")
 	if err := service.UpsertOrganizationUnit(t.Context(), identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "later", Code: "later", NodeType: identitymodel.IdentityOrganizationUnitType("department"), Name: "Later", SortOrder: 20}); err != nil {
 		t.Fatalf("upsert later organizationUnit: %v", err)
 	}

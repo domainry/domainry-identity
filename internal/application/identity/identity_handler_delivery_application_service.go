@@ -29,7 +29,7 @@ type IdentityHandlerDeliveryAuthenticator interface {
 
 type IdentityHandlerDeliveryApplicationRegistry interface {
 	Registered(context.Context, string) (bool, error)
-	WorkspaceID() string
+	TenantID() string
 }
 
 type IdentityHandlerProfileBindingRequest struct {
@@ -89,7 +89,7 @@ type IdentityHandlerBoundIdentity struct {
 }
 
 type IdentityHandlerDeliveryDependencies struct {
-	WorkspaceID     string
+	TenantID        string
 	Authentication  IdentityHandlerDeliveryAuthenticator
 	Applications    IdentityHandlerDeliveryApplicationRegistry
 	Identity        *IdentityApplicationService
@@ -144,7 +144,7 @@ func (s *IdentityHandlerDeliveryApplicationService) ResolveBoundIdentity(ctx con
 			return IdentityHandlerBoundIdentity{}, handlerDeliveryError(apperror.KindBadRequest, "backend.identity.handler_projection_invalid")
 		}
 	}
-	principal, workspaceContext, _, err := s.authorizeHandlerDeliveryActor(ctx, request.AccessToken, request.VerifiedWorkloadPrincipal, request.ApplicationKey)
+	principal, tenantContext, _, err := s.authorizeHandlerDeliveryActor(ctx, request.AccessToken, request.VerifiedWorkloadPrincipal, request.ApplicationKey)
 	if err != nil {
 		return IdentityHandlerBoundIdentity{}, err
 	}
@@ -152,18 +152,18 @@ func (s *IdentityHandlerDeliveryApplicationService) ResolveBoundIdentity(ctx con
 	if !identitycontract.IdentityRoleHasPermissionKey(principal.Role, permissionKey) {
 		return IdentityHandlerBoundIdentity{}, handlerDeliveryError(apperror.KindForbidden, "backend.identity.handler_projection_denied")
 	}
-	user, found, err := s.dependencies.Identity.UserByIDWithinDataScope(workspaceContext, request.UserID, principal, permissionKey)
+	user, found, err := s.dependencies.Identity.UserByIDWithinDataScope(tenantContext, request.UserID, principal, permissionKey)
 	if err != nil {
 		return IdentityHandlerBoundIdentity{}, err
 	}
 	if !found {
 		return IdentityHandlerBoundIdentity{}, handlerDeliveryError(apperror.KindForbidden, "backend.identity.handler_projection_denied")
 	}
-	assignments, err := s.dependencies.Identity.ListUserRoleAssignmentsWithinDataScope(workspaceContext, request.UserID, principal, permissionKey)
+	assignments, err := s.dependencies.Identity.ListUserRoleAssignmentsWithinDataScope(tenantContext, request.UserID, principal, permissionKey)
 	if err != nil {
 		return IdentityHandlerBoundIdentity{}, err
 	}
-	roles, err := s.dependencies.Identity.ListRoles(workspaceContext)
+	roles, err := s.dependencies.Identity.ListRoles(tenantContext)
 	if err != nil {
 		return IdentityHandlerBoundIdentity{}, err
 	}
@@ -185,12 +185,12 @@ func (s *IdentityHandlerDeliveryApplicationService) ResolveBoundIdentity(ctx con
 	roleKeys, _ = canonicalHandlerRoleKeys(roleKeys)
 	targetPrincipal := identitymodel.Principal{}
 	if user.Status == identitymodel.IdentityStatusActive {
-		targetPrincipal, err = s.dependencies.Identity.ResolvePrincipal(workspaceContext, user.UserID)
+		targetPrincipal, err = s.dependencies.Identity.ResolvePrincipal(tenantContext, user.UserID)
 		if err != nil {
 			return IdentityHandlerBoundIdentity{}, err
 		}
 	}
-	profileBinding, err := s.resolveRequestedProfileBinding(workspaceContext, principal.WorkspaceID, user.UserID, request.ProfileBinding)
+	profileBinding, err := s.resolveRequestedProfileBinding(tenantContext, principal.TenantID, user.UserID, request.ProfileBinding)
 	if err != nil {
 		return IdentityHandlerBoundIdentity{}, err
 	}
@@ -204,7 +204,7 @@ func (s *IdentityHandlerDeliveryApplicationService) ResolveBoundIdentity(ctx con
 	}, nil
 }
 
-func (s *IdentityHandlerDeliveryApplicationService) resolveRequestedProfileBinding(ctx context.Context, workspaceID, userID string, selector *IdentityHandlerProfileBindingSelector) (*identitymodel.IdentityProfileBinding, error) {
+func (s *IdentityHandlerDeliveryApplicationService) resolveRequestedProfileBinding(ctx context.Context, tenantID, userID string, selector *IdentityHandlerProfileBindingSelector) (*identitymodel.IdentityProfileBinding, error) {
 	if selector == nil {
 		return nil, nil
 	}
@@ -214,7 +214,7 @@ func (s *IdentityHandlerDeliveryApplicationService) resolveRequestedProfileBindi
 	if _, _, published := s.dependencies.ProfileBindings.profileBindingDefinition(selector.ObjectKey, selector.BindingKey); !published {
 		return nil, handlerDeliveryError(apperror.KindForbidden, "backend.identity.handler_projection_denied")
 	}
-	binding, found, err := s.dependencies.ProfileBindings.CurrentBinding(ctx, workspaceID, selector.ObjectKey, selector.ProfileID)
+	binding, found, err := s.dependencies.ProfileBindings.CurrentBinding(ctx, tenantID, selector.ObjectKey, selector.ProfileID)
 	if err != nil {
 		return nil, err
 	}
@@ -228,13 +228,13 @@ func (s *IdentityHandlerDeliveryApplicationService) resolveRequestedProfileBindi
 }
 
 func (s *IdentityHandlerDeliveryApplicationService) authorizeHandlerDeliveryActor(ctx context.Context, accessToken string, verifiedWorkload *identitymodel.Principal, applicationKey string) (identitymodel.Principal, context.Context, string, error) {
-	workspaceID := strings.TrimSpace(s.dependencies.WorkspaceID)
+	tenantID := strings.TrimSpace(s.dependencies.TenantID)
 	applicationKey = strings.TrimSpace(applicationKey)
-	workspaceContext := requestcontext.WithWorkspaceID(ctx, workspaceID)
+	tenantContext := requestcontext.WithTenantID(ctx, tenantID)
 	var principal identitymodel.Principal
 	if verifiedWorkload != nil {
 		principal = *verifiedWorkload
-		if strings.TrimSpace(accessToken) != "" || applicationKey == "" || !principal.Known || principal.WorkspaceID != workspaceID || strings.TrimSpace(principal.UserID) == "" || strings.TrimSpace(principal.AuthorizationRevision) == "" ||
+		if strings.TrimSpace(accessToken) != "" || applicationKey == "" || !principal.Known || principal.TenantID != tenantID || strings.TrimSpace(principal.UserID) == "" || strings.TrimSpace(principal.AuthorizationRevision) == "" ||
 			principal.Role.Audience != identitymodel.IdentityRoleAudienceService || principal.Role.AssignmentMode != identitymodel.IdentityRoleAssignmentSystemManaged || strings.TrimSpace(principal.Role.Key) == "" {
 			return identitymodel.Principal{}, ctx, "", handlerDeliveryError(apperror.KindForbidden, "backend.identity.handler_delivery_workload_actor_invalid")
 		}
@@ -244,31 +244,31 @@ func (s *IdentityHandlerDeliveryApplicationService) authorizeHandlerDeliveryActo
 			return identitymodel.Principal{}, ctx, "", err
 		}
 		applicationKey = strings.TrimSpace(claims.Audience)
-		if claims.WorkspaceID != workspaceID {
-			return identitymodel.Principal{}, ctx, "", handlerDeliveryError(apperror.KindForbidden, "auth.workspace_mismatch")
+		if claims.TenantID != tenantID {
+			return identitymodel.Principal{}, ctx, "", handlerDeliveryError(apperror.KindForbidden, "auth.tenant_mismatch")
 		}
-		principal, err = s.dependencies.Authentication.PrincipalFromBearer(workspaceContext, "Bearer "+strings.TrimSpace(accessToken), requestcontext.RequestID(ctx))
+		principal, err = s.dependencies.Authentication.PrincipalFromBearer(tenantContext, "Bearer "+strings.TrimSpace(accessToken), requestcontext.RequestID(ctx))
 		if err != nil {
 			return identitymodel.Principal{}, ctx, "", err
 		}
-		if !principal.Known || principal.WorkspaceID != workspaceID || principal.UserID != claims.Subject {
+		if !principal.Known || principal.TenantID != tenantID || principal.UserID != claims.Subject {
 			return identitymodel.Principal{}, ctx, "", handlerDeliveryError(apperror.KindForbidden, "backend.identity.handler_delivery_actor_invalid")
 		}
 		if principal.AuthorizationRevision == "" || principal.AuthorizationRevision != claims.AuthorizationRevision {
 			return identitymodel.Principal{}, ctx, "", handlerDeliveryError(apperror.KindConflict, "auth.authorization_stale")
 		}
 	}
-	if s.dependencies.Applications.WorkspaceID() != workspaceID {
+	if s.dependencies.Applications.TenantID() != tenantID {
 		return identitymodel.Principal{}, ctx, "", handlerDeliveryError(apperror.KindForbidden, "identity.handler_delivery_application_scope_mismatch")
 	}
-	registered, err := s.dependencies.Applications.Registered(workspaceContext, applicationKey)
+	registered, err := s.dependencies.Applications.Registered(tenantContext, applicationKey)
 	if err != nil {
 		return identitymodel.Principal{}, ctx, "", err
 	}
 	if !registered {
 		return identitymodel.Principal{}, ctx, "", handlerDeliveryError(apperror.KindForbidden, "identity.application_not_registered")
 	}
-	return principal, workspaceContext, applicationKey, nil
+	return principal, tenantContext, applicationKey, nil
 }
 
 func (s *IdentityHandlerDeliveryApplicationService) Deliver(ctx context.Context, request IdentityHandlerDeliveryRequest) (identitymodel.IdentityHandlerDeliveryResult, error) {
@@ -296,11 +296,11 @@ func (s *IdentityHandlerDeliveryApplicationService) Deliver(ctx context.Context,
 	} else if request.LoginMode != "" {
 		return identitymodel.IdentityHandlerDeliveryResult{}, handlerDeliveryError(apperror.KindBadRequest, "backend.identity.handler_delivery_login_mode_invalid")
 	}
-	principal, workspaceContext, applicationKey, err := s.authorizeHandlerDeliveryActor(ctx, request.AccessToken, request.VerifiedWorkloadPrincipal, request.ApplicationKey)
+	principal, tenantContext, applicationKey, err := s.authorizeHandlerDeliveryActor(ctx, request.AccessToken, request.VerifiedWorkloadPrincipal, request.ApplicationKey)
 	if err != nil {
 		return identitymodel.IdentityHandlerDeliveryResult{}, err
 	}
-	workspaceID := principal.WorkspaceID
+	tenantID := principal.TenantID
 	permissionKey := handlerDeliveryPermissionForOperation(request.Operation)
 	if !identitycontract.IdentityRoleHasPermissionKey(principal.Role, permissionKey) {
 		return identitymodel.IdentityHandlerDeliveryResult{}, handlerDeliveryError(apperror.KindForbidden, "backend.identity.data_scope_denied")
@@ -317,8 +317,8 @@ func (s *IdentityHandlerDeliveryApplicationService) Deliver(ctx context.Context,
 	}
 	var result identitymodel.IdentityHandlerDeliveryResult
 	initialPassword := ""
-	err = s.dependencies.Transactions.WithinIdentityTransaction(workspaceContext, func(transactionContext context.Context) error {
-		if receipt, found, loadErr := s.dependencies.Repository.GetIdentityHandlerDeliveryReceipt(transactionContext, workspaceID, request.IdempotencyKey); loadErr != nil {
+	err = s.dependencies.Transactions.WithinIdentityTransaction(tenantContext, func(transactionContext context.Context) error {
+		if receipt, found, loadErr := s.dependencies.Repository.GetIdentityHandlerDeliveryReceipt(transactionContext, tenantID, request.IdempotencyKey); loadErr != nil {
 			return loadErr
 		} else if found {
 			if receipt.RequestFingerprint != fingerprint {
@@ -431,7 +431,7 @@ func (s *IdentityHandlerDeliveryApplicationService) prepareMutation(ctx context.
 	}
 
 	mutation := identitymodel.IdentityHandlerDeliveryMutation{
-		WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, IdempotencyKey: request.IdempotencyKey,
+		TenantID: principal.TenantID, ActorID: principal.UserID, IdempotencyKey: request.IdempotencyKey,
 		RequestFingerprint: fingerprint, Operation: request.Operation, User: prepared, RelatedUserUpdates: related,
 		ExpectedVersion: request.ExpectedVersion, DataScope: identitycontract.IdentityPermissionDataScopeFilter(principal, permissionKey),
 		RoleAssignments: assignments, RoleKeys: append([]string(nil), request.RoleKeys...),
@@ -456,7 +456,7 @@ func (s *IdentityHandlerDeliveryApplicationService) prepareMutation(ctx context.
 			return identitymodel.IdentityHandlerDeliveryMutation{}, current, "", handlerDeliveryError(apperror.KindInternal, "backend.identity.profile_binding_unavailable")
 		}
 		profile := request.ProfileBinding
-		currentBinding, bindingFound, loadErr := s.dependencies.ProfileBindings.CurrentBinding(ctx, principal.WorkspaceID, profile.ObjectKey, profile.ProfileID)
+		currentBinding, bindingFound, loadErr := s.dependencies.ProfileBindings.CurrentBinding(ctx, principal.TenantID, profile.ObjectKey, profile.ProfileID)
 		if loadErr != nil {
 			return identitymodel.IdentityHandlerDeliveryMutation{}, current, "", loadErr
 		}
@@ -574,11 +574,11 @@ func handlerDeliveryError(kind apperror.ErrorKind, code string) error {
 	return &apperror.AppError{Kind: kind, Code: code}
 }
 
-// ForWorkspace returns an immutable host-authorized view; callers supply the
+// ForTenant returns an immutable host-authorized view; callers supply the
 // matching source-owned application registry after token verification.
-func (s *IdentityHandlerDeliveryApplicationService) ForWorkspace(workspaceID string, applications IdentityHandlerDeliveryApplicationRegistry) *IdentityHandlerDeliveryApplicationService {
+func (s *IdentityHandlerDeliveryApplicationService) ForTenant(tenantID string, applications IdentityHandlerDeliveryApplicationRegistry) *IdentityHandlerDeliveryApplicationService {
 	clone := *s
-	clone.dependencies.WorkspaceID = workspaceID
+	clone.dependencies.TenantID = tenantID
 	clone.dependencies.Applications = applications
 	return &clone
 }

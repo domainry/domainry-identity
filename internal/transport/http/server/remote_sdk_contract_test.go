@@ -35,12 +35,12 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	cfg.AuthIssuer = issuer
 	cfg.AuthAudience = "domainry-runtime"
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	serviceCredential := "runtime-service-token"
 	notificationCredential := "notification-service-token"
-	cfg.IdentityApplicationServiceCredentials = map[string]string{"workspace-primary/orders-runtime": serviceCredential, "workspace-primary/domainry-notification": notificationCredential}
-	cfg.IdentityApplicationPermissionOwners = map[string][]string{"workspace-primary/orders-runtime": {"application:orders-runtime", "application:other-runtime"}}
-	cfg.IdentityApplicationServicePolicies = map[string][]string{"workspace-primary/orders-runtime": {"audience:domainry-notification", "grant:notification_event.publish"}}
+	cfg.IdentityApplicationServiceCredentials = map[string]string{"tenant-primary/orders-runtime": serviceCredential, "tenant-primary/domainry-notification": notificationCredential}
+	cfg.IdentityApplicationPermissionOwners = map[string][]string{"tenant-primary/orders-runtime": {"application:orders-runtime", "application:other-runtime"}}
+	cfg.IdentityApplicationServicePolicies = map[string][]string{"tenant-primary/orders-runtime": {"audience:domainry-notification", "grant:notification_event.publish"}}
 
 	identityServer, err := httpserver.New(t.Context(), cfg, testServerAssemblyOptions())
 	if err != nil {
@@ -63,7 +63,7 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	unauthorizedRequest.Header.Set("Content-Type", "application/json")
-	unauthorizedRequest.Header.Set("X-Workspace-ID", "workspace-primary")
+	unauthorizedRequest.Header.Set("X-Tenant-ID", "tenant-primary")
 	unauthorizedRequest.Header.Set("X-Domainry-Application-Key", "orders-runtime")
 	unauthorizedResponse, err := testServer.Client().Do(unauthorizedRequest)
 	if err != nil {
@@ -79,7 +79,7 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 	}
 	wrongScopeRequest.Header.Set("Content-Type", "application/json")
 	wrongScopeRequest.Header.Set("Authorization", "Bearer "+serviceCredential)
-	wrongScopeRequest.Header.Set("X-Workspace-ID", "workspace-primary")
+	wrongScopeRequest.Header.Set("X-Tenant-ID", "tenant-primary")
 	wrongScopeRequest.Header.Set("X-Domainry-Application-Key", "notify-runtime")
 	wrongScopeResponse, err := testServer.Client().Do(wrongScopeRequest)
 	if err != nil {
@@ -90,7 +90,7 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 		t.Fatalf("projection endpoint accepted service credential for wrong application, status=%d", wrongScopeResponse.StatusCode)
 	}
 	factory := identityremote.NewFactory(identityremote.Config{
-		Endpoint: testServer.URL, WorkspaceID: "workspace-primary", Issuer: issuer,
+		Endpoint: testServer.URL, TenantID: "tenant-primary", Issuer: issuer,
 		Audience: "orders-runtime", ServiceAccessToken: serviceCredential,
 		HTTPClient: testServer.Client(),
 	})
@@ -102,7 +102,7 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 	if binding.Descriptor().Mode != identity.DeploymentModeSaaS {
 		t.Fatalf("mode=%q", binding.Descriptor().Mode)
 	}
-	ordersApplication := identity.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	ordersApplication := identity.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	if _, err := binding.Applications().Register(t.Context(), identity.ApplicationRegistration{
 		Application: ordersApplication, RedirectURLs: []string{"http://localhost:3100/auth/callback"},
 	}); err != nil {
@@ -198,7 +198,7 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 		t.Fatalf("ordinary user token published permission definitions, status=%d", ordinaryUserResponse.StatusCode)
 	}
 	notificationFactory := identityremote.NewFactory(identityremote.Config{
-		Endpoint: testServer.URL, WorkspaceID: "workspace-primary", Issuer: issuer,
+		Endpoint: testServer.URL, TenantID: "tenant-primary", Issuer: issuer,
 		Audience: "domainry-notification", ServiceAccessToken: notificationCredential,
 		HTTPClient: testServer.Client(),
 	})
@@ -207,7 +207,7 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = notificationBinding.Close(t.Context()) })
-	notificationApplication := identity.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "domainry-notification"}
+	notificationApplication := identity.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "domainry-notification"}
 	if _, err := notificationBinding.Applications().Register(t.Context(), identity.ApplicationRegistration{Application: notificationApplication}); err != nil {
 		t.Fatalf("register notification application: %v", err)
 	}
@@ -236,15 +236,15 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 	t.Cleanup(func() { _ = globalNotificationBinding.Close(t.Context()) })
 	globalResourceServices := globalNotificationBinding.(identity.ApplicationServiceBinding).ApplicationServices()
 	globalPrincipal, err := globalResourceServices.Verify(t.Context(), identity.VerifyApplicationServiceTokenRequest{AccessToken: serviceToken.AccessToken, Grant: grant})
-	if err != nil || globalPrincipal.Application.WorkspaceID != "workspace-primary" || globalPrincipal.SubjectID != "service:orders-runtime" {
+	if err != nil || globalPrincipal.Application.TenantID != "tenant-primary" || globalPrincipal.SubjectID != "service:orders-runtime" {
 		t.Fatalf("global resource service principal=%+v err=%v", globalPrincipal, err)
 	}
 
 	identitycontracttest.Run(t, identitycontracttest.Fixture{
-		Binding: binding, WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime", Login: "admin@example.com", Password: "Domainry@2026",
+		Binding: binding, TenantID: "tenant-primary", ApplicationKey: "orders-runtime", Login: "admin@example.com", Password: "Domainry@2026",
 		Resource: "identity.users", Action: "list", DataAllowed: true,
 	})
-	login, err := binding.Authentication().LoginWithPassword(t.Context(), identity.PasswordLoginRequest{WorkspaceID: "workspace-primary", Login: "admin@example.com", Password: "Domainry@2026"})
+	login, err := binding.Authentication().LoginWithPassword(t.Context(), identity.PasswordLoginRequest{TenantID: "tenant-primary", Login: "admin@example.com", Password: "Domainry@2026"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,11 +256,11 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 	if !ok {
 		t.Fatal("remote subject lifecycle unavailable")
 	}
-	erase := identity.SubjectErasureRequest{WorkspaceID: "workspace-primary", SubjectID: session.User.UserID, RequestID: "erase-http-admin"}
-	if _, err = ownerDB.ExecContext(t.Context(), `INSERT INTO _subject_requests(request_id,workspace_id,request_type,kind,status,subject_id,resolved_identity,updated_at,payload_json) VALUES(?,?,'subject_request','erase','executing',?,?,?,'{}')`, erase.RequestID, erase.WorkspaceID, erase.SubjectID, erase.SubjectID, time.Now().UTC().UnixMilli()); err != nil {
+	erase := identity.SubjectErasureRequest{TenantID: "tenant-primary", SubjectID: session.User.UserID, RequestID: "erase-http-admin"}
+	if _, err = ownerDB.ExecContext(t.Context(), `INSERT INTO _subject_requests(request_id,tenant_id,request_type,kind,status,subject_id,resolved_identity,updated_at,payload_json) VALUES(?,?,'subject_request','erase','executing',?,?,?,'{}')`, erase.RequestID, erase.TenantID, erase.SubjectID, erase.SubjectID, time.Now().UTC().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ownerDB.ExecContext(t.Context(), `INSERT INTO _subject_steps(workspace_id,request_id,owner,operation,payload_json,completed_at) VALUES(?,?,'lifecycle','erase_fence','{}',?)`, erase.WorkspaceID, erase.RequestID, time.Now().UTC().UnixMilli()); err != nil {
+	if _, err = ownerDB.ExecContext(t.Context(), `INSERT INTO _subject_steps(tenant_id,request_id,owner,operation,payload_json,completed_at) VALUES(?,?,'lifecycle','erase_fence','{}',?)`, erase.TenantID, erase.RequestID, time.Now().UTC().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(erase)
@@ -272,7 +272,7 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	userRequest.Header.Set("Content-Type", "application/json")
-	userRequest.Header.Set("X-Domainry-Workspace-ID", "workspace-primary")
+	userRequest.Header.Set("X-Domainry-Tenant-ID", "tenant-primary")
 	userRequest.Header.Set("X-Domainry-Application-Key", "orders-runtime")
 	userRequest.Header.Set("Authorization", "Bearer "+login.AccessToken)
 	userResponse, err := testServer.Client().Do(userRequest)
@@ -284,9 +284,9 @@ func TestRemoteSDKBindingAgainstRealIdentityHTTPServer(t *testing.T) {
 		t.Fatalf("user bearer reached subject erasure: %d", userResponse.StatusCode)
 	}
 	wrong := erase
-	wrong.WorkspaceID = "other-workspace"
+	wrong.TenantID = "other-tenant"
 	if _, err = subjects.SystemSubjects().EraseSubjectForRequest(t.Context(), wrong); err == nil {
-		t.Fatal("remote cross-workspace erasure accepted")
+		t.Fatal("remote cross-tenant erasure accepted")
 	}
 	held := erase
 	held.LegalHolds = json.RawMessage(`[{}]`)

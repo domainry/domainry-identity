@@ -45,7 +45,7 @@ func TestHandlerDeliveryModuleAcceptsRuntimeStagedProfileWithinBoundTransaction(
 
 	cfg := config.FromEnv()
 	cfg.Environment, cfg.DatabaseDriver, cfg.DBPath = "development", "sqlite", filepath.Join(t.TempDir(), "identity.db")
-	cfg.IdentityWorkspaceID, cfg.AuthAudience = "workspace-primary", "runtime-app"
+	cfg.IdentityTenantID, cfg.AuthAudience = "tenant-primary", "runtime-app"
 	cfg.AuthJWTSecret, cfg.AuthDefaultPassword = "handler-delivery-signing-secret", "AdminPassword1!"
 	store, err := database.OpenContext(t.Context(), cfg)
 	if err != nil {
@@ -55,21 +55,21 @@ func TestHandlerDeliveryModuleAcceptsRuntimeStagedProfileWithinBoundTransaction(
 	if err := store.EnsureSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE employee_profile (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, employee_profile_id TEXT NOT NULL UNIQUE, identity_user_id TEXT, employment_status TEXT)`); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE employee_profile (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, employee_profile_id TEXT NOT NULL UNIQUE, identity_user_id TEXT, employment_status TEXT)`); err != nil {
 		t.Fatal(err)
 	}
-	core, err := identitycomposition.NewWithManifest(t.Context(), cfg, store, manifest, testAssemblyOptions(identitycomposition.Options{WorkspaceID: cfg.IdentityWorkspaceID}))
+	core, err := identitycomposition.NewWithManifest(t.Context(), cfg, store, manifest, testAssemblyOptions(identitycomposition.Options{TenantID: cfg.IdentityTenantID}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer core.CloseContext(t.Context())
-	application := identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
+	application := identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
 	binding := &moduleBinding{runtime: core, application: application}
 	installAndBindTestSharedOperations(t, binding, store)
 	if _, err := core.Binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 		t.Fatal(err)
 	}
-	session, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "handler_operator@example.com", Password: cfg.AuthDefaultPassword})
+	session, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "handler_operator@example.com", Password: cfg.AuthDefaultPassword})
 	if err != nil {
 		t.Fatal(err)
 	}

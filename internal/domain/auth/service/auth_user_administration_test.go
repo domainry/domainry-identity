@@ -79,20 +79,20 @@ func TestUserSecurityProfileValidationAndLookupFailures(t *testing.T) {
 
 	t.Run("user required", func(t *testing.T) {
 		auth, _, _ := newUserAdministrationFixture()
-		_, err := auth.UserSecurityProfile(t.Context(), "workspace", " ")
+		_, err := auth.UserSecurityProfile(t.Context(), "tenant", " ")
 		assertAuthErrorCode(t, err, "auth.user_required")
 	})
 
 	t.Run("identity lookup failure", func(t *testing.T) {
 		auth, identities, _ := newUserAdministrationFixture()
 		identities.listUsersErr = fault
-		_, err := auth.UserSecurityProfile(t.Context(), "workspace", "user")
+		_, err := auth.UserSecurityProfile(t.Context(), "tenant", "user")
 		assertAuthCause(t, err, fault)
 	})
 
 	t.Run("identity missing", func(t *testing.T) {
 		auth, _, _ := newUserAdministrationFixture()
-		_, err := auth.UserSecurityProfile(t.Context(), "workspace", "user")
+		_, err := auth.UserSecurityProfile(t.Context(), "tenant", "user")
 		assertAuthErrorCode(t, err, "backend.identity.user_not_found")
 	})
 
@@ -100,7 +100,7 @@ func TestUserSecurityProfileValidationAndLookupFailures(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		repository.getCredentialErr = fault
-		_, err := auth.UserSecurityProfile(t.Context(), "workspace", "user")
+		_, err := auth.UserSecurityProfile(t.Context(), "tenant", "user")
 		assertAuthCause(t, err, fault)
 	})
 
@@ -108,7 +108,7 @@ func TestUserSecurityProfileValidationAndLookupFailures(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		repository.listSessionsErr = fault
-		profile, err := auth.UserSecurityProfile(t.Context(), "workspace", "user")
+		profile, err := auth.UserSecurityProfile(t.Context(), "tenant", "user")
 		assertAuthCause(t, err, fault)
 		if profile.Sessions == nil || profile.ExternalAccounts == nil {
 			t.Fatalf("partial profile collections must be initialized: %#v", profile)
@@ -119,7 +119,7 @@ func TestUserSecurityProfileValidationAndLookupFailures(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		repository.listAccountsErr = fault
-		_, err := auth.UserSecurityProfile(t.Context(), "workspace", "user")
+		_, err := auth.UserSecurityProfile(t.Context(), "tenant", "user")
 		assertAuthCause(t, err, fault)
 	})
 
@@ -127,7 +127,7 @@ func TestUserSecurityProfileValidationAndLookupFailures(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		repository.listMFAErr = fault
-		profile, err := auth.UserSecurityProfile(t.Context(), "workspace", "user")
+		profile, err := auth.UserSecurityProfile(t.Context(), "tenant", "user")
 		assertAuthCause(t, err, fault)
 		if profile.MFAFactors == nil {
 			t.Fatal("partial MFA collection must be initialized")
@@ -154,7 +154,7 @@ func TestUserSecurityProfileProjectsCredentialSessionsAndAccounts(t *testing.T) 
 		{MFAFactorID: "pending-factor", UserID: "user", Type: "webauthn", Status: "pending"},
 	}
 
-	profile, err := auth.UserSecurityProfile(t.Context(), "workspace", " user ")
+	profile, err := auth.UserSecurityProfile(t.Context(), "tenant", " user ")
 	if err != nil {
 		t.Fatalf("profile error = %v", err)
 	}
@@ -195,7 +195,7 @@ func TestMFAFactorAdministration(t *testing.T) {
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				auth, _, _ := newUserAdministrationFixture()
-				assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "workspace", test.userID, test.factor), test.code)
+				assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "tenant", test.userID, test.factor), test.code)
 			})
 		}
 	})
@@ -204,11 +204,11 @@ func TestMFAFactorAdministration(t *testing.T) {
 		auth, identities, _ := newUserAdministrationFixture()
 		factor := identitymodel.IdentityMFAFactor{MFAFactorID: "factor", Type: "webauthn", VerifiedAt: "now"}
 		identities.listUsersErr = fault
-		assertAuthCause(t, auth.RegisterVerifiedMFAFactor(t.Context(), "workspace", "user", factor), fault)
+		assertAuthCause(t, auth.RegisterVerifiedMFAFactor(t.Context(), "tenant", "user", factor), fault)
 		identities.listUsersErr = nil
-		assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "workspace", "user", factor), "backend.identity.user_not_found")
+		assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "tenant", "user", factor), "backend.identity.user_not_found")
 		identities.users = []identitymodel.IdentityUser{{UserID: "user", Status: identitymodel.IdentityStatusDisabled}}
-		assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "workspace", "user", factor), "auth.user_inactive")
+		assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "tenant", "user", factor), "auth.user_inactive")
 	})
 
 	t.Run("register success and persistence failure", func(t *testing.T) {
@@ -216,9 +216,9 @@ func TestMFAFactorAdministration(t *testing.T) {
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		factor := identitymodel.IdentityMFAFactor{MFAFactorID: "factor", Type: "external", Status: "pending", VerifiedAt: "now"}
 		repository.upsertMFAErr = fault
-		assertAuthCause(t, auth.RegisterVerifiedMFAFactor(t.Context(), "workspace", "user", factor), fault)
+		assertAuthCause(t, auth.RegisterVerifiedMFAFactor(t.Context(), "tenant", "user", factor), fault)
 		repository.upsertMFAErr = nil
-		if err := auth.RegisterVerifiedMFAFactor(t.Context(), "workspace", " user ", factor); err != nil {
+		if err := auth.RegisterVerifiedMFAFactor(t.Context(), "tenant", " user ", factor); err != nil {
 			t.Fatal(err)
 		}
 		stored := repository.mfaFactors[0]
@@ -231,28 +231,28 @@ func TestMFAFactorAdministration(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		auth.identityStore = authRepositoryWithoutMFA{AuthRepository: repository}
-		profile, err := auth.UserSecurityProfile(t.Context(), "workspace", "user")
+		profile, err := auth.UserSecurityProfile(t.Context(), "tenant", "user")
 		if err != nil || profile.MFAFactors == nil || profile.MFAEnabled {
 			t.Fatalf("profile=%#v err=%v", profile, err)
 		}
 		factor := identitymodel.IdentityMFAFactor{MFAFactorID: "factor", Type: "totp", VerifiedAt: "now"}
-		assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "workspace", "user", factor), "auth.mfa_unavailable")
-		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "workspace", "user", "factor"), "auth.mfa_unavailable")
+		assertAuthErrorCode(t, auth.RegisterVerifiedMFAFactor(t.Context(), "tenant", "user", factor), "auth.mfa_unavailable")
+		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "tenant", "user", "factor"), "auth.mfa_unavailable")
 	})
 
 	t.Run("revoke boundaries and success", func(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
-		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "workspace", " ", "factor"), "auth.user_required")
-		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "workspace", "user", " "), "auth.mfa_factor_id_required")
+		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "tenant", " ", "factor"), "auth.user_required")
+		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "tenant", "user", " "), "auth.mfa_factor_id_required")
 		identities.listUsersErr = fault
-		assertAuthCause(t, auth.RevokeMFAFactor(t.Context(), "workspace", "user", "factor"), fault)
+		assertAuthCause(t, auth.RevokeMFAFactor(t.Context(), "tenant", "user", "factor"), fault)
 		identities.listUsersErr = nil
-		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "workspace", "user", "factor"), "backend.identity.user_not_found")
+		assertAuthErrorCode(t, auth.RevokeMFAFactor(t.Context(), "tenant", "user", "factor"), "backend.identity.user_not_found")
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		repository.revokeMFAErr = fault
-		assertAuthCause(t, auth.RevokeMFAFactor(t.Context(), "workspace", "user", "factor"), fault)
+		assertAuthCause(t, auth.RevokeMFAFactor(t.Context(), "tenant", "user", "factor"), fault)
 		repository.revokeMFAErr = nil
-		if err := auth.RevokeMFAFactor(t.Context(), "workspace", " user ", " factor "); err != nil {
+		if err := auth.RevokeMFAFactor(t.Context(), "tenant", " user ", " factor "); err != nil {
 			t.Fatal(err)
 		}
 		if repository.revokedUserID != "user" || repository.revokedFactorID != "factor" {
@@ -266,25 +266,25 @@ func TestUnlockUser(t *testing.T) {
 
 	t.Run("user required", func(t *testing.T) {
 		auth, _, _ := newUserAdministrationFixture()
-		assertAuthErrorCode(t, auth.UnlockUser(t.Context(), "workspace", " "), "auth.user_required")
+		assertAuthErrorCode(t, auth.UnlockUser(t.Context(), "tenant", " "), "auth.user_required")
 	})
 
 	t.Run("credential lookup failure", func(t *testing.T) {
 		auth, _, repository := newUserAdministrationFixture()
 		repository.getCredentialErr = fault
-		assertAuthCause(t, auth.UnlockUser(t.Context(), "workspace", "user"), fault)
+		assertAuthCause(t, auth.UnlockUser(t.Context(), "tenant", "user"), fault)
 	})
 
 	t.Run("credential missing", func(t *testing.T) {
 		auth, _, _ := newUserAdministrationFixture()
-		assertAuthErrorCode(t, auth.UnlockUser(t.Context(), "workspace", "user"), "auth.credential_missing")
+		assertAuthErrorCode(t, auth.UnlockUser(t.Context(), "tenant", "user"), "auth.credential_missing")
 	})
 
 	t.Run("credential update failure", func(t *testing.T) {
 		auth, _, repository := newUserAdministrationFixture()
 		repository.credentials = map[string]identitymodel.IdentityCredential{"user": {UserID: "user"}}
 		repository.upsertCredentialErr = fault
-		assertAuthCause(t, auth.UnlockUser(t.Context(), "workspace", "user"), fault)
+		assertAuthCause(t, auth.UnlockUser(t.Context(), "tenant", "user"), fault)
 	})
 
 	t.Run("success", func(t *testing.T) {
@@ -292,7 +292,7 @@ func TestUnlockUser(t *testing.T) {
 		repository.credentials = map[string]identitymodel.IdentityCredential{
 			"user": {UserID: "user", FailedLoginCount: 5, LockedUntil: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)},
 		}
-		if err := auth.UnlockUser(t.Context(), "workspace", " user "); err != nil {
+		if err := auth.UnlockUser(t.Context(), "tenant", " user "); err != nil {
 			t.Fatalf("unlock error = %v", err)
 		}
 		credential := repository.credentials["user"]
@@ -307,7 +307,7 @@ func TestForceLogoutUser(t *testing.T) {
 
 	t.Run("user required", func(t *testing.T) {
 		auth, _, _ := newUserAdministrationFixture()
-		count, err := auth.ForceLogoutUser(t.Context(), "workspace", " ")
+		count, err := auth.ForceLogoutUser(t.Context(), "tenant", " ")
 		if count != 0 {
 			t.Fatalf("revoked count = %d", count)
 		}
@@ -317,13 +317,13 @@ func TestForceLogoutUser(t *testing.T) {
 	t.Run("identity lookup failure", func(t *testing.T) {
 		auth, identities, _ := newUserAdministrationFixture()
 		identities.listUsersErr = fault
-		_, err := auth.ForceLogoutUser(t.Context(), "workspace", "user")
+		_, err := auth.ForceLogoutUser(t.Context(), "tenant", "user")
 		assertAuthCause(t, err, fault)
 	})
 
 	t.Run("identity missing", func(t *testing.T) {
 		auth, _, _ := newUserAdministrationFixture()
-		_, err := auth.ForceLogoutUser(t.Context(), "workspace", "user")
+		_, err := auth.ForceLogoutUser(t.Context(), "tenant", "user")
 		assertAuthErrorCode(t, err, "backend.identity.user_not_found")
 	})
 
@@ -331,7 +331,7 @@ func TestForceLogoutUser(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		repository.revokeUserErr = fault
-		_, err := auth.ForceLogoutUser(t.Context(), "workspace", "user")
+		_, err := auth.ForceLogoutUser(t.Context(), "tenant", "user")
 		assertAuthCause(t, err, fault)
 	})
 
@@ -339,7 +339,7 @@ func TestForceLogoutUser(t *testing.T) {
 		auth, identities, repository := newUserAdministrationFixture()
 		identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
 		repository.refreshTokens = []identitymodel.AuthRefreshToken{{TokenHash: "one"}, {TokenHash: "two"}}
-		count, err := auth.ForceLogoutUser(t.Context(), "workspace", " user ")
+		count, err := auth.ForceLogoutUser(t.Context(), "tenant", " user ")
 		if err != nil || count != 2 {
 			t.Fatalf("force logout: count=%d err=%v", count, err)
 		}

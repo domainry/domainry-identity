@@ -33,8 +33,8 @@ type identityProfileSessionRevoker struct {
 	auth *authapplication.AuthApplicationService
 }
 
-func (r identityProfileSessionRevoker) RevokeIdentityProfileSessions(ctx context.Context, workspaceID, userID, _ string) error {
-	_, err := r.auth.ForceLogoutUser(ctx, workspaceID, userID)
+func (r identityProfileSessionRevoker) RevokeIdentityProfileSessions(ctx context.Context, tenantID, userID, _ string) error {
+	_, err := r.auth.ForceLogoutUser(ctx, tenantID, userID)
 	return err
 }
 
@@ -42,8 +42,8 @@ type identityProfileExternalClaimVerifier struct {
 	store authpersistence.AuthStore
 }
 
-func (v identityProfileExternalClaimVerifier) IdentityUserHasExternalSubject(ctx context.Context, workspaceID, userID, _ string, subject string) (bool, error) {
-	accounts, err := v.store.ListIdentityExternalAccounts(ctx, workspaceID, userID)
+func (v identityProfileExternalClaimVerifier) IdentityUserHasExternalSubject(ctx context.Context, tenantID, userID, _ string, subject string) (bool, error) {
+	accounts, err := v.store.ListIdentityExternalAccounts(ctx, tenantID, userID)
 	if err != nil {
 		return false, err
 	}

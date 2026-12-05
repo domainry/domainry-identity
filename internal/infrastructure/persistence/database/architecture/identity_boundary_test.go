@@ -50,7 +50,7 @@ func TestIdentityPersistenceDoesNotReintroducePlaneRuntimeOwnership(t *testing.T
 	}
 }
 
-func TestIdentityProjectionPaginationRemainsWorkspaceKeysetOnly(t *testing.T) {
+func TestIdentityProjectionPaginationRemainsTenantKeysetOnly(t *testing.T) {
 	_, sourceFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("resolve Identity persistence source root")
@@ -66,7 +66,7 @@ func TestIdentityProjectionPaginationRemainsWorkspaceKeysetOnly(t *testing.T) {
 			t.Fatalf("Identity projection pagination reintroduced forbidden SQL pattern %q", forbidden)
 		}
 	}
-	for _, required := range []string{"NewWorkspaceSelectBuilder", ".FirstPage(", ".NextPage(", "pagination.Boundary", ".FetchLimit()"} {
+	for _, required := range []string{"NewTenantSelectBuilder", ".FirstPage(", ".NextPage(", "pagination.Boundary", ".FetchLimit()"} {
 		if !strings.Contains(text, required) {
 			t.Fatalf("Identity projection pagination lost required keyset boundary %q", required)
 		}

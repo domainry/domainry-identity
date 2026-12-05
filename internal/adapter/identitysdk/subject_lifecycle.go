@@ -23,12 +23,12 @@ func (binding *sdkBinding) SystemSubjects() identitysdk.SystemSubjects {
 
 type sdkSystemSubjects struct{ binding *sdkBinding }
 
-func (adapter sdkSystemSubjects) validate(ctx context.Context, workspaceID, subjectID string) error {
+func (adapter sdkSystemSubjects) validate(ctx context.Context, tenantID, subjectID string) error {
 	if adapter.binding.subjects == nil {
 		return &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.subject_lifecycle_unavailable"}
 	}
-	if !identitysdk.WorkspaceID(workspaceID).Valid() || workspaceID != requestcontext.WorkspaceID(ctx) {
-		return &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.workspace_mismatch"}
+	if !identitysdk.TenantID(tenantID).Valid() || tenantID != requestcontext.TenantID(ctx) {
+		return &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.tenant_mismatch"}
 	}
 	if strings.TrimSpace(subjectID) == "" {
 		return &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.subject_id_invalid"}
@@ -38,20 +38,20 @@ func (adapter sdkSystemSubjects) validate(ctx context.Context, workspaceID, subj
 	}
 	return nil
 }
-func (adapter sdkSystemSubjects) PreviewSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
-	if err := adapter.validate(ctx, workspaceID, subjectID); err != nil {
+func (adapter sdkSystemSubjects) PreviewSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
+	if err := adapter.validate(ctx, tenantID, subjectID); err != nil {
 		return nil, err
 	}
-	return adapter.binding.subjects.PreviewSubject(ctx, workspaceID, subjectID)
+	return adapter.binding.subjects.PreviewSubject(ctx, tenantID, subjectID)
 }
-func (adapter sdkSystemSubjects) ExportSubject(ctx context.Context, workspaceID, subjectID string) (json.RawMessage, error) {
-	if err := adapter.validate(ctx, workspaceID, subjectID); err != nil {
+func (adapter sdkSystemSubjects) ExportSubject(ctx context.Context, tenantID, subjectID string) (json.RawMessage, error) {
+	if err := adapter.validate(ctx, tenantID, subjectID); err != nil {
 		return nil, err
 	}
-	return adapter.binding.subjects.ExportSubject(ctx, workspaceID, subjectID)
+	return adapter.binding.subjects.ExportSubject(ctx, tenantID, subjectID)
 }
 func (adapter sdkSystemSubjects) EraseSubjectForRequest(ctx context.Context, request identitysdk.SubjectErasureRequest) (json.RawMessage, error) {
-	if err := adapter.validate(ctx, request.WorkspaceID, request.SubjectID); err != nil {
+	if err := adapter.validate(ctx, request.TenantID, request.SubjectID); err != nil {
 		return nil, err
 	}
 	var holds []privacy.LegalHold
@@ -63,5 +63,5 @@ func (adapter sdkSystemSubjects) EraseSubjectForRequest(ctx context.Context, req
 	if len(holds) > 0 {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassConflict, Code: "identity.subject_legal_hold"}
 	}
-	return adapter.binding.subjects.EraseSubjectForRequest(ctx, request.RequestID, request.WorkspaceID, request.SubjectID, holds)
+	return adapter.binding.subjects.EraseSubjectForRequest(ctx, request.RequestID, request.TenantID, request.SubjectID, holds)
 }

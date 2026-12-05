@@ -20,7 +20,7 @@ const (
 type IdentityAccessReview struct {
 	ID          int64                      `json:"id"`
 	ReviewID    string                     `json:"review_id"`
-	WorkspaceID string                     `json:"workspace_id"`
+	TenantID    string                     `json:"tenant_id"`
 	PeriodStart string                     `json:"period_start"`
 	PeriodEnd   string                     `json:"period_end"`
 	DueAt       string                     `json:"due_at"`
@@ -84,7 +84,7 @@ type IdentityAccessReviewDecisionRequest struct {
 }
 
 type IdentityAccessReviewDecisionMutation struct {
-	WorkspaceID        string
+	TenantID           string
 	ItemID             string
 	ReviewerID         string
 	Request            IdentityAccessReviewDecisionRequest
@@ -93,7 +93,7 @@ type IdentityAccessReviewDecisionMutation struct {
 
 type IdentityAccessReviewDecisionReceipt struct {
 	OperationID        string                   `json:"operation_id"`
-	WorkspaceID        string                   `json:"workspace_id"`
+	TenantID           string                   `json:"tenant_id"`
 	ItemID             string                   `json:"item_id"`
 	IdempotencyKey     string                   `json:"idempotency_key"`
 	RequestFingerprint string                   `json:"request_fingerprint"`

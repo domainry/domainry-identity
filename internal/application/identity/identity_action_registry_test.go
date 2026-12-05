@@ -27,7 +27,7 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 			if len(definition.NonHTTP) != 1 {
 				t.Fatalf("non-HTTP action %q binding=%v permission=%v", definition.Key, definition.NonHTTP, definition.Permission)
 			}
-			if definition.Key == "identity.workspace_identity_usage.aggregate" {
+			if definition.Key == "identity.tenant_identity_usage.aggregate" {
 				if definition.Permission != nil || definition.Authorization.Strategy != actioncontract.AuthorizationSigned || definition.Authorization.PolicyKey != definition.Key {
 					t.Fatalf("installation usage action %q must use only its signed policy key: %+v", definition.Key, definition)
 				}
@@ -116,9 +116,9 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 			t.Fatalf("HandlerDelivery Action %q must be non-HTTP and purpose-specific: found=%v definition=%+v", key, found, definition)
 		}
 	}
-	usage, found := registry.Definition("identity.workspace_identity_usage.aggregate")
+	usage, found := registry.Definition("identity.tenant_identity_usage.aggregate")
 	if !found || usage.HTTP != nil || len(usage.NonHTTP) != 1 || usage.Authorization.Strategy != actioncontract.AuthorizationSigned || usage.Authorization.PolicyKey != usage.Key || usage.Permission != nil {
-		t.Fatalf("Workspace usage Action is not an exact purpose-specific non-HTTP permission: found=%v definition=%+v", found, usage)
+		t.Fatalf("Tenant usage Action is not an exact purpose-specific non-HTTP permission: found=%v definition=%+v", found, usage)
 	}
 	for _, key := range []string{
 		"identity.organization_unit_delivery.create", "identity.organization_unit_delivery.rename",
@@ -194,7 +194,7 @@ func TestIdentityActionAuthorizationUsesOnlySameKeyDatabaseBackedGrant(t *testin
 		t.Fatal(err)
 	}
 	repository := &permissionCatalogRepositoryStub{}
-	catalog, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace")
+	catalog, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}

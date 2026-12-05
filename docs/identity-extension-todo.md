@@ -16,7 +16,7 @@ Identity 核心模型保持稳定，客户无需修改或 fork `domainry-identit
 - 客户自定义字段属于客户自己的业务 Profile 对象，不直接向 `_identity_users` 增加列。
 - Profile 通过显式、唯一的 Identity relation 关联 `identity_user`。
 - Embedded module 使用宿主数据库、事务、SQL 方言、migration lock 和唯一 `_schema_migrations` ledger。
-- 客户扩展不能绕过 workspace 隔离、授权、审计、幂等、乐观锁和高风险操作审批。
+- 客户扩展不能绕过 tenant 隔离、授权、审计、幂等、乐观锁和高风险操作审批。
 - module 与 SaaS 部署必须暴露等价的业务语义、错误码和能力发现结果。
 
 ## 2. 当前代码基线
@@ -56,7 +56,7 @@ Identity 核心模型保持稳定，客户无需修改或 fork `domainry-identit
 - [ ] 增加重新绑定后的会话撤销接口。
 - [ ] 增加 system-managed role 解析接口。
 - [ ] 为公开扩展 contract 增加版本和 capability discovery。
-- [ ] 扩展接口统一接收显式 workspace、object、profile 和 actor scope。
+- [ ] 扩展接口统一接收显式 tenant、object、profile 和 actor scope。
 - [ ] 定义扩展不可用、超时、冲突和不支持时的稳定 SDK 错误码。
 
 ## 5. P1：接通 module 和 standalone 装配
@@ -78,7 +78,7 @@ Identity 核心模型保持稳定，客户无需修改或 fork `domainry-identit
 - [ ] 保留当前幂等 key、request fingerprint 和 optimistic version 行为。
 - [ ] Profile relation 变更、Identity binding、system-managed role 同步和事件写入保持原子性。
 - [ ] 高风险重新绑定支持审批校验和旧用户会话撤销。
-- [ ] Profile 不存在、已停用、黑名单、workspace 不一致或扩展不可用时 fail closed。
+- [ ] Profile 不存在、已停用、黑名单、tenant 不一致或扩展不可用时 fail closed。
 - [ ] relation 写回不得使用未验证的表名、字段名或 raw SQL 拼接。
 - [ ] 跨 module 数据写入必须遵守对象 source owner 和 transaction owner。
 
@@ -111,7 +111,7 @@ Identity 核心模型保持稳定，客户无需修改或 fork `domainry-identit
 - [ ] Identity relation 必须唯一指向 `identity_user`。
 - [ ] Profile Claim 只能读取 definition 中显式声明的字段。
 - [ ] Token Claim projection 使用白名单，不允许客户字段默认进入 Token。
-- [ ] 所有读取和 mutation 强制校验 workspace scope。
+- [ ] 所有读取和 mutation 强制校验 tenant scope。
 - [ ] 管理他人 Profile Binding 必须使用精确 Action/Permission。
 - [ ] self claim 不得隐式获得管理权限。
 - [ ] 所有 binding mutation 写入审计和 source-owned lifecycle event。
@@ -134,7 +134,7 @@ Identity 核心模型保持稳定，客户无需修改或 fork `domainry-identit
 - [ ] 覆盖 Profile 对象创建、字段新增、字段停用和冷启动恢复。
 - [ ] 覆盖 Profile 读取、邀请、认领、绑定、重新绑定和解绑。
 - [ ] 覆盖幂等重试、idempotency key 复用和版本冲突。
-- [ ] 覆盖跨 workspace、跨 object 和跨 binding key 隔离。
+- [ ] 覆盖跨 tenant、跨 object 和跨 binding key 隔离。
 - [ ] 覆盖 Profile relation 写回失败后的完整事务回滚。
 - [ ] 覆盖 system-managed role 同步失败后的完整事务回滚。
 - [ ] 覆盖审批拒绝、会话撤销失败和外部 Claim 校验失败。
@@ -160,6 +160,6 @@ Identity 核心模型保持稳定，客户无需修改或 fork `domainry-identit
 - 客户仅通过公开 SDK contract 和自己的 module 即可增加业务 Profile 字段。
 - 客户无需 import Identity `internal` 包，也无需 fork Identity module。
 - Identity 核心数据库 schema 和 SDK 用户 DTO 不因客户字段发生漂移。
-- Profile Binding 所有 mutation 都具备 workspace 隔离、授权、审计、幂等和事务保证。
+- Profile Binding 所有 mutation 都具备 tenant 隔离、授权、审计、幂等和事务保证。
 - module 与 SaaS 对相同输入产生一致的业务结果和错误码。
 - 三种数据库方言、重启恢复和失败回滚均有自动化测试覆盖。

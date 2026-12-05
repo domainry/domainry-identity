@@ -13,7 +13,7 @@ func TestIdentityPrincipalDomainServiceUsesRolesAndDefaultResolver(t *testing.T)
 	service := NewIdentityPrincipalDomainService(func() []identitymodel.RoleSchema {
 		return []identitymodel.RoleSchema{{Key: "member", Permissions: identityTestRolePermissions("customer.read")}}
 	}, func() string { return "member" })
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-primary")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-primary")
 	principal := service.Resolve(ctx, "user-1", "", "")
 	if !principal.Known || principal.UserID != "user-1" || principal.Role.Key != "member" {
 		t.Fatalf("principal=%#v", principal)
@@ -27,13 +27,13 @@ func TestIdentityPrincipalDomainServiceUsesRolesAndDefaultResolver(t *testing.T)
 }
 
 func TestIdentityPrincipalDomainServiceFailsClosedAndSupportsAlternateRole(t *testing.T) {
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-primary")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-primary")
 	fallback := NewIdentityPrincipalDomainService(nil, nil).Resolve(ctx, "", "", "")
 	if fallback.Known || fallback.UserID != "" || fallback.Role.Key != "" {
 		t.Fatalf("fallback=%#v", fallback)
 	}
 	missingRole := NewIdentityPrincipalDomainService(nil, nil).Resolve(ctx, "user", "", "")
-	if missingRole.Known || missingRole.UserID != "user" || missingRole.WorkspaceID != "workspace-primary" {
+	if missingRole.Known || missingRole.UserID != "user" || missingRole.TenantID != "tenant-primary" {
 		t.Fatalf("missing role principal=%#v", missingRole)
 	}
 	service := NewIdentityPrincipalDomainService(func() []identitymodel.RoleSchema {

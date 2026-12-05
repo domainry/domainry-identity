@@ -22,15 +22,15 @@ const (
 	handlerDeliveryOperationKind  = "identity.handler_delivery"
 )
 
-func (s *SQLIdentityStore) GetIdentityHandlerDeliveryReceipt(ctx context.Context, workspaceID, idempotencyKey string) (identitymodel.IdentityHandlerDeliveryReceipt, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *SQLIdentityStore) GetIdentityHandlerDeliveryReceipt(ctx context.Context, tenantID, idempotencyKey string) (identitymodel.IdentityHandlerDeliveryReceipt, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, false, err
 	}
 	if !s.OperationsPersistenceBound() {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, false, fmt.Errorf("identity shared Operations persistence is not bound")
 	}
-	return s.loadIdentityHandlerDeliveryReceipt(ctx, workspaceID, strings.TrimSpace(idempotencyKey))
+	return s.loadIdentityHandlerDeliveryReceipt(ctx, tenantID, strings.TrimSpace(idempotencyKey))
 }
 
 func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, mutation identitymodel.IdentityHandlerDeliveryMutation) (identitymodel.IdentityHandlerDeliveryReceipt, error) {
@@ -44,7 +44,7 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 	if !s.OperationsPersistenceBound() {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, fmt.Errorf("identity shared Operations persistence is not bound")
 	}
-	if receipt, found, err := s.GetIdentityHandlerDeliveryReceipt(ctx, mutation.WorkspaceID, mutation.IdempotencyKey); err != nil {
+	if receipt, found, err := s.GetIdentityHandlerDeliveryReceipt(ctx, mutation.TenantID, mutation.IdempotencyKey); err != nil {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, err
 	} else if found {
 		if receipt.RequestFingerprint != mutation.RequestFingerprint {
@@ -56,12 +56,12 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 
 	switch mutation.Operation {
 	case identitymodel.IdentityHandlerUserCreate:
-		if err := s.userStore().CreateWithExecutor(ctx, executor, mutation.WorkspaceID, mutation.User); err != nil {
+		if err := s.userStore().CreateWithExecutor(ctx, executor, mutation.TenantID, mutation.User); err != nil {
 			return identitymodel.IdentityHandlerDeliveryReceipt{}, normalizeHandlerDeliveryWriteError(err)
 		}
 	case identitymodel.IdentityHandlerUserUpdate, identitymodel.IdentityHandlerUserDisable:
 		updates := append([]identitymodel.IdentityUser{mutation.User}, mutation.RelatedUserUpdates...)
-		updated, err := s.userStore().UpdateManyWithExecutorCAS(ctx, executor, mutation.WorkspaceID, updates, mutation.DataScope)
+		updated, err := s.userStore().UpdateManyWithExecutorCAS(ctx, executor, mutation.TenantID, updates, mutation.DataScope)
 		if err != nil {
 			return identitymodel.IdentityHandlerDeliveryReceipt{}, err
 		}
@@ -80,7 +80,7 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 		if passwordUpdatedAt == "" {
 			passwordUpdatedAt = now
 		}
-		statement, arguments, err := query.NewWorkspaceInsertBuilder(s.sqlRenderer(), "_identity_credentials", mutation.WorkspaceID).
+		statement, arguments, err := query.NewTenantInsertBuilder(s.sqlRenderer(), "_identity_credentials", mutation.TenantID).
 			Columns("user_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
 			Values(mutation.Credential.UserID, mutation.Credential.PasswordHash, timeMillis(passwordUpdatedAt), 0, int64(0), int64(0), true, timeMillis(now), timeMillis(now)).Build()
 		if err != nil {
@@ -91,7 +91,7 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 		}
 	}
 
-	statement, arguments, err := query.NewWorkspaceDeleteBuilder(s.sqlRenderer(), "_identity_user_role_assignments", mutation.WorkspaceID).
+	statement, arguments, err := query.NewTenantDeleteBuilder(s.sqlRenderer(), "_identity_user_role_assignments", mutation.TenantID).
 		Where(query.And(query.Equal("user_id", mutation.User.UserID), query.Equal("source", "manual"))).Build()
 	if err != nil {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, fmt.Errorf("build exact Identity role reset: %w", err)
@@ -99,7 +99,7 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 	if _, err := executor.ExecContext(ctx, statement, arguments...); err != nil {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, err
 	}
-	if err := roleassignmentpersistence.New(s, nowString).UpsertBatch(ctx, executor, mutation.WorkspaceID, mutation.RoleAssignments); err != nil {
+	if err := roleassignmentpersistence.New(s, nowString).UpsertBatch(ctx, executor, mutation.TenantID, mutation.RoleAssignments); err != nil {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, err
 	}
 
@@ -115,7 +115,7 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 	revokedSessions := 0
 	for _, userID := range uniqueHandlerDeliveryStrings(mutation.RevokeUserIDs) {
 		nowMillis := timeMillis(nowString())
-		statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.sqlRenderer(), "_identity_auth_refresh_tokens", mutation.WorkspaceID).
+		statement, arguments, err := query.NewTenantUpdateBuilder(s.sqlRenderer(), "_identity_auth_refresh_tokens", mutation.TenantID).
 			Set("revoked_at", nowMillis).Set("updated_at", nowMillis).
 			Where(query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))).Build()
 		if err != nil {
@@ -132,7 +132,7 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 		revokedSessions += int(count)
 	}
 
-	user, found, err := s.GetIdentityUser(ctx, mutation.WorkspaceID, mutation.User.UserID)
+	user, found, err := s.GetIdentityUser(ctx, mutation.TenantID, mutation.User.UserID)
 	if err != nil {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, err
 	}
@@ -141,11 +141,11 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 	}
 	now := nowString()
 	result := identitymodel.IdentityHandlerDeliveryResult{
-		DeliveryID: handlerDeliveryStableID(mutation.WorkspaceID, mutation.IdempotencyKey), User: user,
+		DeliveryID: handlerDeliveryStableID(mutation.TenantID, mutation.IdempotencyKey), User: user,
 		RoleKeys: append([]string(nil), mutation.RoleKeys...), ProfileBinding: binding, RevokedSessions: revokedSessions,
 	}
 	receipt := identitymodel.IdentityHandlerDeliveryReceipt{
-		WorkspaceID: mutation.WorkspaceID, ActorID: mutation.ActorID, IdempotencyKey: mutation.IdempotencyKey,
+		TenantID: mutation.TenantID, ActorID: mutation.ActorID, IdempotencyKey: mutation.IdempotencyKey,
 		RequestFingerprint: mutation.RequestFingerprint, Result: result, CreatedAt: now,
 	}
 	resultJSON, err := marshalHandlerDeliveryResult(result)
@@ -154,7 +154,7 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 	}
 	relatedIDsJSON, _ := json.Marshal(handlerDeliveryRelatedIDs(mutation))
 	if err := operationreceipt.InsertSucceeded(ctx, executor, s.sqlRenderer(), operationreceipt.Succeeded{
-		OperationID: result.DeliveryID, WorkspaceID: mutation.WorkspaceID, Owner: handlerDeliveryOperationOwner, Kind: handlerDeliveryOperationKind,
+		OperationID: result.DeliveryID, TenantID: mutation.TenantID, Owner: handlerDeliveryOperationOwner, Kind: handlerDeliveryOperationKind,
 		ActionKey: "identity.handler_delivery." + string(mutation.Operation), ResourceType: "identity_user", ResourceID: mutation.User.UserID,
 		IdempotencyKey: mutation.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint, RequestedBy: mutation.ActorID,
 		Reason: "deliver identity handler mutation", ResultJSON: resultJSON, RelatedIDsJSON: relatedIDsJSON, CompletedAt: now,
@@ -164,8 +164,8 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 	return receipt, nil
 }
 
-func (s *SQLIdentityStore) loadIdentityHandlerDeliveryReceipt(ctx context.Context, workspaceID, idempotencyKey string) (identitymodel.IdentityHandlerDeliveryReceipt, bool, error) {
-	operation, found, err := operationreceipt.Load(ctx, s.reader(ctx), s.sqlRenderer(), workspaceID, handlerDeliveryOperationOwner, handlerDeliveryOperationKind, idempotencyKey)
+func (s *SQLIdentityStore) loadIdentityHandlerDeliveryReceipt(ctx context.Context, tenantID, idempotencyKey string) (identitymodel.IdentityHandlerDeliveryReceipt, bool, error) {
+	operation, found, err := operationreceipt.Load(ctx, s.reader(ctx), s.sqlRenderer(), tenantID, handlerDeliveryOperationOwner, handlerDeliveryOperationKind, idempotencyKey)
 	if err != nil || !found {
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, found, err
 	}
@@ -177,7 +177,7 @@ func (s *SQLIdentityStore) loadIdentityHandlerDeliveryReceipt(ctx context.Contex
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, false, fmt.Errorf("identity shared handler delivery operation scope mismatch")
 	}
 	return identitymodel.IdentityHandlerDeliveryReceipt{
-		WorkspaceID: workspaceID, ActorID: operation.RequestedBy, IdempotencyKey: idempotencyKey,
+		TenantID: tenantID, ActorID: operation.RequestedBy, IdempotencyKey: idempotencyKey,
 		RequestFingerprint: operation.RequestFingerprint, Result: result, CreatedAt: operation.CreatedAt,
 	}, true, nil
 }

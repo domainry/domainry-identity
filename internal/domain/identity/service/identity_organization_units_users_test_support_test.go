@@ -74,10 +74,10 @@ func (r *identityOrganizationUnitUserRepository) UpsertIdentityOrganizationUnit(
 	return nil
 }
 
-func (r *identityOrganizationUnitUserRepository) UpsertIdentityOrganizationUnitsAtomically(ctx context.Context, workspace string, units []identitymodel.IdentityOrganizationUnit) error {
+func (r *identityOrganizationUnitUserRepository) UpsertIdentityOrganizationUnitsAtomically(ctx context.Context, tenant string, units []identitymodel.IdentityOrganizationUnit) error {
 	before := append([]identitymodel.IdentityOrganizationUnit(nil), r.organizationUnits...)
 	for _, unit := range units {
-		if err := r.UpsertIdentityOrganizationUnit(ctx, workspace, unit); err != nil {
+		if err := r.UpsertIdentityOrganizationUnit(ctx, tenant, unit); err != nil {
 			r.organizationUnits = before
 			return err
 		}
@@ -123,9 +123,9 @@ func (r *identityOrganizationUnitUserRepository) UpsertIdentityUser(_ context.Co
 	return nil
 }
 
-func (r *identityOrganizationUnitUserRepository) UpsertIdentityUsersAtomically(ctx context.Context, workspace string, users []identitymodel.IdentityUser) error {
+func (r *identityOrganizationUnitUserRepository) UpsertIdentityUsersAtomically(ctx context.Context, tenant string, users []identitymodel.IdentityUser) error {
 	for _, user := range users {
-		if err := r.UpsertIdentityUser(ctx, workspace, user); err != nil {
+		if err := r.UpsertIdentityUser(ctx, tenant, user); err != nil {
 			return err
 		}
 	}

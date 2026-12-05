@@ -18,7 +18,7 @@ import (
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/connection"
 	migrationowner "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/migration"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/observability"
-	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/workspace"
+	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/tenant"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/driver"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/postgres"
 	"github.com/domainry/domainry-identity/internal/platform/config"
@@ -29,7 +29,7 @@ import (
 // IdentityStore owns a standalone connection or borrows a project-owned pool.
 type IdentityStore struct {
 	*base.SQLDatabase
-	*workspace.WriteFenceStore
+	*tenant.WriteFenceStore
 	*migrationowner.Coordinator
 	db                   *sql.DB
 	migrationDB          *sql.DB
@@ -149,7 +149,7 @@ func openContextWithDependencies(ctx context.Context, cfg config.Config, depende
 		lockDatabase = migrationDB
 	}
 	coordinator := newMigrationCoordinator(db, migrationDB, migrationDatabase, backupDatabase, lockDatabase, engine, sqlDatabase.SQLRenderer, databaseSchema, "", cfg, activeMaterial, operationalMetrics)
-	store := &IdentityStore{SQLDatabase: sqlDatabase, WriteFenceStore: workspace.NewWriteFenceStore(db, sqlDatabase.SQLRenderer), Coordinator: coordinator, db: db, migrationDB: migrationDB, engine: engine, config: cfg, databaseSchema: databaseSchema, postgresProfile: connectionState.PostgresProfile, postgresCapabilities: connectionState.PostgresCapabilities, migratorCapabilities: connectionState.MigratorCapabilities, secretMaterialKey: activeMaterial, secretKeyProvider: keyRing, idempotencyMetrics: idempotency.NewMemoryMetricsCollector(4096), sqlMetrics: sqlMetrics, operationalMetrics: operationalMetrics}
+	store := &IdentityStore{SQLDatabase: sqlDatabase, WriteFenceStore: tenant.NewWriteFenceStore(db, sqlDatabase.SQLRenderer), Coordinator: coordinator, db: db, migrationDB: migrationDB, engine: engine, config: cfg, databaseSchema: databaseSchema, postgresProfile: connectionState.PostgresProfile, postgresCapabilities: connectionState.PostgresCapabilities, migratorCapabilities: connectionState.MigratorCapabilities, secretMaterialKey: activeMaterial, secretKeyProvider: keyRing, idempotencyMetrics: idempotency.NewMemoryMetricsCollector(4096), sqlMetrics: sqlMetrics, operationalMetrics: operationalMetrics}
 	store.definitionStore = shareddefinition.NewStore(db, sqlDatabase.SQLRenderer, "domainry-identity")
 	var migrationErr error
 	migrationStarted := time.Now()
@@ -193,7 +193,7 @@ func OpenBorrowedContext(ctx context.Context, cfg config.Config, db *sql.DB) (*I
 	operationalMetrics := observability.NewMetrics(cfg.MigrationBackupLastSuccessAt, cfg.MigrationRestoreDrillSuccessAt)
 	coordinator := newMigrationCoordinator(db, nil, db, db, db, engine, sqlDatabase.SQLRenderer, schema, "", cfg, activeMaterial, operationalMetrics)
 	store := &IdentityStore{
-		SQLDatabase: sqlDatabase, WriteFenceStore: workspace.NewWriteFenceStore(db, sqlDatabase.SQLRenderer),
+		SQLDatabase: sqlDatabase, WriteFenceStore: tenant.NewWriteFenceStore(db, sqlDatabase.SQLRenderer),
 		Coordinator: coordinator,
 		db:          db, engine: engine, config: cfg, databaseSchema: schema,
 		secretMaterialKey: activeMaterial, secretKeyProvider: keyRing,
@@ -383,9 +383,9 @@ func (s *IdentityStore) MonitoringDatabaseSnapshot() (DatabaseMonitoringSnapshot
 	}, true
 }
 
-func (s *IdentityStore) ObserveIdempotency(_ context.Context, workspaceID, scope string, outcome idempotency.Outcome) {
+func (s *IdentityStore) ObserveIdempotency(_ context.Context, tenantID, scope string, outcome idempotency.Outcome) {
 	if s != nil && s.idempotencyMetrics != nil {
-		s.idempotencyMetrics.Observe(workspaceID, scope, outcome)
+		s.idempotencyMetrics.Observe(tenantID, scope, outcome)
 	}
 }
 

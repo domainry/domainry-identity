@@ -24,16 +24,16 @@ type Store struct {
 
 func New(backend Backend, now func() string) Store { return Store{backend: backend, now: now} }
 
-func (s Store) Disable(ctx context.Context, workspaceID, userID string) (int, error) {
+func (s Store) Disable(ctx context.Context, tenantID, userID string) (int, error) {
 	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
-		return s.disable(ctx, executor, workspaceID, userID)
+		return s.disable(ctx, executor, tenantID, userID)
 	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	revokedCount, err := s.disable(ctx, tx, workspaceID, userID)
+	revokedCount, err := s.disable(ctx, tx, tenantID, userID)
 	if err != nil {
 		return 0, err
 	}
@@ -43,8 +43,8 @@ func (s Store) Disable(ctx context.Context, workspaceID, userID string) (int, er
 	return revokedCount, nil
 }
 
-func (s Store) disable(ctx context.Context, executor identitytransaction.Executor, workspaceID, userID string) (int, error) {
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+func (s Store) disable(ctx context.Context, executor identitytransaction.Executor, tenantID, userID string) (int, error) {
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 		Set("status", "disabled").
 		SetExpression("version", query.Add(query.Column("version"), query.Value(1))).
 		Set("updated_at", timevalue.Millis(s.now())).
@@ -65,7 +65,7 @@ func (s Store) disable(ctx context.Context, executor identitytransaction.Executo
 		return 0, fmt.Errorf("identity user %q not found", userID)
 	}
 	now := timevalue.Millis(s.now())
-	statement, arguments, err = query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", workspaceID).
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
 		Set("revoked_at", now).
 		Set("updated_at", now).
 		Where(query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))).

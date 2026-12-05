@@ -42,8 +42,8 @@ func New(backend Backend, now func() string) *Store {
 	return &Store{backend: backend, now: now}
 }
 
-func (store *Store) List(ctx context.Context, workspaceID string) ([]identitymodel.IdentityPermissionDefinitionRecord, error) {
-	_ = workspaceID
+func (store *Store) List(ctx context.Context, tenantID string) ([]identitymodel.IdentityPermissionDefinitionRecord, error) {
+	_ = tenantID
 	statement, arguments, err := permissionListBuilder(store.backend.SQLRenderer()).Build()
 	if err != nil {
 		return nil, fmt.Errorf("build Identity permission list: %w", err)
@@ -56,8 +56,8 @@ func (store *Store) List(ctx context.Context, workspaceID string) ([]identitymod
 	return scanPermissionDefinitions(rows)
 }
 
-func (store *Store) ListRoleAuthoring(ctx context.Context, workspaceID string) ([]identitymodel.IdentityPermissionDefinitionRecord, error) {
-	_ = workspaceID
+func (store *Store) ListRoleAuthoring(ctx context.Context, tenantID string) ([]identitymodel.IdentityPermissionDefinitionRecord, error) {
+	_ = tenantID
 	statement, arguments, err := permissionListBuilder(store.backend.SQLRenderer()).
 		Where(query.And(
 			query.Equal("grant_mode", string(actioncontract.PermissionGrantDirect)),
@@ -75,8 +75,8 @@ func (store *Store) ListRoleAuthoring(ctx context.Context, workspaceID string) (
 	return scanPermissionDefinitions(rows)
 }
 
-func (store *Store) Get(ctx context.Context, workspaceID, permissionKey string) (identitymodel.IdentityPermissionDefinitionRecord, bool, error) {
-	_ = workspaceID
+func (store *Store) Get(ctx context.Context, tenantID, permissionKey string) (identitymodel.IdentityPermissionDefinitionRecord, bool, error) {
+	_ = tenantID
 	permissionKey = strings.TrimSpace(permissionKey)
 	if permissionKey == "" {
 		return identitymodel.IdentityPermissionDefinitionRecord{}, false, fmt.Errorf("Identity permission key is required")
@@ -97,8 +97,8 @@ func (store *Store) Get(ctx context.Context, workspaceID, permissionKey string) 
 // content, source ownership, lifecycle and reconcile hashes remain controlled
 // by the source owner. A surrounding host transaction, when present, owns the
 // commit/rollback together with last-admin checks and audit work.
-func (store *Store) SetEnabled(ctx context.Context, workspaceID, permissionKey string, enabled bool) (bool, error) {
-	_ = workspaceID
+func (store *Store) SetEnabled(ctx context.Context, tenantID, permissionKey string, enabled bool) (bool, error) {
+	_ = tenantID
 	permissionKey = strings.TrimSpace(permissionKey)
 	if permissionKey == "" {
 		return false, fmt.Errorf("Identity permission key is required")

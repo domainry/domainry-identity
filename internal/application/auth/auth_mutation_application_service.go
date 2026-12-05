@@ -34,9 +34,9 @@ func (s *AuthApplicationService) UpdateCurrentUserLocaleIdempotent(ctx context.C
 	if !principal.Known || strings.TrimSpace(principal.UserID) == "" {
 		return authprojection.AuthMeResponse{}, false, authMutationError(apperror.KindForbidden, "auth.token_required")
 	}
-	workspaceScope, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID)
+	tenantScope, err := identitymodel.NewTenantCommandScope(principal.TenantID)
 	if err != nil {
-		return authprojection.AuthMeResponse{}, false, authMutationErrorWithCause(apperror.KindForbidden, "backend.workspace_scope_required", err)
+		return authprojection.AuthMeResponse{}, false, authMutationErrorWithCause(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	locale = strings.TrimSpace(locale)
 	if locale == "" {
@@ -56,7 +56,7 @@ func (s *AuthApplicationService) UpdateCurrentUserLocaleIdempotent(ctx context.C
 	if s.mutations == nil || s.repository == nil {
 		return authprojection.AuthMeResponse{}, false, authMutationInternal(errors.New(idempotency.ErrorCodeReceiptUnavailable))
 	}
-	workspaceID := workspaceScope.WorkspaceID().String()
+	tenantID := tenantScope.TenantID().String()
 	fingerprint, err := idempotency.Fingerprint(idempotency.FingerprintInput{
 		UseCase: "auth.update_current_user_locale", ResourceType: "identity_user", TargetID: principal.UserID,
 		Payload: map[string]any{"locale": normalized, "expected_version": expectedVersion},
@@ -71,9 +71,9 @@ func (s *AuthApplicationService) UpdateCurrentUserLocaleIdempotent(ctx context.C
 	if owner == "" {
 		owner = requestcontext.NewRequestID()
 	}
-	claim, err := s.mutations.TryBeginAuthMutation(ctx, workspaceID, authmodel.AuthMutationClaimRequest{
+	claim, err := s.mutations.TryBeginAuthMutation(ctx, tenantID, authmodel.AuthMutationClaimRequest{
 		Receipt: authmodel.AuthMutationReceipt{
-			WorkspaceID: workspaceID, UseCase: "auth.update_current_user_locale", TargetID: principal.UserID,
+			TenantID: tenantID, UseCase: "auth.update_current_user_locale", TargetID: principal.UserID,
 			IdempotencyKey: key, ActorID: principal.UserID,
 		},
 		RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: 30 * time.Second, Now: time.Now().UTC(),
@@ -107,7 +107,7 @@ func (s *AuthApplicationService) UpdateCurrentUserLocaleIdempotent(ctx context.C
 		s.auditPasswordMutationIdempotency(ctx, principal, claim.Receipt, "succeeded")
 		return before, true, nil
 	}
-	if _, err := s.UpdateUserLocale(ctx, workspaceID, principal.UserID, normalized, expectedVersion); err != nil {
+	if _, err := s.UpdateUserLocale(ctx, tenantID, principal.UserID, normalized, expectedVersion); err != nil {
 		kind := apperror.KindOf(err)
 		if kind == apperror.KindInternal {
 			return authprojection.AuthMeResponse{}, false, err
@@ -127,7 +127,7 @@ func (s *AuthApplicationService) UpdateCurrentUserLocaleIdempotent(ctx context.C
 		return authprojection.AuthMeResponse{}, false, err
 	}
 	if s.audit != nil {
-		s.audit(ctx, "auth.current_user_locale_updated", "identity_user", principal.UserID, principal, "Updated current user locale", map[string]any{"locale": before.User.Locale, "version": before.User.Version}, map[string]any{"locale": after.User.Locale, "version": after.User.Version}, map[string]any{"workspace_id": workspaceID})
+		s.audit(ctx, "auth.current_user_locale_updated", "identity_user", principal.UserID, principal, "Updated current user locale", map[string]any{"locale": before.User.Locale, "version": before.User.Version}, map[string]any{"locale": after.User.Locale, "version": after.User.Version}, map[string]any{"tenant_id": tenantID})
 	}
 	s.auditPasswordMutationIdempotency(ctx, principal, claim.Receipt, "succeeded")
 	return after, false, nil
@@ -144,7 +144,7 @@ func supportedAuthLocale(locale string) bool {
 
 func (s *AuthApplicationService) completeLocaleMutation(ctx context.Context, receipt authmodel.AuthMutationReceipt, result authLocaleMutationReceipt, failed bool) error {
 	retention := authMutationReceiptRetention(failed)
-	_, err := s.mutations.CompleteAuthMutation(ctx, receipt.WorkspaceID, authmodel.AuthMutationCompletion{
+	_, err := s.mutations.CompleteAuthMutation(ctx, receipt.TenantID, authmodel.AuthMutationCompletion{
 		ReceiptID: receipt.ID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken,
 		Result: result, ErrorCode: result.ErrorCode, Failed: failed, ExpiresAt: time.Now().UTC().Add(retention), Now: time.Now().UTC(),
 	})
@@ -186,15 +186,15 @@ func (s *AuthApplicationService) ForceLogoutUserIdempotent(ctx context.Context, 
 	if strings.TrimSpace(key) == "" {
 		return authdomain.RevokeOtherSessionsResult{}, false, authMutationError(apperror.KindBadRequest, idempotency.ErrorCodeMissingKey)
 	}
-	if _, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID); err != nil {
-		return authdomain.RevokeOtherSessionsResult{}, false, authMutationErrorWithCause(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := identitymodel.NewTenantCommandScope(principal.TenantID); err != nil {
+		return authdomain.RevokeOtherSessionsResult{}, false, authMutationErrorWithCause(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	if err := s.requireIdentityUserWithinDataScope(ctx, principal, userID, identitycontract.IdentityActionUsersForceLogout, apperror.KindBadRequest, "backend.identity.user_not_found"); err != nil {
 		return authdomain.RevokeOtherSessionsResult{}, false, err
 	}
 	scope := identitycontract.IdentityPermissionDataScopeFilter(principal, identitycontract.IdentityActionUsersForceLogout)
 	return s.executeSessionMutation(ctx, principal, key, "auth.force_logout", userID, "", func() (authdomain.RevokeOtherSessionsResult, error) {
-		count, err := s.AuthDomainService.ForceLogoutUserWithinDataScope(ctx, principal.WorkspaceID, userID, scope)
+		count, err := s.AuthDomainService.ForceLogoutUserWithinDataScope(ctx, principal.TenantID, userID, scope)
 		return authdomain.RevokeOtherSessionsResult{RevokedSessions: count}, err
 	})
 }
@@ -207,7 +207,7 @@ func (s *AuthApplicationService) RevokeOtherSessionsIdempotent(ctx context.Conte
 	if err != nil {
 		return authdomain.RevokeOtherSessionsResult{}, false, err
 	}
-	if claims.Subject != principal.UserID || claims.WorkspaceID != principal.WorkspaceID {
+	if claims.Subject != principal.UserID || claims.TenantID != principal.TenantID {
 		return authdomain.RevokeOtherSessionsResult{}, false, authMutationError(apperror.KindForbidden, "auth.session_identity_mismatch")
 	}
 	return s.executeSessionMutation(ctx, principal, key, "auth.revoke_other_sessions", claims.Subject, claims.SessionID, func() (authdomain.RevokeOtherSessionsResult, error) {
@@ -220,8 +220,8 @@ func (s *AuthApplicationService) executeSessionMutation(ctx context.Context, pri
 	if key == "" {
 		return authdomain.RevokeOtherSessionsResult{}, false, authMutationError(apperror.KindBadRequest, idempotency.ErrorCodeMissingKey)
 	}
-	if _, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID); err != nil {
-		return authdomain.RevokeOtherSessionsResult{}, false, authMutationErrorWithCause(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := identitymodel.NewTenantCommandScope(principal.TenantID); err != nil {
+		return authdomain.RevokeOtherSessionsResult{}, false, authMutationErrorWithCause(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	if s.mutations == nil || len(s.pepper) == 0 {
 		return authdomain.RevokeOtherSessionsResult{}, false, authMutationInternal(errors.New(idempotency.ErrorCodeReceiptUnavailable))
@@ -234,9 +234,9 @@ func (s *AuthApplicationService) executeSessionMutation(ctx context.Context, pri
 	if owner == "" {
 		owner = requestcontext.NewRequestID()
 	}
-	workspaceID := strings.TrimSpace(principal.WorkspaceID)
-	claim, err := s.mutations.TryBeginAuthMutation(ctx, workspaceID, authmodel.AuthMutationClaimRequest{
-		Receipt:            authmodel.AuthMutationReceipt{WorkspaceID: workspaceID, UseCase: useCase, TargetID: targetID, IdempotencyKey: key, ActorID: principal.UserID},
+	tenantID := strings.TrimSpace(principal.TenantID)
+	claim, err := s.mutations.TryBeginAuthMutation(ctx, tenantID, authmodel.AuthMutationClaimRequest{
+		Receipt:            authmodel.AuthMutationReceipt{TenantID: tenantID, UseCase: useCase, TargetID: targetID, IdempotencyKey: key, ActorID: principal.UserID},
 		RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: 30 * time.Second, Now: time.Now().UTC(),
 	})
 	if err != nil {
@@ -266,7 +266,7 @@ func (s *AuthApplicationService) executeSessionMutation(ctx context.Context, pri
 	if failed {
 		retention = authpolicy.AuthMutationFailureReceiptRetention
 	}
-	if _, err := s.mutations.CompleteAuthMutation(ctx, workspaceID, authmodel.AuthMutationCompletion{ReceiptID: claim.Receipt.ID, LeaseOwner: claim.Receipt.LeaseOwner, FencingToken: claim.Receipt.FencingToken, Result: receipt, ErrorCode: receipt.ErrorCode, Failed: failed, ExpiresAt: time.Now().UTC().Add(retention), Now: time.Now().UTC()}); err != nil {
+	if _, err := s.mutations.CompleteAuthMutation(ctx, tenantID, authmodel.AuthMutationCompletion{ReceiptID: claim.Receipt.ID, LeaseOwner: claim.Receipt.LeaseOwner, FencingToken: claim.Receipt.FencingToken, Result: receipt, ErrorCode: receipt.ErrorCode, Failed: failed, ExpiresAt: time.Now().UTC().Add(retention), Now: time.Now().UTC()}); err != nil {
 		return authdomain.RevokeOtherSessionsResult{}, false, authMutationInternal(err)
 	}
 	return result, false, executeErr

@@ -36,8 +36,8 @@ func TestApplyEntitlementBatchValidatesThenPersistsAndReplaysReceipt(t *testing.
 		{Key: "reader", AssignmentMode: identitymodel.IdentityRoleAssignmentManual},
 		{Key: "writer", AssignmentMode: identitymodel.IdentityRoleAssignmentManual},
 	})
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace")
-	actor := identityAllowAllRoleAssignments(identitymodel.Principal{Known: true, UserID: "grant-admin", WorkspaceID: "workspace"})
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant")
+	actor := identityAllowAllRoleAssignments(identitymodel.Principal{Known: true, UserID: "grant-admin", TenantID: "tenant"})
 	request := IdentityEntitlementBatchRequest{
 		IdempotencyKey: "batch-1",
 		Items: []identitymodel.IdentityEntitlementBatchItem{
@@ -69,8 +69,8 @@ func TestApplyEntitlementBatchRejectsInvalidBoundariesAndPropagatesFailures(t *t
 	}
 	service := NewIdentityApplicationService(base, nil)
 	service.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "reader", AssignmentMode: identitymodel.IdentityRoleAssignmentManual}})
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace")
-	actor := identityAllowAllRoleAssignments(identitymodel.Principal{Known: true, UserID: "actor", WorkspaceID: "workspace"})
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant")
+	actor := identityAllowAllRoleAssignments(identitymodel.Principal{Known: true, UserID: "actor", TenantID: "tenant"})
 	valid := IdentityEntitlementBatchRequest{
 		IdempotencyKey: "key",
 		Items:          []identitymodel.IdentityEntitlementBatchItem{{Operation: "grant", UserID: "target", RoleID: "role", Reason: "needed"}},
@@ -98,8 +98,8 @@ func TestApplyEntitlementBatchRejectsInvalidBoundariesAndPropagatesFailures(t *t
 			t.Fatalf("invalid request=%#v err=%v", request, err)
 		}
 	}
-	if _, err := service.ApplyEntitlementBatch(t.Context(), valid, actor); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("missing workspace context error=%v", err)
+	if _, err := service.ApplyEntitlementBatch(t.Context(), valid, actor); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("missing tenant context error=%v", err)
 	}
 	unavailable := NewIdentityApplicationService(&accessReviewUnavailableRepository{}, nil)
 	if _, err := unavailable.ApplyEntitlementBatch(ctx, valid, actor); apperror.CodeOf(err) != "backend.identity.entitlement_batch_unavailable" {

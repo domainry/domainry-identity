@@ -104,7 +104,7 @@ func (h *IdentityHandler) identityAuthoringVersionTargetVisible(r *http.Request,
 		return found, err
 	default:
 		// Roles, menus and role-menu bindings are tenant templates/system
-		// resources. Their histories are workspace-scoped, not org-scoped.
+		// resources. Their histories are tenant-scoped, not org-scoped.
 		return true, nil
 	}
 }

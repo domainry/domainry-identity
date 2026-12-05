@@ -14,8 +14,8 @@ func TestIdentityDomainConstructionAndPermissionCatalogEdges(t *testing.T) {
 		t.Fatal("nil service exposed a repository")
 	}
 	nilService.UseRoleBindingEligibility(nil)
-	if nilService.WorkspaceID() != "" {
-		t.Fatal("nil service exposed a workspace")
+	if nilService.TenantID() != "" {
+		t.Fatal("nil service exposed a tenant")
 	}
 
 	repository := &identityPermissionMenuRepository{}
@@ -28,14 +28,14 @@ func TestIdentityDomainConstructionAndPermissionCatalogEdges(t *testing.T) {
 	if service.Repository() != repository {
 		t.Fatal("repository identity changed")
 	}
-	if service.WorkspaceID() != "" {
-		t.Fatalf("unscoped workspace=%q", service.WorkspaceID())
+	if service.TenantID() != "" {
+		t.Fatalf("unscoped tenant=%q", service.TenantID())
 	}
-	if _, err := service.ForWorkspace(" "); err == nil {
-		t.Fatal("blank workspace was accepted")
+	if _, err := service.ForTenant(" "); err == nil {
+		t.Fatal("blank tenant was accepted")
 	}
-	scoped, err := service.ForWorkspace(" workspace ")
-	if err != nil || scoped.workspace != "workspace" || scoped == service {
+	scoped, err := service.ForTenant(" tenant ")
+	if err != nil || scoped.tenant != "tenant" || scoped == service {
 		t.Fatalf("scoped=%+v err=%v", scoped, err)
 	}
 	definitions := service.PermissionDefinitions()

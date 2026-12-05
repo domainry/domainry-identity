@@ -21,14 +21,14 @@ func (adapter sdkPrincipalResolver) resolve(ctx context.Context, request identit
 	if !ok {
 		return identitysdk.PrincipalResolution{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_required"}
 	}
-	identity, workspaceContext, err := (sdkProjection{binding: adapter.binding}).scoped(ctx)
+	identity, tenantContext, err := (sdkProjection{binding: adapter.binding}).scoped(ctx)
 	if err != nil {
 		return identitysdk.PrincipalResolution{}, err
 	}
 	if request.Workload != nil {
-		return adapter.resolveWorkflowWorkload(identityscope.WithScope(workspaceContext, scope), request, identity)
+		return adapter.resolveWorkflowWorkload(identityscope.WithScope(tenantContext, scope), request, identity)
 	}
-	resolved, err := adapter.binding.access.ResolvePrincipalAccess(workspaceContext, identity.WorkspaceID(), string(request.SubjectID), request.RoleKey)
+	resolved, err := adapter.binding.access.ResolvePrincipalAccess(tenantContext, identity.TenantID(), string(request.SubjectID), request.RoleKey)
 	if err != nil {
 		return identitysdk.PrincipalResolution{}, sdkBoundaryError(err)
 	}
@@ -53,7 +53,7 @@ func (adapter sdkPrincipalResolver) resolve(ctx context.Context, request identit
 	}
 	result := identitysdk.Principal{
 		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: principal.Known,
-		WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, RoleKey: roleKey,
+		TenantID: principal.TenantID, UserID: principal.UserID, RoleKey: roleKey,
 		AuthorizationRevision: string(bundle.AuthorizationRevision),
 		OrgID:                 principal.OrgID, OrgScopeIDs: append([]string(nil), principal.OrgScopeIDs...),
 		SupportOrgID: principal.SupportOrgID, SupportOrgScopeIDs: append([]string(nil), principal.SupportOrgScopeIDs...),
@@ -120,7 +120,7 @@ func (adapter sdkPrincipalResolver) resolveWorkflowWorkloadPrincipal(ctx context
 	}
 	bundle := sdkAccessBundle(snapshot, principal, adapter.binding.clock.Now().UTC())
 	result := identitysdk.Principal{
-		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, WorkspaceID: principal.WorkspaceID, UserID: principal.UserID, RoleKey: principal.Role.Key,
+		ContractVersion: identitysdk.PrincipalContextContractVersion, Known: true, TenantID: principal.TenantID, UserID: principal.UserID, RoleKey: principal.Role.Key,
 		AuthorizationRevision: principal.AuthorizationRevision, Permissions: identitymodel.RolePermissionKeys(principal.Role.Permissions), AccessBundle: &bundle,
 		User:     sdkProjectionUser(identitymodel.IdentityUser{UserID: principal.UserID, Name: workflowKey, AccountType: identitymodel.IdentityAccountService, Status: identitymodel.IdentityStatusActive}),
 		Roles:    []identitysdk.Role{sdkProjectionRole(identitymodel.IdentityRole{RoleID: principal.Role.Key, Key: principal.Role.Key, Label: principal.Role.Name, Status: identitymodel.IdentityStatusActive})},

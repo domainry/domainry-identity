@@ -17,17 +17,17 @@ import (
 
 func TestPrincipalRecoveryMatchesBearerAndRestrictsExplicitRole(t *testing.T) {
 	catalog := identitysdk.ProjectRoleCatalog{
-		SourceOwner:                          "application:runtime",
-		InitialWorkspaceAdministratorRoleKey: "member",
+		SourceOwner:                       "application:runtime",
+		InitialTenantAdministratorRoleKey: "member",
 		Roles: []identitysdk.ProjectRoleDefinition{
 			{Key: "member", Name: "Member", Audience: "any", AssignmentMode: "manual", Permissions: []identitysdk.ProjectRolePermission{{PermissionKey: "identity.users.list", DataScope: "owner"}}},
 			{Key: "member_onboarding", Name: "Onboarding", Audience: "any", AssignmentMode: "manual", Permissions: []identitysdk.ProjectRolePermission{{PermissionKey: "identity.roles.list", DataScope: "all"}}},
 		},
 	}
-	bootstrap, db := openWorkspaceIdentityBootstrapCatalog(t, catalog)
-	request := workspaceIdentityBootstrapRequest("workspace-primary", "principal-recovery")
+	bootstrap, db := openTenantIdentityBootstrapCatalog(t, catalog)
+	request := tenantIdentityBootstrapRequest("tenant-primary", "principal-recovery")
 	tx := beginBootstrapTx(t, db)
-	receipt, err := bootstrap.BootstrapWorkspaceIdentity(t.Context(), request, identitysdk.EmbeddedTransaction{Executor: tx})
+	receipt, err := bootstrap.BootstrapTenantIdentity(t.Context(), request, identitysdk.EmbeddedTransaction{Executor: tx})
 	if err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
@@ -35,13 +35,13 @@ func TestPrincipalRecoveryMatchesBearerAndRestrictsExplicitRole(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	completeWorkspaceIdentityBootstrap(t, bootstrap, receipt, identitysdk.WorkspaceIdentityBootstrapTransactionCommitted)
-	credential, err := bootstrap.ClaimWorkspaceIdentityBootstrapCredential(t.Context(), identitysdk.WorkspaceIdentityBootstrapCredentialClaim{WorkspaceID: request.WorkspaceID, ReceiptID: receipt.ReceiptID})
+	completeTenantIdentityBootstrap(t, bootstrap, receipt, identitysdk.TenantIdentityBootstrapTransactionCommitted)
+	credential, err := bootstrap.ClaimTenantIdentityBootstrapCredential(t.Context(), identitysdk.TenantIdentityBootstrapCredentialClaim{TenantID: request.TenantID, ReceiptID: receipt.ReceiptID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite"}).OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(request.WorkspaceID), ApplicationKey: "runtime"}, identitysdk.DatabaseHandle{
-		Pool: db, Driver: "sqlite", Migrations: &testEmbeddedMigrationRegistrar{}, WorkspaceResolver: testWorkspaceResolver{"workspace-primary": "workspace-primary"},
+	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite"}).OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(request.TenantID), ApplicationKey: "runtime"}, identitysdk.DatabaseHandle{
+		Pool: db, Driver: "sqlite", Migrations: &testEmbeddedMigrationRegistrar{}, TenantResolver: testTenantResolver{"tenant-primary": "tenant-primary"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestPrincipalRecoveryMatchesBearerAndRestrictsExplicitRole(t *testing.T) {
 	if err := binding.(identitysdk.BootstrapProjectRoleCatalogBinder).BindBootstrapProjectRoleCatalog(t.Context(), catalog); err != nil {
 		t.Fatal(err)
 	}
-	ctx := requestcontext.WithWorkspaceID(t.Context(), request.WorkspaceID)
+	ctx := requestcontext.WithTenantID(t.Context(), request.TenantID)
 	roles, err := binding.Projection().ListRoles(ctx, identitysdk.ProjectionQuery{})
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestPrincipalRecoveryMatchesBearerAndRestrictsExplicitRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(renderer, "_identity_user_role_assignments", request.WorkspaceID).
+	statement, arguments, err := query.NewTenantInsertBuilder(renderer, "_identity_user_role_assignments", request.TenantID).
 		Columns("user_id", "role_id", "source", "status", "created_at", "updated_at").Values(request.InitialAdminUserID, onboardingID, "manual", "active", time.Now().UTC().UnixMilli(), time.Now().UTC().UnixMilli()).Build()
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestPrincipalRecoveryMatchesBearerAndRestrictsExplicitRole(t *testing.T) {
 	if _, err := db.ExecContext(ctx, statement, arguments...); err != nil {
 		t.Fatal(err)
 	}
-	session, err := binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{WorkspaceID: identitysdk.WorkspaceID(request.WorkspaceID), Login: credential.LoginID, Password: credential.InitialPassword})
+	session, err := binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{TenantID: identitysdk.TenantID(request.TenantID), Login: credential.LoginID, Password: credential.InitialPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +88,8 @@ func TestPrincipalRecoveryMatchesBearerAndRestrictsExplicitRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.WorkspaceID != request.WorkspaceID || httpPrincipal.AccessBundle.Subject.WorkspaceID != identitysdk.WorkspaceID(request.WorkspaceID) {
-		t.Fatal("session and policy must use the resolved workspace")
+	if session.TenantID != request.TenantID || httpPrincipal.AccessBundle.Subject.TenantID != identitysdk.TenantID(request.TenantID) {
+		t.Fatal("session and policy must use the resolved tenant")
 	}
 	if len(httpPrincipal.Roles) != 2 || !httpPrincipal.HasPermission("identity.users.list") || !httpPrincipal.HasPermission("identity.roles.list") {
 		t.Fatal("fixture lacks effective multi-role authority")
@@ -116,12 +116,12 @@ func TestPrincipalRecoveryMatchesBearerAndRestrictsExplicitRole(t *testing.T) {
 		t.Fatal("explicit role leaked effective union permissions or inconsistent revision")
 	}
 	if _, err := binding.Principals().Resolve(t.Context(), identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(request.InitialAdminUserID)}); err == nil {
-		t.Fatal("missing workspace context was accepted")
+		t.Fatal("missing tenant context was accepted")
 	}
 	if _, err := binding.Principals().Resolve(ctx, identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(request.InitialAdminUserID), RoleKey: "member", SessionRoleKey: "member"}); err == nil {
 		t.Fatal("ambiguous role selection accepted")
 	}
-	statement, arguments, err = query.NewWorkspaceUpdateBuilder(renderer, "_identity_user_role_assignments", request.WorkspaceID).Set("status", "revoked").Where(query.And(query.Equal("user_id", request.InitialAdminUserID), query.Equal("role_id", onboardingID))).Build()
+	statement, arguments, err = query.NewTenantUpdateBuilder(renderer, "_identity_user_role_assignments", request.TenantID).Set("status", "revoked").Where(query.And(query.Equal("user_id", request.InitialAdminUserID), query.Equal("role_id", onboardingID))).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

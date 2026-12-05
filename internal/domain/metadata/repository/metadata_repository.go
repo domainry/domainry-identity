@@ -21,7 +21,7 @@ type MetadataRepository interface {
 	GetDefinition(ctx context.Context, scope identitymodel.SystemScope, resourceType, resourceKey string) (metadatamodel.MetadataDefinition, bool, error)
 	ListDefinitionVersions(ctx context.Context, scope identitymodel.SystemScope, resourceType, resourceKey string) ([]metadatamodel.MetadataDefinitionVersion, error)
 	RollbackDefinition(ctx context.Context, scope identitymodel.SystemScope, resourceType, resourceKey string, req metadatamodel.MetadataDefinitionRollbackRequest, audit auditmodel.AuditEvent, publication *metadatamodel.MetadataDefinitionPublication) (metadatamodel.MetadataDefinition, error)
-	ListLocalizedTexts(ctx context.Context, workspaceID string, query metadatamodel.LocalizedTextQuery) ([]metadatamodel.LocalizedText, error)
+	ListLocalizedTexts(ctx context.Context, tenantID string, query metadatamodel.LocalizedTextQuery) ([]metadatamodel.LocalizedText, error)
 }
 
 // DefinitionMutationRepository atomically persists a reviewed definition

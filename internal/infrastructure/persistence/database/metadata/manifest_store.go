@@ -51,10 +51,10 @@ func (s MetadataStore) SyncManifestMetadata(ctx context.Context, seed manifestmo
 }
 
 func (s MetadataStore) manifestMetadataContext(ctx context.Context) context.Context {
-	if requestcontext.WorkspaceID(ctx) != "" {
+	if requestcontext.TenantID(ctx) != "" {
 		return ctx
 	}
-	return requestcontext.WithWorkspaceID(ctx, s.tenantWorkspaceID(ctx))
+	return requestcontext.WithTenantID(ctx, s.tenantTenantID(ctx))
 }
 
 func manifestGeneratedSourceID(manifest manifestmodel.ManifestSchema) string {

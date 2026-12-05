@@ -30,7 +30,7 @@ own the product's node vocabulary or force a company-to-store topology.
 
 Resolve accepts only an organization ID and expected node type. It does not
 accept a parent ID. Identity joins the requested node to its real persisted,
-active parent inside the current Workspace and applies authorization to that
+active parent inside the current Tenant and applies authorization to that
 parent in the same repository query. A caller therefore cannot discover an
 untrusted parent and cannot forge one to widen its scope.
 
@@ -75,15 +75,15 @@ These permissions do not imply the administrator-facing
 `identity.organization_units.*` permissions.
 
 Identity verifies the bearer token, application audience, fixed module
-Workspace, registered application, actor, and authorization revision. Create
+Tenant, registered application, actor, and authorization revision. Create
 applies the exact permission's compiled data scope to the requested persisted
 parent both before and during the final write. Resolve derives the persisted
 parent and applies the compiled data scope in its SQL query. Every read and
-write is explicitly Workspace-scoped.
+write is explicitly Tenant-scoped.
 
-The parent must exist in the current Workspace, have a recognized Identity
+The parent must exist in the current Tenant, have a recognized Identity
 node type, and be active. The canonical organization validator rejects missing
-IDs, code/name/type errors, cycles, a duplicate code anywhere in the Workspace,
+IDs, code/name/type errors, cycles, a duplicate code anywhere in the Tenant,
 and a duplicate sibling name. The existing case-insensitive sibling-name
 invariant is also enforced by the canonical table's bounded `sibling_key`
 unique index, so concurrent writers cannot pass the read-time validator.
@@ -91,7 +91,7 @@ unique index, so concurrent writers cannot pass the read-time validator.
 ## Idempotency, concurrency, audit, and transaction
 
 The idempotency receipt is stored in shared Operations with owner `identity`
-and kind `identity.organization_unit_delivery`, keyed by Workspace and
+and kind `identity.organization_unit_delivery`, keyed by Tenant and
 idempotency key. Its request fingerprint includes the normalized request, actor, and
 application audience but never the access token. Reusing a key with another
 payload fails. Replay re-authorizes the current actor and persisted parent and

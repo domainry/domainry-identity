@@ -12,7 +12,7 @@ func (adapter sdkCredentials) ManageTOTP(ctx context.Context, request identitysd
 	if err != nil {
 		return identitysdk.TOTPResult{}, sdkBoundaryError(err)
 	}
-	if err := adapter.binding.requireMutableWorkspace(ctx, identitysdk.WorkspaceID(principal.WorkspaceID)); err != nil {
+	if err := adapter.binding.requireMutableTenant(ctx, identitysdk.TenantID(principal.TenantID)); err != nil {
 		return identitysdk.TOTPResult{}, err
 	}
 	result, err := adapter.binding.auth.ManageTOTPForPrincipal(ctx, principal, authmodel.TOTPRequest{

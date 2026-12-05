@@ -26,9 +26,9 @@ func TestSessionRevisionThroughEmbeddedAndRemoteBindings(t *testing.T) {
 			cfg.Environment, cfg.DatabaseDriver = "development", "sqlite"
 			cfg.DBPath = filepath.Join(t.TempDir(), "revision.db")
 			cfg.ManifestPath = filepath.Join(filepath.Dir(sourceFile), "..", "..", "..", "..", "domainry.template.json")
-			cfg.IdentityWorkspaceID, cfg.AuthAudience = "workspace-primary", "revision-runtime"
+			cfg.IdentityTenantID, cfg.AuthAudience = "tenant-primary", "revision-runtime"
 			cfg.AuthIssuer = "http://" + server.Listener.Addr().String()
-			cfg.IdentityApplicationServiceCredentials = map[string]string{"workspace-primary/revision-runtime": "revision-service-test-credential"}
+			cfg.IdentityApplicationServiceCredentials = map[string]string{"tenant-primary/revision-runtime": "revision-service-test-credential"}
 			store, err := database.OpenContext(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
@@ -43,18 +43,18 @@ func TestSessionRevisionThroughEmbeddedAndRemoteBindings(t *testing.T) {
 			t.Cleanup(server.Close)
 			binding := owner.SDKBinding()
 			if mode == "remote" {
-				factory := identityremote.NewFactory(identityremote.Config{Endpoint: server.URL, WorkspaceID: cfg.IdentityWorkspaceID, Issuer: cfg.AuthIssuer, Audience: cfg.AuthAudience, ServiceAccessToken: "revision-service-test-credential", HTTPClient: server.Client()})
+				factory := identityremote.NewFactory(identityremote.Config{Endpoint: server.URL, TenantID: cfg.IdentityTenantID, Issuer: cfg.AuthIssuer, Audience: cfg.AuthAudience, ServiceAccessToken: "revision-service-test-credential", HTTPClient: server.Client()})
 				binding, err = factory.Open(t.Context(), identitysdk.ApplicationRef{})
 				if err != nil {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { _ = binding.Close(t.Context()) })
 			}
-			application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "revision-runtime"}
+			application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "revision-runtime"}
 			if _, err := binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 				t.Fatal(err)
 			}
-			login, err := binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: "Domainry@2026"})
+			login, err := binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: "Domainry@2026"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,15 +70,15 @@ func TestSessionRevisionThroughEmbeddedAndRemoteBindings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := repo.UpsertIdentityOrganizationUnit(t.Context(), cfg.IdentityWorkspaceID, identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "moved-department", Code: "moved", Name: "Moved department", NodeType: identitymodel.IdentityOrganizationUnitType("department"), Status: identitymodel.IdentityStatusActive}); err != nil {
+			if err := repo.UpsertIdentityOrganizationUnit(t.Context(), cfg.IdentityTenantID, identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "moved-department", Code: "moved", Name: "Moved department", NodeType: identitymodel.IdentityOrganizationUnitType("department"), Status: identitymodel.IdentityStatusActive}); err != nil {
 				t.Fatal(err)
 			}
-			user, found, err := repo.GetIdentityUser(t.Context(), cfg.IdentityWorkspaceID, before.UserID)
+			user, found, err := repo.GetIdentityUser(t.Context(), cfg.IdentityTenantID, before.UserID)
 			if err != nil || !found {
 				t.Fatalf("source user missing: found=%v err=%v", found, err)
 			}
 			user.OrgID = "moved-department"
-			if err := repo.UpsertIdentityUser(t.Context(), cfg.IdentityWorkspaceID, user); err != nil {
+			if err := repo.UpsertIdentityUser(t.Context(), cfg.IdentityTenantID, user); err != nil {
 				t.Fatal(err)
 			}
 			current, err := binding.Authentication().CurrentSession(t.Context(), identitysdk.CurrentSessionRequest{AccessToken: login.AccessToken})
@@ -90,7 +90,7 @@ func TestSessionRevisionThroughEmbeddedAndRemoteBindings(t *testing.T) {
 			if !errors.As(err, &coded) || coded.Code != "identity.authorization_revision_stale" {
 				t.Fatalf("cached old session was not rejected: %v", err)
 			}
-			refreshed, err := binding.Authentication().RefreshSession(t.Context(), identitysdk.RefreshRequest{WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, RefreshToken: login.RefreshToken})
+			refreshed, err := binding.Authentication().RefreshSession(t.Context(), identitysdk.RefreshRequest{TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, RefreshToken: login.RefreshToken})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -189,6 +189,6 @@ func validateRuntimeActionUsageURL(value string, requireHTTPS bool) error {
 	return nil
 }
 
-func runtimeActionUsageCredentialScope(workspaceID, applicationKey, credentialID string) string {
-	return url.PathEscape(strings.TrimSpace(workspaceID)) + "/" + url.PathEscape(strings.TrimSpace(applicationKey)) + "#" + url.PathEscape(strings.TrimSpace(credentialID))
+func runtimeActionUsageCredentialScope(tenantID, applicationKey, credentialID string) string {
+	return url.PathEscape(strings.TrimSpace(tenantID)) + "/" + url.PathEscape(strings.TrimSpace(applicationKey)) + "#" + url.PathEscape(strings.TrimSpace(credentialID))
 }

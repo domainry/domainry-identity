@@ -100,11 +100,11 @@ type authExternalAccountRepository struct {
 	receipts    map[string]authmodel.AuthMutationReceipt
 }
 
-func (r *authExternalAccountRepository) TryBeginAuthMutation(_ context.Context, workspaceID string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
+func (r *authExternalAccountRepository) TryBeginAuthMutation(_ context.Context, tenantID string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
 	if r.receipts == nil {
 		r.receipts = map[string]authmodel.AuthMutationReceipt{}
 	}
-	key := workspaceID + "\x00" + request.Receipt.UseCase + "\x00" + request.Receipt.TargetID + "\x00" + request.Receipt.IdempotencyKey
+	key := tenantID + "\x00" + request.Receipt.UseCase + "\x00" + request.Receipt.TargetID + "\x00" + request.Receipt.IdempotencyKey
 	if receipt, ok := r.receipts[key]; ok {
 		decision := idempotency.DecisionFingerprintConflict
 		if receipt.RequestFingerprint == request.RequestFingerprint {
@@ -117,9 +117,9 @@ func (r *authExternalAccountRepository) TryBeginAuthMutation(_ context.Context, 
 	r.receipts[key] = receipt
 	return authmodel.AuthMutationClaimResult{Decision: idempotency.DecisionAcquired, Receipt: receipt}, nil
 }
-func (r *authExternalAccountRepository) CompleteAuthMutation(_ context.Context, workspaceID string, completion authmodel.AuthMutationCompletion) (authmodel.AuthMutationReceipt, error) {
+func (r *authExternalAccountRepository) CompleteAuthMutation(_ context.Context, tenantID string, completion authmodel.AuthMutationCompletion) (authmodel.AuthMutationReceipt, error) {
 	for key, receipt := range r.receipts {
-		if receipt.WorkspaceID != workspaceID || receipt.ID != completion.ReceiptID {
+		if receipt.TenantID != tenantID || receipt.ID != completion.ReceiptID {
 			continue
 		}
 		raw, err := json.Marshal(completion.Result)
@@ -216,7 +216,7 @@ func newAuthExternalHandler(t *testing.T) (*AuthHandler, *authExternalIdentityRe
 	}
 	domain := identityservice.NewIdentityDomainService(identityRepository, authExecutablePermissionDefinitions("records.read"))
 	domain.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "viewer", Name: "Viewer", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "records.read")}})
-	scoped, err := domain.ForWorkspace("workspace-a")
+	scoped, err := domain.ForTenant("tenant-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,13 +229,13 @@ func newAuthExternalHandler(t *testing.T) (*AuthHandler, *authExternalIdentityRe
 		credential: identitymodel.IdentityCredential{UserID: "user-1", PasswordHash: string(passwordHash)},
 	}
 	authService := authapplication.NewAuthApplicationService(scoped, authRepository, "test-secret", "", time.Hour, 24*time.Hour, 5, time.Minute, time.Minute, 3, authpolicy.AuthPasswordPolicy{})
-	session, err := authService.Login(t.Context(), "workspace-a", "user-1", "Password1!")
+	session, err := authService.Login(t.Context(), "tenant-a", "user-1", "Password1!")
 	if err != nil {
 		t.Fatalf("issue test session: %v", err)
 	}
 	roleRequests := identityapplication.NewIdentityApplicationService(identityRepository, authExecutablePermissionDefinitions("records.read"))
 	roleRequests.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "viewer", Name: "Viewer", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "records.read")}})
-	principal := identitymodel.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
 	capture := &authExternalHandlerCapture{}
 	handler := NewAuthHandler(AuthDependencies{
 		ExternalAccounts: authService,
@@ -391,7 +391,7 @@ func TestExternalAccountHandlersAuthenticationDecodeAndServiceErrors(t *testing.
 	}
 
 	handler.principal = func(*http.Request) identitymodel.Principal {
-		return identitymodel.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-1"}
+		return identitymodel.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1"}
 	}
 	repository.listErr = errors.New("list failed")
 	for _, handle := range []func(http.ResponseWriter, *http.Request){handler.authExternalAccounts, handler.authUnbindExternalAccount} {
@@ -426,17 +426,17 @@ func TestAuthRoleHandlersOptionsRequestsCreationAndErrors(t *testing.T) {
 		t.Fatalf("create status=%d event=%q data=%#v requests=%#v body=%s", createResponse.Code, capture.securityEvent, capture.securityData, identityRepository.roleRequests, createResponse.Body.String())
 	}
 
-	provider, subject := handler.primaryExternalAccountForUser(t.Context(), "workspace-a", "user-1")
+	provider, subject := handler.primaryExternalAccountForUser(t.Context(), "tenant-a", "user-1")
 	if provider != "github" || subject != "github-user" {
 		t.Fatalf("primary account = %q/%q", provider, subject)
 	}
 	repository.listErr = errors.New("primary failed")
-	if provider, subject := handler.primaryExternalAccountForUser(t.Context(), "workspace-a", "user-1"); provider != "" || subject != "" {
+	if provider, subject := handler.primaryExternalAccountForUser(t.Context(), "tenant-a", "user-1"); provider != "" || subject != "" {
 		t.Fatalf("failed primary account = %q/%q", provider, subject)
 	}
 	repository.listErr = nil
 	repository.accounts = nil
-	if provider, subject := handler.primaryExternalAccountForUser(t.Context(), "workspace-a", "user-1"); provider != "" || subject != "" {
+	if provider, subject := handler.primaryExternalAccountForUser(t.Context(), "tenant-a", "user-1"); provider != "" || subject != "" {
 		t.Fatalf("empty primary account = %q/%q", provider, subject)
 	}
 

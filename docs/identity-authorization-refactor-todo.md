@@ -30,7 +30,7 @@
 | URL 能不能限定权限 | URL 是 HTTP Action binding，不是 Permission 主键；method+path 必须解析到稳定 Action，再由 Action 声明权限，见 1.1、B1 |
 | 内置 URL 是否属于 Action 集合 | 属于。Identity、Runtime 内置路由，auth/SDK/ops/probe，以及 module 路由都进入完整入口清单，见 1.2、B2、D2 |
 | URL/页面 Action 目录放在哪里 | Action、Method/URL、页面 binding 和授权策略属于代码/元数据/module source manifest 与运行时 ActionRegistry，不新增 Action 表；配置 API 从 registry 投影这些信息，见 1.1、B1、F2 |
-| 功能权限如何初始化到 DB | 启动、workspace provisioning、metadata activation 都从代码/元数据 Action 的 owned PermissionDefinitions 幂等同步 `_identity_permissions`，见 A3、A4、D2 |
+| 功能权限如何初始化到 DB | 启动、tenant provisioning、metadata activation 都从代码/元数据 Action 的 owned PermissionDefinitions 幂等同步 `_identity_permissions`，见 A3、A4、D2 |
 | 元数据对象是否自动有默认权限 | 每个成功激活的 ObjectSchema 必须声明能力集并生成其支持的默认 Action/Permission；不能因 `system_object` 直接跳过，见 B3 |
 | 角色怎么选择权限 | 只从 DB 中 active+enabled 的 PermissionDefinition 选择，仍写入版本化 `RoleSchema.Permissions`；同步权限不会自动给普通角色授权，见 A5 |
 | `_identity_authorization_catalogs` 能不能删 | 能，但必须先拆出 PermissionDefinition 和 Application registration、切断 AccessBundle 依赖，再在 Batch E 删除，见 C、E |
@@ -106,7 +106,7 @@ Identity 内置接口 Action 声明
 - ActionDefinition 必须覆盖 HTTP Method + 注册路由模板、面向管理员的具体 URL/页面 binding、capability/operation、授权策略和 required permission keys。非 HTTP Action 使用其它 binding kind，不得伪造 URL。
 - Action key 是稳定主键，URL 改动不导致角色授权失效；同一个用户可理解操作可由多条 endpoint Action 组成，配置 UI 按 `capability_key + operation_key` 聚合。
 - Permission 是角色可选择的能力键。每个角色授权 Action 定义且只定义一个同 key Permission；不允许 Permission 复用、all/any 权限列表、alias 或动态 permission callback。
-- 每个 active PermissionDefinition 必须来自一个代码/元数据 canonical owner 的 owned Action definition；角色引用、前端菜单和历史数据库数据都不能成为定义源，也不存在保留的 workspace-wide 管理员 Permission。
+- 每个 active PermissionDefinition 必须来自一个代码/元数据 canonical owner 的 owned Action definition；角色引用、前端菜单和历史数据库数据都不能成为定义源，也不存在保留的 tenant-wide 管理员 Permission。
 - role-authorized Action 与它的同 key Permission 由同一个 canonical owner 定义；anonymous/authenticated/self/delegated/service/ops Action 不创建角色 Permission。
 - 每个 Permission 只有一个 canonical owner；不同 owner 定义同一个 key 时，即使字段暂时相同也拒绝装配，避免以后产生双重 authority。
 - PermissionDefinition 是 current configuration，不做发布版本，不新增 permission revision/publication 页面。`definition_hash` 和同步 snapshot hash 只用于幂等与并发控制，不是业务版本。
@@ -119,7 +119,7 @@ Identity 内置接口 Action 声明
 - `resource_key`/`operation_key` 是 Permission 的稳定展示和分组信息，不是 Identity 对 ObjectSchema/URL 的复制 authority；完整可执行 Action key 始终是 `ActionDefinition.Key`。
 - 角色配置 UI 默认不要求管理员手工拼装 `resource/action`。管理员看到“客户管理/编辑”“PATCH /objects/customer/records/{recordID}”，选择该 Permission 及其 data scope；保存时写入同一个 `RoleSchema.Permissions[]` grant。高级治理页可以展示底层 key。
 - `public`/`tenant-admin`/`ops` exposure 只决定入口挂载位置，不代表已授权；授权仍由 Action 的 authorization strategy 决定。
-- 不定义 workspace-wide 管理员 Permission；管理员角色也只由显式的 same-key Action Permissions 和独立的数据策略组成。
+- 不定义 tenant-wide 管理员 Permission；管理员角色也只由显式的 same-key Action Permissions 和独立的数据策略组成。
 - `*`、`<resource>.*` 不作为正向功能授权。既有 deny guardrail 的 pattern 只是拒绝策略表达式，不能创造 Action 权限。
 - 判定顺序固定为：Action/策略存在 -> 身份类型满足 -> role Action 的同 key Permission active+enabled -> `RoleSchema.Permissions` exact grant -> deny guardrail -> Runtime 数据/字段/引用/导出策略。
 - 任意其它 Permission 都不能执行 `identity.users.list`、`customer.read` 等 Action；必须分别拥有那些 exact Permission。
@@ -178,8 +178,8 @@ Identity 内置接口 Action 声明
 | 字段 | 规则 |
 | --- | --- |
 | `id` | 稳定行 ID |
-| `workspace_id` | workspace 隔离 |
-| `permission_key` | workspace 内唯一，RoleSchema 存的就是此键 |
+| `tenant_id` | tenant 隔离 |
+| `permission_key` | tenant 内唯一，RoleSchema 存的就是此键 |
 | `resource_key` | 管理页面分组，不是元数据资源副本 |
 | `operation_key` | 展示动作片段，如 create/read/approve；完整 Action key 不在本表重复持久化 |
 | `label` | 可本地化展示名的当前默认值 |
@@ -194,11 +194,11 @@ Identity 内置接口 Action 声明
 | `created_at` | 创建时间 |
 | `updated_at` | 最后定义或管理变更时间 |
 
-唯一约束：`(workspace_id, permission_key)`。
+唯一约束：`(tenant_id, permission_key)`。
 
 `source_owner` 是定义 authority，不是 Action usage。一个 owner 每次提交自己拥有的完整 PermissionDefinition snapshot；本次缺失且原本属于该 owner 的 key 才会 retired。只引用这些 Permission 的其他应用/Action 不参与 retire。reconcile 请求必须带 `previous_snapshot_hash` 与新 snapshot hash，解决远程重试乱序问题，不需要额外 permission publication/revision 表。
 
-`_identity_applications` 固定为 current registration，至少包含 `id`、`workspace_id`、`application_key`、`redirect_urls_json`、`status`、`created_at`、`updated_at`，唯一约束为 `(workspace_id, application_key)`。应用 credential secret 继续由现有配置/secret 边界管理。
+`_identity_applications` 固定为 current registration，至少包含 `id`、`tenant_id`、`application_key`、`redirect_urls_json`、`status`、`created_at`、`updated_at`，唯一约束为 `(tenant_id, application_key)`。应用 credential secret 继续由现有配置/secret 边界管理。
 
 ### 2.2 最终删除
 
@@ -245,9 +245,9 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 ### A1. Schema 和迁移
 
 - [x] 在 Identity owned schema 中定义 `_identity_permissions` 全部字段、唯一约束和必要索引。
-- [x] 添加 `(workspace_id, permission_key)` 唯一索引。
-- [x] 添加 `(workspace_id, definition_status, enabled)` 查询索引。
-- [x] 添加 `(workspace_id, source_owner)` 同步索引。
+- [x] 添加 `(tenant_id, permission_key)` 唯一索引。
+- [x] 添加 `(tenant_id, definition_status, enabled)` 查询索引。
+- [x] 添加 `(tenant_id, source_owner)` 同步索引。
 - [x] 将表加入 schema ownership 和 portability specs。
 - [x] Standalone 模式通过 Identity 自有 migration registrar 建表。
 - [x] Embedded 模式只提交 source-owned migration 给宿主 registrar，不创建第二本 migration ledger；借用模式不增加 relation prefix，直接使用宿主 schema 中的原始表名。
@@ -257,7 +257,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 - [x] 扩展 PermissionDefinition，使持久化字段与当前展示/Action 元数据字段职责明确；`ActionUsages` 只存在于 API view projection，不进入 persistence record。
 - [x] 新增独立的 `IdentityPermissionDefinitionRepository`，不强迫所有既有 `IdentityRepository` 测试桩一次性实现新方法。
-- [x] 定义按 workspace 列出 current PermissionDefinitions 的接口。
+- [x] 定义按 tenant 列出 current PermissionDefinitions 的接口。
 - [x] 定义按 `source_owner` 提交完整 snapshot 的 reconcile 接口，包含 `previous_snapshot_hash`、新 snapshot hash 和 receipt。
 - [x] 定义管理员 enable/disable 所需接口，但实际管理 API 放到 Batch F 开放；接口只允许改变 active definition 的 current `enabled` state，missing/retired/幂等请求不写入。
 - [x] 定义并测试 canonical definition hash；hash 不包含 `enabled`、数据库 ID 和时间戳。
@@ -266,7 +266,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 ### A3. ORM 持久化实现
 
-- [x] 使用 domainry-orm 实现 workspace-scoped list/get、current enablement update，以及 reconcile 内按方言参数上限分批的多行 upsert。
+- [x] 使用 domainry-orm 实现 tenant-scoped list/get、current enablement update，以及 reconcile 内按方言参数上限分批的多行 upsert。
 - [x] reconcile 新定义时插入 `active + enabled=true`。
 - [x] reconcile 已有定义时更新 source-controlled 字段，但保留管理员设置的 `enabled`。
 - [x] 同一个 `source_owner` 中本轮缺失的 key 标记为 `retired`，不物理删除。
@@ -275,15 +275,15 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 - [x] `previous_snapshot_hash` 不匹配时拒绝 stale reconcile，旧 Runtime/重试请求不得覆盖更新后的定义集合。
 - [x] 只引用现有 Permission 的 Action 不写 Permission 行，也不会因自己的 snapshot 缺失而 retire 别人的 Permission。
 - [x] 所有读写都使用 request/assembly 传入的 transaction executor，不绕过宿主事务边界；无宿主 executor 时才由 standalone store 创建并提交本地事务。
-- [x] 覆盖 workspace 隔离、幂等、退役、恢复、owner 冲突、stale snapshot、引用不夺权、enabled 保留和事务回滚测试。
+- [x] 覆盖 tenant 隔离、幂等、退役、恢复、owner 冲突、stale snapshot、引用不夺权、enabled 保留和事务回滚测试。
 
 ### A4. 启动和元数据激活同步
 
 - [x] 代码 Action contract 同时表达 required permission references 与本 owner 的 PermissionDefinitions；先合并完整 ActionRegistry，再只提取 owned definitions 同步。
 - [x] Identity standalone 启动时同步完整 Identity built-in 权限；已删除 `generatedGlobalPermissionKeys`、平台硬编码列表和角色反向拼定义逻辑。
-- [x] workspace provisioning 时同步 Identity built-in 权限，保证新 workspace 不需要先访问权限页才初始化。
+- [x] tenant provisioning 时同步 Identity built-in 权限，保证新 tenant 不需要先访问权限页才初始化。
 - [x] Runtime 启动/metadata activation 时同步项目 Object、business Action、Runtime built-in 与 module owner 的权限；embedded 走 host transaction，remote 走 SDK service credential。
-- [x] 代码未上线，不实现第一次升级回填；fresh workspace 只从当前代码/元数据 Action owned definitions 初始化 `_identity_permissions`。
+- [x] 代码未上线，不实现第一次升级回填；fresh tenant 只从当前代码/元数据 Action owned definitions 初始化 `_identity_permissions`。
 - [x] 删除“从 RoleSchema 中发现未知 key 就生成 PermissionDefinition”的投影文件与调用；角色只能引用定义，永远不能反向创造定义。
 - [x] 角色中存在、但当前代码无法识别的 key 标记 unknown，不静默删除、不授权，并为后续人工修复生成治理结果。
 - [x] Identity metadata reload observer 改为可返回 error，并将流程调整为“候选 snapshot -> Action/Permission 校验与 reconcile -> 原子替换 runtime snapshot”；失败继续使用旧 snapshot，不得先 Apply 再报错。
@@ -293,7 +293,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 ### A5. 读取和角色校验切换
 
-- [x] `GET /identity/permissions` 改读当前 workspace 数据库定义，并返回 active/disabled/retired 状态。
+- [x] `GET /identity/permissions` 改读当前 tenant 数据库定义，并返回 active/disabled/retired 状态。
 - [x] 普通角色新增/修改只能选择存在、active、enabled 的 permission key；发布服务统一调用数据库快照校验。
 - [x] 已经被角色引用的 disabled/retired key 继续可查询并带状态，不能再新增选择。
 - [x] permission set/group 已删除功能 `Permissions` 字段，只组合 data/field/reference/export 非功能策略，因此不存在可绕过 RoleSchema 的功能 permission key；deny guardrail 继续使用独立 deny 表达式。
@@ -397,7 +397,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 ### C1. `_identity_applications`
 
-- [x] 定义 application key、workspace、redirect URLs、status、created/updated timestamps，并落实 `(workspace_id, application_key)` 唯一约束。
+- [x] 定义 application key、tenant、redirect URLs、status、created/updated timestamps，并落实 `(tenant_id, application_key)` 唯一约束。
 - [x] 使用 domainry-orm 实现 application registration repository。
 - [x] redirect URL 校验和 application existence 检查改读 `_identity_applications`。
 - [x] service credential secret 继续留在既有 secret/config 边界，不复制到此表。
@@ -411,7 +411,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 - [x] 新 AccessBundle 解析不再要求 catalog 已发布。
 - [x] 删除 principal resolver 中的 `identity.catalog_not_published` 硬依赖。
 - [x] 删除 catalog 对 grants、data/field/reference/export policy 的二次裁剪。
-- [x] 删除 workspace-wide 管理员 Permission；每个角色授权 Action 只接受 exact same-key Permission。
+- [x] 删除 tenant-wide 管理员 Permission；每个角色授权 Action 只接受 exact same-key Permission。
 
 ### C3. 退出条件
 
@@ -424,12 +424,12 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 ### D1. SDK 合约
 
-- [x] 增加按 workspace + source owner 提交完整 PermissionDefinition snapshot 的批量 reconcile 合约，包含 previous/new snapshot hash、definition counts 和 receipt。
+- [x] 增加按 tenant + source owner 提交完整 PermissionDefinition snapshot 的批量 reconcile 合约，包含 previous/new snapshot hash、definition counts 和 receipt。
 - [x] 增加 application registration 合约。
 - [x] 增加 authorization revision / snapshot 合约，替换 CatalogRevision 语义。
 - [x] local binding 与 remote HTTP binding 行为、错误码和事务语义一致。
 - [x] 未知 owner、定义冲突、stale activation receipt 返回可定位错误。
-- [x] remote reconcile 使用 application service credential，并校验 workspace/application/source owner scope；普通用户 token 不能发布代码权限定义。
+- [x] remote reconcile 使用 application service credential，并校验 tenant/application/source owner scope；普通用户 token 不能发布代码权限定义。
 - [x] reconcile API 管定义，角色配置 API 管授权选择，两者严格分开。
 
 ### D2. Runtime ActionRegistry
@@ -449,7 +449,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 - [x] Identity 的 AuthorizationRevision 覆盖 user/organization/roles/role assignments/permission sets/guardrails，以及过滤后的 active+enabled Permission state fingerprint；可以沿用当前确定性 hash，不为此强制新增 revision 表。
 - [x] Runtime 维护 Metadata/ActionRegistry revision。
-- [x] AccessBundle/cache key 使用 subject/workspace + AuthorizationRevision；需要对象结构时再组合 MetadataRevision。
+- [x] AccessBundle/cache key 使用 subject/tenant + AuthorizationRevision；需要对象结构时再组合 MetadataRevision。
 - [x] 不在每个请求中查 `_identity_permissions`，也不解析 catalog JSON。
 - [x] 权限停用后，新解析 principal/bundle revision 必须变化；Runtime 对已有缓存按 revision/最大陈旧窗口失效，不能让旧自包含权限无限有效。
 - [x] 明确 bearer/session/worker reauthorization 的最大陈旧窗口和强制刷新路径，测试 disabled Permission 在窗口内收敛。
@@ -464,7 +464,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 ## 7. Batch E：彻底删除 Authorization Catalog
 
-- [x] 代码未上线，fresh schema 直接初始化 PermissionDefinition 和 Application；不做 workspace 回填或升级检查。
+- [x] 代码未上线，fresh schema 直接初始化 PermissionDefinition 和 Application；不做 tenant 回填或升级检查。
 - [x] 删除 Identity Catalog Publish/Get/Resolve API 和 handler。
 - [x] 删除 SDK catalog DTO、client、local/remote binding。
 - [x] 删除 Runtime `identity_catalog.go` publisher 和 catalog assembly dependency。
@@ -481,9 +481,9 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 ### F1. Permission 管理 API
 
 - [x] 增加 exact Action `identity.permissions.set_enabled` 和 enable/disable API，只能改管理员控制字段，不改 source-owned 定义字段。
-- [x] 增加 `identity_permission_enablement_changed` 审计事件，记录 actor/workspace/request 上下文以及 permission key、before/after、reason。
+- [x] 增加 `identity_permission_enablement_changed` 审计事件，记录 actor/tenant/request 上下文以及 permission key、before/after、reason。
 - [x] 停用后使 AuthorizationRevision 的 Permission state fingerprint 变化，并使新解析的 AccessBundle 立即移除该能力。
-- [x] role Action 先检查 same-key Permission current state，再检查 exact RoleSchema grant；不存在 workspace-wide 管理员 grant，ops/service 路径按独立策略处理。
+- [x] role Action 先检查 same-key Permission current state，再检查 exact RoleSchema grant；不存在 tenant-wide 管理员 grant，ops/service 路径按独立策略处理。
 - [x] 不建立 wildcard、最后管理员或特殊角色语义；只保护 `identity.permissions.set_enabled` 自身不可被停用，角色管理恢复能力由各 exact Action 和部署恢复流程承担。
 - [x] retired Permission 不允许直接 enable；必须由 canonical owner 恢复定义后再启用。
 
@@ -519,7 +519,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 
 ### 数据一致性
 
-- [x] 一个 workspace 的同一 permission key 只有一行和一个 canonical owner。
+- [x] 一个 tenant 的同一 permission key 只有一行和一个 canonical owner。
 - [x] reconcile 重复执行、进程重启、metadata reload 都幂等。
 - [x] stale reconcile 被 CAS snapshot hash 拒绝；只引用 Permission 的 Action 不会取得 owner 或 retire 定义。
 - [x] 角色选择只存于 RoleSchema，不出现第二份 role-permission authority。
@@ -544,7 +544,7 @@ A0 compatibility-only baseline 包括 `internal/adapter/identitysdk/binding_test
 2. [x] A0-A3：将 S0 已验证的 `_identity_permissions` schema、repository、snapshot-CAS reconcile 补齐为正式基础和必要数据库测试。
 3. [x] B1：把 S0 Action 声明提炼为 shared normalized Action contract/registry，并为现有 Runtime EndpointContract、modulehttp.Route、metadata ActionSchema 设计无损 adapter。
 4. [x] B2-B2.1：从 S0 两组接口扩大到 Identity 全 route/action matrix、内置 Action 注册、CRUD/语义 Permission 定义及 broad-key 直接删除测试。
-5. [x] A4-A6：完成全量 Identity 启动/workspace provisioning 同步、DB 读取、principal 过滤、RoleSchema/permission-set 校验和 assembly 测试。
+5. [x] A4-A6：完成全量 Identity 启动/tenant provisioning 同步、DB 读取、principal 过滤、RoleSchema/permission-set 校验和 assembly 测试。
 6. [x] B3-B5：统一 Object 默认 Action、module contribution、菜单投影和全入口覆盖测试；已执行 module SOP 和 Notification 样例。
 7. [x] C1：application registration 表、browser registration 和 redirect/application lookup 切换；未上线，不做回填。
 8. [x] C2-C3：catalog 退出 AccessBundle 热路径并直接删除，不保留 compatibility adapter。
@@ -577,11 +577,11 @@ S0 明确不新增 `_identity_actions`，不删除或升级 AuthorizationCatalog
 - A0 保护基线：Identity 平台 permission vocabulary 有顺序固定的 golden test；对象 CRUD/system-object 旧投影、business Action `RequiresPermission`、RoleSchema 发布与授权、permission set/group、deny guardrail 与 exact ops 权限均由现有行为测试锁定。它们是迁移前证据，不把旧粒度认定为目标设计。
 - 全入口基线：standalone server 的现有 registrar 在挂载真实 mux 时同步记录 pattern，Browser Gateway 仍读取 SDK `RoutePatterns`；最终 inventory 覆盖 155 条 Identity/Auth/Browser/Remote SDK/Audit/portability/probe/direct routes，排序集合 SHA-256 为 `d29a20849b76e890e868f69d627c4946f50672ff641db9516c3a9190b1f66d99`。
 - Runtime A0 基线：Runtime 既有 compiled EndpointContracts 和 business ActionCatalog 测试继续通过；新增 `runtime/transport/http/module_http_routes_test.go` 锁定 anonymous/principal-only 与 exact Permission 的允许/拒绝，并证明任意其它 grant 不会隐式越权为 module exact permission。
-- embedded A0 基线：借用 store 的 SQLite/MySQL/PostgreSQL renderer 都保持空 relation prefix、使用宿主方言 placeholder/表名与 `_schema_migrations`；module factory 必须经宿主 registrar 执行 schema callback且不会关闭 pool，workspace provisioning/reconcile/enablement 均有 host transaction rollback 证据。
-- current 存储：`internal/infrastructure/persistence/database/schema/identity_permissions.go` 使用 domainry-orm schema builder 定义 `_identity_permissions`、workspace 内 permission key 唯一约束、状态索引和 source owner 索引；表已加入 ownership、portability spec 和 `006_identity_authorization_permissions` migration。
+- embedded A0 基线：借用 store 的 SQLite/MySQL/PostgreSQL renderer 都保持空 relation prefix、使用宿主方言 placeholder/表名与 `_schema_migrations`；module factory 必须经宿主 registrar 执行 schema callback且不会关闭 pool，tenant provisioning/reconcile/enablement 均有 host transaction rollback 证据。
+- current 存储：`internal/infrastructure/persistence/database/schema/identity_permissions.go` 使用 domainry-orm schema builder 定义 `_identity_permissions`、tenant 内 permission key 唯一约束、状态索引和 source owner 索引；表已加入 ownership、portability spec 和 `006_identity_authorization_permissions` migration。
 - 批量 DML：`internal/infrastructure/persistence/database/identity/authorization/permission/store.go` 先以一条集合 UPDATE 标记 owner 旧集合，再按数据库 bind parameter 上限执行多行 UPSERT；只在内存中组装批次，不按 permission 逐条写 DB。冲突更新明确不覆盖 `enabled`、`id`、`created_at`。
 - 事务所有权：reconcile 优先复用 request context 中的 host executor，不在 embedded/host 事务内另开或提交事务；只有 standalone 无 executor 时才拥有本地事务。集成测试分别证明 host rollback 后零行、host commit 后整批可见。
-- 管理状态端口：独立 PermissionDefinition repository 提供 workspace-scoped `Get` 与 `SetEnabled`；后者只更新 active row 的 `enabled/updated_at`，不改 definition hash、snapshot hash、owner 或 lifecycle，并复用 host executor。集成测试覆盖 missing、跨 workspace、retired、幂等和 host rollback。
+- 管理状态端口：独立 PermissionDefinition repository 提供 tenant-scoped `Get` 与 `SetEnabled`；后者只更新 active row 的 `enabled/updated_at`，不改 definition hash、snapshot hash、owner 或 lifecycle，并复用 host executor。集成测试覆盖 missing、跨 tenant、retired、幂等和 host rollback。
 - 引用与 ownership：跨 owner 的 reference-only Action 在合并 registry 后没有 owned definition；真实 reconcile 后数据库仍只有 canonical owner 的 active 行，consumer 的空 snapshot 不写行也不 retire 别人的定义。
 - reconcile 语义：同 owner 完整 snapshot 使用 previous/new snapshot hash 做 CAS；首次插入 active+enabled，缺失项 retired，恢复项 active，跨 owner 冲突整事务回滚，管理员 `enabled` 决策在同步与重启后保留。
 - 热路径：`internal/application/identity/identity_permission_catalog.go` 在 reconcile 后把 DB active/enabled 状态原子替换为不可变内存快照；Action gate 先检查 Permission current state，再检查角色 grant，不逐请求查 DB，unknown/disabled/retired fail closed。
@@ -636,7 +636,7 @@ S0 当前只有以下 12 条 Action；表中五个字段由 `StandaloneIdentityA
 - Runtime `go test ./runtime/transport/http ./runtime/application/action ./pkg/runtimehost` 与 `go vet ./runtime/transport/http ./pkg/runtimehost`：通过；覆盖 EndpointContracts、ActionCatalog、module adapter mounting 和 host permission gate。
 - `go vet ./...`：通过。
 - `go test ./internal/infrastructure/persistence/database/identity/authorization/permission`：通过；SQLite、MySQL、PostgreSQL 均验证一次多行 UPSERT，且冲突部分不更新 `enabled`/`created_at`。
-- `go test ./internal/infrastructure/persistence/database/identity/integrationtest`：通过；覆盖首次插入、重复幂等、retire、restore、stale CAS、owner 冲突回滚、workspace 隔离、disabled 状态重启保持，以及复用 host transaction 的 rollback/commit 边界。
+- `go test ./internal/infrastructure/persistence/database/identity/integrationtest`：通过；覆盖首次插入、重复幂等、retire、restore、stale CAS、owner 冲突回滚、tenant 隔离、disabled 状态重启保持，以及复用 host transaction 的 rollback/commit 边界。
 - `npm run test:unit`（`frontend/identity-admin`）：29 个测试文件、104 个测试全部通过。
 - `npm run build`（`frontend/identity-admin`）：类型检查、品牌检查、12 条前端 route registry 检查和 Vite production build 全部通过；只有既存的大 chunk 提示，不是构建失败。
 
@@ -675,23 +675,23 @@ S0 当前只有以下 12 条 Action；表中五个字段由 `StandaloneIdentityA
 
 B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 route cutover 证据见 12.12，Runtime registry、公共 middleware 与候选原子激活证据见 12.14。S0 共 6 个最小验收项已全部通过；开发顺序第 1 项和用户评审项在该阶段仍保持未勾选，后由用户继续开发/最终收口指令解除，最终状态见 12.24。
 
-### 12.7 A4 workspace provisioning 与 DB snapshot 证据
+### 12.7 A4 tenant provisioning 与 DB snapshot 证据
 
-- workspace provisioning 复用冻结后的 Identity ActionRegistry，按目标 `workspace_id` 创建短生命周期 catalog coordinator，并在宿主传入的同一个 `*sql.Tx` context 中批量 reconcile `identity:builtin` owned PermissionDefinitions；没有 workspace 全局变量、第二张权限表或模块 migration ledger。
-- bootstrap binding 只完成 source-owned schema 和 ActionRegistry 装配，打开时仍保持零 tenant 数据；首次 `ProvisionWorkspaceIdentity` 才在宿主事务中共同写入用户、角色、角色分配、4 条 built-in PermissionDefinition 和凭据。因此新 workspace 不需要访问权限管理 API 才初始化。
-- `module/workspace_provisioning_test.go` 同时覆盖 bootstrap 和正常 embedded binding：rollback workspace 的 `_identity_permissions` 为 0，commit workspace 为 4；在 user/role/assignment/credential 四个失败边界逐一回滚后，权限行与其它 Identity 行全部为 0，clean retry 后为 4。
-- workspace 初始角色和 `ReconcileWorkspaceRoles` 已从逐角色 SQL 改为 domainry-orm 多行 UPSERT，并按当前方言 bind parameter budget 分批；`authorization/role/store_batch_test.go` 在 SQLite、MySQL、PostgreSQL 上证明两个角色只生成一条双行 UPSERT，且冲突更新不覆盖 `created_at`。
-- `IdentityPermissionCatalogApplicationService` 的 request path 只读取 atomic pointer 指向的 immutable `permission_key -> active/enabled` map；reconcile 完成后一次替换整个 map。管理列表每次从当前 workspace 数据库读取定义和状态，再合并 frozen registry 的 live usage，内存不是 PermissionDefinition authority。
+- tenant provisioning 复用冻结后的 Identity ActionRegistry，按目标 `tenant_id` 创建短生命周期 catalog coordinator，并在宿主传入的同一个 `*sql.Tx` context 中批量 reconcile `identity:builtin` owned PermissionDefinitions；没有 tenant 全局变量、第二张权限表或模块 migration ledger。
+- bootstrap binding 只完成 source-owned schema 和 ActionRegistry 装配，打开时仍保持零 tenant 数据；首次 `ProvisionTenantIdentity` 才在宿主事务中共同写入用户、角色、角色分配、4 条 built-in PermissionDefinition 和凭据。因此新 tenant 不需要访问权限管理 API 才初始化。
+- `module/tenant_provisioning_test.go` 同时覆盖 bootstrap 和正常 embedded binding：rollback tenant 的 `_identity_permissions` 为 0，commit tenant 为 4；在 user/role/assignment/credential 四个失败边界逐一回滚后，权限行与其它 Identity 行全部为 0，clean retry 后为 4。
+- tenant 初始角色和 `ReconcileTenantRoles` 已从逐角色 SQL 改为 domainry-orm 多行 UPSERT，并按当前方言 bind parameter budget 分批；`authorization/role/store_batch_test.go` 在 SQLite、MySQL、PostgreSQL 上证明两个角色只生成一条双行 UPSERT，且冲突更新不覆盖 `created_at`。
+- `IdentityPermissionCatalogApplicationService` 的 request path 只读取 atomic pointer 指向的 immutable `permission_key -> active/enabled` map；reconcile 完成后一次替换整个 map。管理列表每次从当前 tenant 数据库读取定义和状态，再合并 frozen registry 的 live usage，内存不是 PermissionDefinition authority。
 - restart 集成测试先把 `identity.roles.get` 置为 disabled，关闭并重新打开 store/service，再执行同一代码 snapshot reconcile；receipt 为 unchanged，新的 immutable runtime snapshot 仍拒绝该权限，数据库 `enabled=false` 未被 UPSERT 重置。
-- 每次 application reconcile 成功取得 receipt 后记录 `identity_permission_reconcile_applied` 结构化日志，字段包含 request/workspace、source owner、snapshot hash 与 inserted/updated/retired/unchanged；缺失 request ID 时生成 opaque ID。事件刻意命名为 `applied` 而不是 `committed`：embedded 的最终 commit/rollback 仍由 host 拥有，待 Runtime host 在提交后补最终 outcome 证据前，A4 对应全局日志项保持未勾选。
+- 每次 application reconcile 成功取得 receipt 后记录 `identity_permission_reconcile_applied` 结构化日志，字段包含 request/tenant、source owner、snapshot hash 与 inserted/updated/retired/unchanged；缺失 request ID 时生成 opaque ID。事件刻意命名为 `applied` 而不是 `committed`：embedded 的最终 commit/rollback 仍由 host 拥有，待 Runtime host 在提交后补最终 outcome 证据前，A4 对应全局日志项保持未勾选。
 - 本项验证命令：`go test -race ./internal/infrastructure/persistence/database/identity/authorization/role ./module` 通过。A4 的 Runtime/metadata activation 两阶段协议现已补齐，见 12.14；跨 embedded/remote 的完整 Runtime 端到端验收仍保持未勾选。unknown 治理和 A5 的 permission-set/principal/revision 统一过滤见 12.11。
 
 ### 12.8 C1 application registration 证据
 
-- `internal/infrastructure/persistence/database/schema/identity_applications.go` 使用 domainry-orm schema builder 定义 `_identity_applications`；字段只包含 application 身份、workspace、redirect URLs、状态和时间戳，唯一约束为 `(workspace_id, application_key)`，没有 credential secret 列。
-- `internal/infrastructure/persistence/database/auth/auth_application_store.go` 使用 workspace-scoped ORM select 和按方言参数上限分批的 multi-row upsert；重复注册只刷新 source-owned redirect URLs，并保留管理员拥有的 status。
+- `internal/infrastructure/persistence/database/schema/identity_applications.go` 使用 domainry-orm schema builder 定义 `_identity_applications`；字段只包含 application 身份、tenant、redirect URLs、状态和时间戳，唯一约束为 `(tenant_id, application_key)`，没有 credential secret 列。
+- `internal/infrastructure/persistence/database/auth/auth_application_store.go` 使用 tenant-scoped ORM select 和按方言参数上限分批的 multi-row upsert；重复注册只刷新 source-owned redirect URLs，并保留管理员拥有的 status。
 - authorization code redirect 校验经 `AuthorizationRedirectRegistered` 直接读取 `_identity_applications`；密码登录的 `ApplicationRegistered` 经 `AuthApplicationRegistrationService.Registered` 读取同一 repository，不依赖 Catalog revision。
-- standalone server ready 前通过 SDK application registration 合约注册当前 browser application；local binding 与 remote SDK 的 application registration 都落同一 repository。真实 module 测试直接查询 `_identity_applications`，确认 `workspace-primary/orders-runtime` 只有一行。
+- standalone server ready 前通过 SDK application registration 合约注册当前 browser application；local binding 与 remote SDK 的 application registration 都落同一 repository。真实 module 测试直接查询 `_identity_applications`，确认 `tenant-primary/orders-runtime` 只有一行。
 - 本项验证命令：`go test ./internal/infrastructure/persistence/database/schema ./internal/infrastructure/persistence/database/auth ./internal/application/auth ./internal/adapter/identitysdk ./internal/transport/http/auth ./internal/transport/http/server ./internal/assembly ./module -count=1` 通过；其中真实 remote HTTP server 与 embedded module contract suite 均通过。
 
 ### 12.9 C2-C3 / E Catalog 删除证据
@@ -705,7 +705,7 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 
 ### 12.10 非 HTTP Action 与 embedded module 合并证据
 
-- workspace-wide 管理员 Permission 与对应保留 Action 已删除；管理员角色只使用显式 same-key Permissions，非 HTTP 能力也必须有自己的 source-owned Action。
+- tenant-wide 管理员 Permission 与对应保留 Action 已删除；管理员角色只使用显式 same-key Permissions，非 HTTP 能力也必须有自己的 source-owned Action。
 - 元数据 manifest 读取、reload、migration plan、对象计数以及 definition validate/upsert/disable/rollback 已拆成 8 个独立非 HTTP Action；application/domain service 分别检查自己的 exact same-key Permission，bootstrap 只携带 `identity.metadata.reload`。
 - `IdentityActionRegistry.PermissionOwners()` 从冻结 registry 投影 canonical owners；standalone/embedded Identity core 在 HTTP server 装配前合并 Audit module 的 source-owned `modulehttp.Route.Action`，校验 `module:<adapter owner>`，再逐 owner reconcile。当前数据库启动后包含 100 条 `identity:builtin` 与 7 条 `module:audit` PermissionDefinition，重复启动由 snapshot reconcile 保持幂等。
 - standalone 的 Audit governance 路由从 module Action 取 `audit.governance.read` / `audit.governance.export` 并通过数据库 current Permission snapshot + exact RoleSchema grant 校验。`/identity/platform-capabilities` 同样使用 exact `identity.platform_capabilities.get`；`/identity/permissions/effective` 显式注册为 authenticated-principal Action。
@@ -719,7 +719,7 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 - effective-access 的功能权限来源只记录实际 `role_assignment`；permission set/group 仍可解释非功能 policy 组合，但不会被标为功能 Permission 来源。
 - 角色直接发布和 governance validator 都从同一个数据库-backed immutable PermissionDefinition snapshot 判定新增选择，分别拒绝 unknown、retired、disabled；principal 构建也用该 snapshot 过滤后再计算 AccessBundle 与 AuthorizationRevision。
 - governance report 对每个 `RoleSchema.Permissions` 引用与同一 snapshot 做关联，输出 `unknown`、`retired`、`disabled` drift；这些 key 保留在角色版本中供人工修复，但不会进入新 principal。
-- 生产模型扫描无 `IdentityPermissionSet.Permissions` 或 `set.Permissions` 功能扩展逻辑；workspace-wide 管理员 grant、wildcard-shaped key 和 action alias 均不存在，也不能扩展为其它功能或数据权限。
+- 生产模型扫描无 `IdentityPermissionSet.Permissions` 或 `set.Permissions` 功能扩展逻辑；tenant-wide 管理员 grant、wildcard-shaped key 和 action alias 均不存在，也不能扩展为其它功能或数据权限。
 - 验证命令：`go test ./internal/domain/identity/model ./internal/domain/identity/policy ./internal/domain/identity/projection ./internal/domain/identity/contract ./internal/application/identity -count=1` 通过；`go test ./... -run '^$'` 全仓编译通过。
 
 ### 12.12 Identity standalone 全 route/action matrix 与显式策略证据
@@ -737,10 +737,10 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 
 - SDK `PermissionReconcileRequest` 现在显式携带 `previous_snapshot_hash` 与 canonical `snapshot_hash`；`PermissionSnapshotHash` 对 definition 顺序不敏感，并将 owner、key、resource/operation、文案、分类和 source kind 纳入 hash，同时排除数据库 ID、时间、lifecycle 与管理员 `enabled`。hash 不匹配、previous hash 非规范 SHA-256、owner/definition 非法时在发出请求前返回稳定错误码。
 - Identity adapter 不再读取数据库当前 hash 后替远程调用方补 CAS；它把调用方提交的 previous/new hash 原样传入 application/store 原子 reconcile。相同 snapshot 的重试允许幂等成功，旧 snapshot 在新 snapshot 生效后返回 409 `identity.permission_snapshot_stale`，owner 抢占返回 409 `identity.permission_owner_conflict`。
-- receipt 返回 workspace、source owner、previous/new hash、definition count 和 inserted/updated/retired/unchanged。Runtime 在候选激活前逐字段核对 receipt；错误 owner/hash/count 即使 HTTP 返回成功，也以 `identity.permission_reconcile_receipt_invalid` 拒绝候选。metadata activation 以上一冻结 registry 的 owner hash 为 CAS 基线，owner 整体移除时提交空 snapshot 使旧定义 retired。
-- remote reconcile 继续使用 application service credential，并新增 `IDENTITY_APPLICATION_PERMISSION_OWNERS` 配置，将每个 tenant/workspace/application credential 显式绑定可发布 owner 集合。错误 workspace/application 或普通 bearer 返回 401；有效 credential 越出 owner scope 返回 403 `identity.permission_source_owner_forbidden`。credential secret 仍只在既有 secret/config 边界，不进入 `_identity_applications`。
+- receipt 返回 tenant、source owner、previous/new hash、definition count 和 inserted/updated/retired/unchanged。Runtime 在候选激活前逐字段核对 receipt；错误 owner/hash/count 即使 HTTP 返回成功，也以 `identity.permission_reconcile_receipt_invalid` 拒绝候选。metadata activation 以上一冻结 registry 的 owner hash 为 CAS 基线，owner 整体移除时提交空 snapshot 使旧定义 retired。
+- remote reconcile 继续使用 application service credential，并新增 `IDENTITY_APPLICATION_PERMISSION_OWNERS` 配置，将每个 tenant/tenant/application credential 显式绑定可发布 owner 集合。错误 tenant/application 或普通 bearer 返回 401；有效 credential 越出 owner scope 返回 403 `identity.permission_source_owner_forbidden`。credential secret 仍只在既有 secret/config 边界，不进入 `_identity_applications`。
 - embedded local binding 与真实 remote HTTP server 均验证 application registration、完整 receipt、幂等、stale CAS 和 owner conflict；embedded 继续复用 host executor，remote 由 Identity standalone transaction 提交。定义 reconcile 与 RoleSchema 授权选择仍是两个独立 API/repository 边界。
-- AuthorizationRevision 仍由 principal/access snapshot 合约返回，SDK principal resolver 的 cache key 包含 workspace/subject/revision/token，超过显式最大陈旧窗口后拒绝旧 revision；没有恢复 CatalogRevision。
+- AuthorizationRevision 仍由 principal/access snapshot 合约返回，SDK principal resolver 的 cache key 包含 tenant/subject/revision/token，超过显式最大陈旧窗口后拒绝旧 revision；没有恢复 CatalogRevision。
 - 验证命令：SDK `go test ./authorization ./application ./remote ./authorization/principal -count=1`；Identity `go test ./internal/adapter/identitysdk ./internal/infrastructure/persistence/database/identity/authorization/permission ./internal/transport/http/remotesdk ./internal/transport/http/server ./module -count=1`；Runtime `go test ./runtime/bootstrap/runtime -run 'TestRuntimeAuthorization' -count=1`，全部通过。Identity、SDK、Runtime 全仓 `go test ./... -run '^$' -count=1` 也已通过编译。
 
 ### 12.14 B3 / D2 Runtime 默认对象 Action 与候选激活证据
@@ -756,12 +756,12 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 
 ### 12.15 B2-B2.1 exact Identity Action、authoring 与页面投影证据
 
-- `IdentityBuiltinAuthorizationActions()` 当前包含 119 个显式 Actions，其中 89 个由 `identity:builtin` 拥有 same-key Permission；list/get/search/versions、create/update/delete 及 disable/enable/unlock/force_logout/assign/revoke/approve/reject 等均为独立 Action，不共享 broad read/write grant，也不定义 workspace-wide 管理员 Action。
+- `IdentityBuiltinAuthorizationActions()` 当前包含 119 个显式 Actions，其中 89 个由 `identity:builtin` 拥有 same-key Permission；list/get/search/versions、create/update/delete 及 disable/enable/unlock/force_logout/assign/revoke/approve/reject 等均为独立 Action，不共享 broad read/write grant，也不定义 tenant-wide 管理员 Action。
 - `IdentityActionRegistry.ProjectAuthoringDomain` 收集每个 capability 的 `ConfigurationRoutes`、`ValidationEndpoint`、preview/simulation 和全部 `ResourceOperations`，逐项解析到冻结 registry；role/self Action 必须存在 same-key、same-owner Permission，最终 `Permissions` 与 `Execution.PermissionModel=exact_action_same_key_permission` 由投影生成。任何未注册 route 会使 contract 构造失败。
 - OpenAPI capability、legacy authoring response 和三份生成的 management authoring JSON 均消费该投影；raw authoring capability 不再硬编码功能 Permissions。catalog 测试逐条证明投影 permission 必须反查到 canonical Action，而不是维护第二套词汇。
 - Action matrix 的 page binding 生成 `identity-admin-page-permissions.json`；前端 route registry 从该生成物设置页面 entry permission，后端 menu seed/assignment validation 从同一个 frozen registry 查询页面 permission。旧 `identity_admin_routes.go` 已删除。
-- transport authoring helper 已删除自由传入 permission string 的参数；所有 functional permission 先由 `registerIdentityAction`/`identityAction` 按 route 对应 Action 统一执行，authoring executor 内只保留 known workspace scope 校验。
-- 生产代码、默认 seed、前端和测试 fixture 的旧 Identity broad key 及 workspace-wide 管理员 key 扫描结果为 0；未增加 alias evaluator、兼容迁移或双重 grant。外部登录高风险角色只认声明的 `RoleSchema.RiskLevel=privileged`，不根据权限 key 或 `admin/owner` 名字推断。
+- transport authoring helper 已删除自由传入 permission string 的参数；所有 functional permission 先由 `registerIdentityAction`/`identityAction` 按 route 对应 Action 统一执行，authoring executor 内只保留 known tenant scope 校验。
+- 生产代码、默认 seed、前端和测试 fixture 的旧 Identity broad key 及 tenant-wide 管理员 key 扫描结果为 0；未增加 alias evaluator、兼容迁移或双重 grant。外部登录高风险角色只认声明的 `RoleSchema.RiskLevel=privileged`，不根据权限 key 或 `admin/owner` 名字推断。
 - 验证命令：`go test ./internal/application/authoring ./internal/application/identity ./internal/domain/identity/contract ./internal/domain/authoring ./internal/domain/metadata/contract ./internal/transport/http/identity ./internal/transport/http/server ./cmd/identity-management-contracts -count=1` 通过；Identity Admin `routes:check`、29 个文件/104 个 unit tests 和 `tsc -b` 通过；`git diff --check` 通过。
 - 当前 Identity 仓最终全量 `go test ./... -count=1` 通过；覆盖 application/domain、所有数据库与三方言 renderer、assembly/module、全部 HTTP transport 和真实 standalone/embedded 集成测试。`TestStandalonePermissionAPIProjectsDatabaseStateAndActionBindingsWithRoleEnforcement` 从 fresh DB 读取 107 条启动自动同步记录，`module/factory_test.go` 证明重复 reconcile 与 reopen 不重复插入。
 
@@ -806,7 +806,7 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 - standalone Identity 的 `internal/infrastructure/runtimeactionusage` 是明确的 outbound adapter：同一次权限列表请求只发一个有大小、超时和严格 JSON 边界的 HTTP batch；它要求已有 authenticated management context，但跨服务只发送独立短期 token，不转发浏览器 bearer 或 ops token。token 仅包含 `runtime.action.permission_usages#query`，校验 application、audience、credential rotation、单一 grant 与 expiry 后才缓存。
 - Runtime 的 `POST /action/permission-usages/query` 属于 Runtime Action 模块，直接查询当前 frozen registry。它声明 `signed`，host 从 Action policy 派生 exact grant，并要求 Action audience 与 Runtime Binding audience 相同；缺 token、错误 token、grant/audience drift 均在 handler 前拒绝。
 - SDK 将完整的 `ApplicationServiceAuthentication` 与窄 `ApplicationServiceTokenVerifier` 分开。remote binding 同时提供 exchange/verify；本地 Identity 和 embedded module 只提供 verifier，类型上不再宣称一个会返回 501 的 exchange 能力。application scope decorator 根据 delegate 的真实能力选择包装类型，测试证明 verifier-only binding 无法断言成完整 binding。
-- `TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt` 通过真实 Identity standalone HTTP 登录和权限目录 API，验证 source-owned external Permission 的 live usage、独立 service bearer、workspace/request ID、local/remote token verification；随后令 Runtime 返回 503，第二次读取仍返回数据库 definition，但 usage 立即为 unavailable 且没有持久化 fallback。
+- `TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt` 通过真实 Identity standalone HTTP 登录和权限目录 API，验证 source-owned external Permission 的 live usage、独立 service bearer、tenant/request ID、local/remote token verification；随后令 Runtime 返回 503，第二次读取仍返回数据库 definition，但 usage 立即为 unavailable 且没有持久化 fallback。
 - 独立部署配置使用 `IDENTITY_ACTION_USAGE_RUNTIME_URL`、timeout、source application、Runtime audience 与 credential ID；source rotation 必须真实存在于既有 `IDENTITY_APPLICATION_SERVICE_CREDENTIALS`。生产 URL 强制 HTTPS，README 已记录完整调用与故障语义。
 - 验证命令：Foundation `go test ./action -count=1`；SDK `go test ./... -count=1`；Identity `go test ./internal/application/identity ./internal/infrastructure/runtimeactionusage ./internal/platform/config ./internal/adapter/identitysdk ./internal/assembly/module ./internal/transport/http/identity ./internal/transport/http/server ./module -count=1`；Runtime `go test ./runtime/bootstrap/runtime ./pkg/runtimehost -count=1`。以上命令与三仓 `git diff --check` 均通过。
 
@@ -815,7 +815,7 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 - Notification 的唯一权限事实源是 `internal/application/authorization_actions.go::AuthorizationActions`：61 个 HTTP Actions 全部声明 canonical `module:notification` owner、stable key、capability/operation、strategy、binding 与 governance；其中 21 个管理 Action 使用 `authenticated` 并拥有 same-key Permission，40 个 Business/Portal Inbox Action 同样使用 `authenticated` 但没有角色 Permission。
 - `ProductRoutes()` 只对该 manifest 调用 `modulehttp.RouteFromAction`；`NewAdapter` 只维护 `action_key -> handler` 实现绑定，并用 manifest 的 `route.Pattern()` 挂载。缺 handler、额外 handler、重复 Action/route 在 ready 前失败，没有第二份 Method/URL 表。
 - module binding 与 SaaS remote binding 都实现 Foundation `action.Provider` 并返回同一 manifest；Adapter routes、OpenAPI operations、module capability category 和 SaaS projection 逐 Action 做深度相等/集合相等测试。Identity SaaS 接线也只从 `Action.Permission != nil` 批量生成 owner snapshot，读取最后确认 hash并核对完整 receipt。
-- resumed publication 只使用 `notification.publications.approve`；旧 direct-publish tombstone、`notification.template.*`/underscore 旧角色权限和 Runtime Notification-specific Permission hardcode 已从生产源码删除，没有 alias、双 grant 或兼容 endpoint。Notification 测试中的聚合 workspace 管理员 fixture 也已删除。
+- resumed publication 只使用 `notification.publications.approve`；旧 direct-publish tombstone、`notification.template.*`/underscore 旧角色权限和 Runtime Notification-specific Permission hardcode 已从生产源码删除，没有 alias、双 grant 或兼容 endpoint。Notification 测试中的聚合 tenant 管理员 fixture 也已删除。
 - module application service 仍按同一个 Action key 拆分 resource/action 调用 Identity reauthorization，并保留领域内 fail-closed；host gate 不是唯一授权边界。测试证明另一 exact Permission 不会进入 mutation reauthorization。
 - 验证命令：Notification `go test ./... -count=1 && go vet ./... && git diff --check` 通过；Runtime 生产源码扫描只剩通用 module Action contribution，不含 Notification Permission vocabulary hardcode。
 
@@ -827,13 +827,13 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 - Identity `TestPermissionReconcileRetiresRestoresAndRejectsConflictingSnapshots` 覆盖完整 snapshot 的幂等重放、移除后的 retire、canonical owner 恢复、跨 owner key 冲突拒绝和“服务端已提交但响应丢失”后使用原 previous hash 重试；重试返回当前相同 snapshot，不重复插入或制造兼容定义。
 - 2026-09-02 验证命令：Foundation `go test ./modulehttp -run TestHTTPBindingChangePreservesActionAndPermissionIdentityWithoutAlias -count=1`；Runtime `go test ./runtime/bootstrap/runtime -run 'TestRuntimeAuthorizationReconcileCarriesPreviousHashAndRetiresRemovedOwner|TestRuntimePermissionReconcileCompensatesEarlierOwnersOnBatchFailure' -count=1`；Identity `go test ./internal/infrastructure/persistence/database/identity/integrationtest -run TestPermissionReconcileRetiresRestoresAndRejectsConflictingSnapshots -count=1`，三组均通过。
 
-### 12.23 B5 permission wrapper 与 workspace-wide 特权清理证据
+### 12.23 B5 permission wrapper 与 tenant-wide 特权清理证据
 
 - 删除 `internal/domain/identity/policy/identity_permission_policy.go` 及其重复测试；应用层和数据库集成测试直接依赖 `internal/domain/identity/contract` 中唯一的 `IdentityRoleHasPermissionKey` / `IdentityRoleAllows` 实现，不再经过 permission policy facade。
 - 删除仅为兼容调用名保留的 `IdentityRoleHasExactPermissionKey`；所有调用统一使用本来就是 exact-only 的 `IdentityRoleHasPermissionKey`。生产源码扫描不存在该旧符号。
-- 删除字段 read/write/export/mask 和字段权限投影中的 `workspace.admin` 特殊分支。新增 `TestWorkspaceAdminShapedPermissionDoesNotGrantFieldAuthority`，证明该形状的字符串不能越过 sensitive/default-deny 字段策略、显式字段 grant 或 mask。
+- 删除字段 read/write/export/mask 和字段权限投影中的 `tenant.admin` 特殊分支。新增 `TestTenantAdminShapedPermissionDoesNotGrantFieldAuthority`，证明该形状的字符串不能越过 sensitive/default-deny 字段策略、显式字段 grant 或 mask。
 - Identity HTTP route registrar 只以 Action key 绑定 handler，再从冻结 registry 读取 Method、URL 和 authorization strategy；没有第二个 route permission 参数。仍需跨 application service 复用的少量 Action 常量集中在 `identity_builtin_action_keys.go`，文件注释明确其 canonical owner 为 `identity:builtin`。
-- 验证证据：选定生产源码扫描 `IdentityRoleHasExactPermissionKey|workspace\\.admin|workspace\\.ADMIN|static_permissions_(all|any)|dynamic_permission_resolver` 为 0；`go test internal/domain/identity/contract/identity_authorization_contract.go internal/domain/identity/contract/identity_object_access.go internal/domain/identity/contract/identity_object_access_test.go` 通过；`git diff --check` 通过。全 package 测试另由全量 gate 项统一复核。
+- 验证证据：选定生产源码扫描 `IdentityRoleHasExactPermissionKey|tenant\\.admin|tenant\\.ADMIN|static_permissions_(all|any)|dynamic_permission_resolver` 为 0；`go test internal/domain/identity/contract/identity_authorization_contract.go internal/domain/identity/contract/identity_object_access.go internal/domain/identity/contract/identity_object_access_test.go` 通过；`git diff --check` 通过。全 package 测试另由全量 gate 项统一复核。
 
 ### 12.24 最终收口与复审证据（2026-09-02）
 
@@ -848,9 +848,9 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 
 ### 12.25 角色与策略直发边界最终收口证据（2026-09-02）
 
-- 新增并注册 `identity.roles.create/update/delete`、`identity.role_permissions.publish`、`identity.role_field_permissions.publish` 五个 exact Actions。每条角色授权 Action 只校验同 key Permission，由同一 Action registry 自动 reconcile PermissionDefinition，没有 broad grant 或 `workspace.admin` 旁路。
+- 新增并注册 `identity.roles.create/update/delete`、`identity.role_permissions.publish`、`identity.role_field_permissions.publish` 五个 exact Actions。每条角色授权 Action 只校验同 key Permission，由同一 Action registry 自动 reconcile PermissionDefinition，没有 broad grant 或 `tenant.admin` 旁路。
 - `IdentityRoleDefinitionPublicationService` 是唯一角色写用例入口，窄端口显式区分角色增改删、功能权限、数据范围与字段权限。每个 metadata command 使用自己的 Action 加载并发布 RoleSchema；`TestRolePermissionPublishRequiresOnlyItsExactAction` 和真实 HTTP 限权用例证明 publish 不会暗中申请 list Permission。
-- `POST /identity/roles` 只接收可验证的 RolePermission grants；每个 grant 必须有规范 data scope，新角色没有 grant 即 fail closed，并清空调用方夹带的字段、引用、导出、可授予角色、guardrail 和跨 workspace 配置。通用 `PATCH` 只改名称、描述和 i18n；授权字段由专用端点修改，避免一个宽 DTO 覆盖整份授权。
+- `POST /identity/roles` 只接收可验证的 RolePermission grants；每个 grant 必须有规范 data scope，新角色没有 grant 即 fail closed，并清空调用方夹带的字段、引用、导出、可授予角色、guardrail 和跨 tenant 配置。通用 `PATCH` 只改名称、描述和 i18n；授权字段由专用端点修改，避免一个宽 DTO 覆盖整份授权。
 - Permission 与其 data scope 在同一角色权限页面、同一次 RoleSchema revision 中读取和 CAS 发布；字段权限仍由自己的治理入口管理。角色授权相关源码不再引用 `systemChangePlansApi`、`saveSystemResourceDraft` 或 `roleAuthorizationPlanID`。
 - Permission 发布以单个 grant 为原子配置，不存在对象级数据范围的单独发布。字段权限发布仍只替换自己负责的字段；前端编辑时一次只允许选择一个角色，dirty 状态锁定角色选择。
 - 角色删除在发布 disabled definition 前检查用户角色分配和角色菜单分配；有引用即返回 conflict。所有成功写入继续复用既有 `_identity_role_definitions`、`_identity_role_definition_versions` 和 `_identity_roles` 投影，没有新增 role-permission 表、Change Plan 表、目录层级或第二份授权 authority。
@@ -860,12 +860,12 @@ B1 的合约/adapter 项与服务 ready 前冻结现已完成；Identity 全 rou
 
 ### 12.26 客服支持组织数据范围收口证据（2026-09-02）
 
-- [x] `_identity_users` 增加可空 `support_org_id` 和 `(workspace_id, support_org_id)` 索引；fresh schema、现有库 `EnsureColumn`、ORM upsert/select/page query、portable dataset、subject export/erase 全部使用同一列，没有新表、第二 migration ledger 或 relation 前缀。
+- [x] `_identity_users` 增加可空 `support_org_id` 和 `(tenant_id, support_org_id)` 索引；fresh schema、现有库 `EnsureColumn`、ORM upsert/select/page query、portable dataset、subject export/erase 全部使用同一列，没有新表、第二 migration ledger 或 relation 前缀。
 - [x] `IdentityUser.OrgID` 继续表示客服真实所属部门；`SupportOrgID` 是独立可选事实。用户创建/更新 authoring contract、manifest seed、HTTP DTO、管理端列表编辑和详情编辑均支持该字段，管理端只允许选择 active 组织并能清空配置。
 - [x] 用户写入时校验 `support_org_id` 必须引用 active OrganizationUnit；principal 解析时从当前组织邻接图派生该节点及全部 active descendants，写入 `SupportOrgScopeIDs`。目标缺失、禁用或派生为空时不发布可信 scope，授权 revision 同时包含用户字段和派生集合，组织或配置变化会生成新 revision。
 - [x] 角色模型不存在 `DataPermission`；`RoleSchema.Permissions[]` 中每个 exact Action grant 自带 data scope。AccessBundle 的 `DataPolicy` 只是按 exact action 编译出的执行投影，不能独立创造 FunctionGrant。
 - [x] 客户应用角色使用规范 `target_org` scope：编译为 `owner_org_id IN $subject.support_org_scope_ids`，不新增客户专属 Permission key 或 Identity 对客户对象的所有权。Metadata validation 仍由对象 owner 校验 `customer` 与 `owner_org_id`，Identity 只提供可信组织事实。
 - [x] SDK 适配边界把同一对象过滤条件编译到 evaluator 的查询/变更技术通道；这两个通道不是角色 grant。真实 evaluator 测试证明 `customer.read` 可读取支持组织及 active 子组织、组织外记录拒绝、空支持范围 fail closed，且匹配记录也不能执行未声明的 `customer.update`。
 - [x] 多角色同对象范围按并集编译；测试证明客服真实组织范围与额外销售支持范围都可读，第三方组织仍拒绝，避免 `organization + custom` 聚合时丢失任一分支。
-- [x] 验证通过：Identity `go test ./... -count=1`、`go vet ./...`、全仓 `go test ./... -run '^$' -count=1`；Identity Admin `npm run test:unit --workspace identity-admin`（26 files / 96 tests）与 `npm run build --workspace identity-admin`；`git diff --check`。全量 Go 测试在允许 `httptest` 监听本机临时端口的环境执行。
+- [x] 验证通过：Identity `go test ./... -count=1`、`go vet ./...`、全仓 `go test ./... -run '^$' -count=1`；Identity Admin `npm run test:unit --tenant identity-admin`（26 files / 96 tests）与 `npm run build --tenant identity-admin`；`git diff --check`。全量 Go 测试在允许 `httptest` 监听本机临时端口的环境执行。
 - [x] 架构复审确认本项只修改既有 user、principal、policy projection、SDK adapter、schema/repository、管理端 user form 与文档位置；没有新增业务化权限包、平行目录或数据库表。独立数据范围管理页已删除，业务应用通过 source-owned RoleSchema 的逐 Permission grant 声明范围。

@@ -37,8 +37,8 @@ const (
 	profileBindingAuditPrefix    = "identity.profile_binding."
 )
 
-func (s *Store) ListIdentityProfileBindingsByUser(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityProfileBinding, error) {
-	statement, arguments, err := profileBindingSelect(s.store, workspaceID).
+func (s *Store) ListIdentityProfileBindingsByUser(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityProfileBinding, error) {
+	statement, arguments, err := profileBindingSelect(s.store, tenantID).
 		Where(query.Equal("identity_user_id", strings.TrimSpace(userID))).
 		OrderBy(query.Ascending("object_key"), query.Ascending("profile_id")).
 		Build()
@@ -69,11 +69,11 @@ func New(store Backend) *Store {
 	return &Store{store: store}
 }
 
-func (s *Store) GetIdentityProfileBinding(ctx context.Context, workspaceID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
+func (s *Store) GetIdentityProfileBinding(ctx context.Context, tenantID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
 	if s == nil || s.store == nil {
 		return identitymodel.IdentityProfileBinding{}, false, profileBindingStoreError(apperror.KindInternal, "backend.identity.profile_binding_unavailable")
 	}
-	statement, arguments, err := profileBindingSelect(s.store, workspaceID).
+	statement, arguments, err := profileBindingSelect(s.store, tenantID).
 		Where(query.And(query.Equal("object_key", objectKey), query.Equal("profile_id", profileID))).Build()
 	if err != nil {
 		return identitymodel.IdentityProfileBinding{}, false, err
@@ -85,11 +85,11 @@ func (s *Store) GetIdentityProfileBinding(ctx context.Context, workspaceID, obje
 	return binding, err == nil, err
 }
 
-func (s *Store) GetIdentityProfileBindingByKey(ctx context.Context, workspaceID, bindingKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
+func (s *Store) GetIdentityProfileBindingByKey(ctx context.Context, tenantID, bindingKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
 	if s == nil || s.store == nil {
 		return identitymodel.IdentityProfileBinding{}, false, profileBindingStoreError(apperror.KindInternal, "backend.identity.profile_binding_unavailable")
 	}
-	statement, arguments, err := profileBindingSelect(s.store, workspaceID).
+	statement, arguments, err := profileBindingSelect(s.store, tenantID).
 		Where(query.And(query.Equal("binding_key", bindingKey), query.Equal("profile_id", profileID))).Build()
 	if err != nil {
 		return identitymodel.IdentityProfileBinding{}, false, err
@@ -101,13 +101,13 @@ func (s *Store) GetIdentityProfileBindingByKey(ctx context.Context, workspaceID,
 	return binding, err == nil, err
 }
 
-func profileBindingSelect(store Backend, workspaceID string) *query.SelectBuilder {
-	return query.NewWorkspaceSelectBuilder(store.SQLRenderer(), "_identity_profile_bindings", workspaceID).
-		Columns("workspace_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at")
+func profileBindingSelect(store Backend, tenantID string) *query.SelectBuilder {
+	return query.NewTenantSelectBuilder(store.SQLRenderer(), "_identity_profile_bindings", tenantID).
+		Columns("tenant_id", "binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at")
 }
 
-func (s *Store) IdentityRoleBindingActive(ctx context.Context, workspaceID, bindingKey, profileID, userID string) (bool, error) {
-	binding, found, err := s.GetIdentityProfileBindingByKey(ctx, workspaceID, strings.TrimSpace(bindingKey), strings.TrimSpace(profileID))
+func (s *Store) IdentityRoleBindingActive(ctx context.Context, tenantID, bindingKey, profileID, userID string) (bool, error) {
+	binding, found, err := s.GetIdentityProfileBindingByKey(ctx, tenantID, strings.TrimSpace(bindingKey), strings.TrimSpace(profileID))
 	if err != nil || !found {
 		return false, err
 	}
@@ -177,7 +177,7 @@ func (s *Store) executeIdentityProfileBindingMutation(ctx context.Context, execu
 			return identitymodel.IdentityProfileBindingReceipt{}, err
 		}
 	}
-	current, found, err := s.loadBinding(ctx, executor, mutation.WorkspaceID, mutation.ObjectKey, mutation.ProfileID)
+	current, found, err := s.loadBinding(ctx, executor, mutation.TenantID, mutation.ObjectKey, mutation.ProfileID)
 	if err != nil {
 		return identitymodel.IdentityProfileBindingReceipt{}, err
 	}
@@ -205,7 +205,7 @@ func (s *Store) executeIdentityProfileBindingMutation(ctx context.Context, execu
 	}
 	now := profileBindingNow()
 	next := identitymodel.IdentityProfileBinding{
-		WorkspaceID: mutation.WorkspaceID, BindingKey: mutation.BindingKey, ObjectKey: mutation.ObjectKey, ProfileID: mutation.ProfileID,
+		TenantID: mutation.TenantID, BindingKey: mutation.BindingKey, ObjectKey: mutation.ObjectKey, ProfileID: mutation.ProfileID,
 		IdentityUserID: desiredUserID, Status: status, InvitationChannel: mutation.InvitationChannel, ClaimProofType: mutation.ClaimProofType,
 		Version: currentVersion + 1, CreatedAt: createdAt, UpdatedAt: now,
 	}
@@ -220,13 +220,13 @@ func (s *Store) executeIdentityProfileBindingMutation(ctx context.Context, execu
 	if err := s.synchronizeSystemManagedRoles(ctx, executor, mutation, currentUserID, desiredUserID, now); err != nil {
 		return identitymodel.IdentityProfileBindingReceipt{}, normalizeProfileBindingWriteError(err)
 	}
-	receiptID, err := entityid.Derive("op", "identity.profile-binding-receipt", mutation.WorkspaceID, mutation.ObjectKey, mutation.ProfileID, string(mutation.Operation), mutation.IdempotencyKey)
+	receiptID, err := entityid.Derive("op", "identity.profile-binding-receipt", mutation.TenantID, mutation.ObjectKey, mutation.ProfileID, string(mutation.Operation), mutation.IdempotencyKey)
 	if err != nil {
 		return identitymodel.IdentityProfileBindingReceipt{}, err
 	}
 	receipt := identitymodel.IdentityProfileBindingReceipt{
 		OperationID: receiptID,
-		WorkspaceID: mutation.WorkspaceID, BindingKey: mutation.BindingKey, ObjectKey: mutation.ObjectKey, ProfileID: mutation.ProfileID,
+		TenantID:    mutation.TenantID, BindingKey: mutation.BindingKey, ObjectKey: mutation.ObjectKey, ProfileID: mutation.ProfileID,
 		Operation: mutation.Operation, IdempotencyKey: mutation.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint,
 		Binding: next, CreatedAt: now,
 	}
@@ -238,7 +238,7 @@ func (s *Store) executeIdentityProfileBindingMutation(ctx context.Context, execu
 		return identitymodel.IdentityProfileBindingReceipt{}, err
 	}
 	event := identitymodel.IdentityProfileBindingEvent{
-		AuditEventID: eventID, OperationID: receipt.OperationID, CausationID: mutation.CausationID, WorkspaceID: mutation.WorkspaceID, BindingKey: mutation.BindingKey,
+		AuditEventID: eventID, OperationID: receipt.OperationID, CausationID: mutation.CausationID, TenantID: mutation.TenantID, BindingKey: mutation.BindingKey,
 		ObjectKey: mutation.ObjectKey, ProfileID: mutation.ProfileID, Operation: mutation.Operation,
 		PreviousUserID: currentUserID, IdentityUserID: desiredUserID, BindingVersion: next.Version,
 		IdempotencyKey: mutation.IdempotencyKey, ActorID: mutation.ActorID, Reason: mutation.Reason, Status: "pending", CreatedAt: now,
@@ -256,7 +256,7 @@ func (s *Store) synchronizeSystemManagedRoles(ctx context.Context, executor iden
 		return nil
 	}
 	if previousUserID != "" && (mutation.Operation == identitymodel.IdentityProfileBindingRebind || mutation.Operation == identitymodel.IdentityProfileBindingUnlink) {
-		statement, arguments, buildErr := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_user_role_assignments", mutation.WorkspaceID).
+		statement, arguments, buildErr := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_user_role_assignments", mutation.TenantID).
 			Set("status", "revoked").Set("revoked_by", mutation.ActorID).Set("revoked_at", timevalue.Millis(now)).
 			Set("revoke_reason", string(mutation.Operation)).Set("updated_at", timevalue.Millis(now)).
 			Where(query.And(query.Equal("user_id", previousUserID), query.Equal("binding_key", mutation.BindingKey), query.Equal("profile_id", mutation.ProfileID), query.Equal("source", "profile_binding"))).Build()
@@ -271,10 +271,10 @@ func (s *Store) synchronizeSystemManagedRoles(ctx context.Context, executor iden
 		return nil
 	}
 	for _, roleID := range roleIDs {
-		insert := query.NewWorkspaceInsertBuilder(s.store.SQLRenderer(), "_identity_user_role_assignments", mutation.WorkspaceID).
+		insert := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_user_role_assignments", mutation.TenantID).
 			Columns("user_id", "role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "expires_at", "created_at", "updated_at").
 			Values(nextUserID, roleID, mutation.BindingKey, mutation.ProfileID, "profile_binding", "active", int64(0), int64(0), mutation.ActorID, string(mutation.Operation), nil, int64(0), nil, int64(0), timevalue.Millis(now), timevalue.Millis(now))
-		s.store.ApplyUpsert(insert, []string{"workspace_id", "user_id", "role_id"}, "binding_key", "profile_id", "source", "status", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "updated_at")
+		s.store.ApplyUpsert(insert, []string{"tenant_id", "user_id", "role_id"}, "binding_key", "profile_id", "source", "status", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason", "updated_at")
 		statement, arguments, buildErr := insert.Build()
 		if buildErr != nil {
 			return buildErr
@@ -305,12 +305,12 @@ func uniqueProfileBindingStrings(values []string) []string {
 	return out
 }
 
-func (s *Store) ListIdentityProfileBindingEvents(ctx context.Context, workspaceID, objectKey, profileID string) ([]identitymodel.IdentityProfileBindingEvent, error) {
+func (s *Store) ListIdentityProfileBindingEvents(ctx context.Context, tenantID, objectKey, profileID string) ([]identitymodel.IdentityProfileBindingEvent, error) {
 	binding := s.store.Audit()
 	if binding == nil || binding.Reader() == nil {
 		return nil, fmt.Errorf("Audit module binding is unavailable")
 	}
-	auditEvents, err := binding.Reader().List(ctx, strings.TrimSpace(workspaceID), auditcontract.Query{
+	auditEvents, err := binding.Reader().List(ctx, strings.TrimSpace(tenantID), auditcontract.Query{
 		ObjectKey: strings.TrimSpace(objectKey), RecordID: strings.TrimSpace(profileID), Limit: 1000,
 	})
 	if err != nil {
@@ -343,7 +343,7 @@ func (s *Store) ListIdentityProfileBindingEvents(ctx context.Context, workspaceI
 			return nil, fmt.Errorf("decode Identity profile binding audit event: %w", err)
 		}
 		event.OperationID, event.CausationID = auditEvent.OperationID, auditEvent.CausationID
-		if event.AuditEventID != auditEvent.AuditEventID || event.WorkspaceID != workspaceID || event.ObjectKey != strings.TrimSpace(objectKey) || event.ProfileID != strings.TrimSpace(profileID) ||
+		if event.AuditEventID != auditEvent.AuditEventID || event.TenantID != tenantID || event.ObjectKey != strings.TrimSpace(objectKey) || event.ProfileID != strings.TrimSpace(profileID) ||
 			profileBindingAuditPrefix+string(event.Operation) != auditEvent.Event || event.CreatedAt != auditEvent.CreatedAt {
 			return nil, fmt.Errorf("identity profile binding audit event scope mismatch")
 		}
@@ -374,7 +374,7 @@ func (s *Store) queryer(ctx context.Context) identityProfileBindingQuerier {
 }
 
 func (s *Store) loadReceipt(ctx context.Context, queryer identityProfileBindingQuerier, mutation identitymodel.IdentityProfileBindingMutation) (identitymodel.IdentityProfileBindingReceipt, bool, error) {
-	operation, found, err := operationreceipt.Load(ctx, queryer, s.store.SQLRenderer(), mutation.WorkspaceID, profileBindingOperationOwner, profileBindingOperationKind, mutation.IdempotencyKey)
+	operation, found, err := operationreceipt.Load(ctx, queryer, s.store.SQLRenderer(), mutation.TenantID, profileBindingOperationOwner, profileBindingOperationKind, mutation.IdempotencyKey)
 	if err != nil || !found {
 		return identitymodel.IdentityProfileBindingReceipt{}, found, err
 	}
@@ -382,7 +382,7 @@ func (s *Store) loadReceipt(ctx context.Context, queryer identityProfileBindingQ
 	if err != nil {
 		return identitymodel.IdentityProfileBindingReceipt{}, false, err
 	}
-	if receipt.OperationID != operation.OperationID || receipt.WorkspaceID != mutation.WorkspaceID || receipt.BindingKey != mutation.BindingKey ||
+	if receipt.OperationID != operation.OperationID || receipt.TenantID != mutation.TenantID || receipt.BindingKey != mutation.BindingKey ||
 		receipt.ObjectKey != mutation.ObjectKey || receipt.ProfileID != mutation.ProfileID || receipt.Operation != mutation.Operation ||
 		receipt.IdempotencyKey != mutation.IdempotencyKey || operation.ResourceID != mutation.ProfileID {
 		return identitymodel.IdentityProfileBindingReceipt{}, false, errors.New("identity shared profile binding operation scope mismatch")
@@ -393,7 +393,7 @@ func (s *Store) loadReceipt(ctx context.Context, queryer identityProfileBindingQ
 }
 
 func (s *Store) loadProfileIdentityUser(ctx context.Context, executor identityProfileBindingQuerier, mutation identitymodel.IdentityProfileBindingMutation) (string, error) {
-	statement, arguments, buildErr := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), mutation.ObjectKey, mutation.WorkspaceID).
+	statement, arguments, buildErr := query.NewTenantSelectBuilder(s.store.SQLRenderer(), mutation.ObjectKey, mutation.TenantID).
 		Projections(query.Project(query.Coalesce(query.Column(mutation.IdentityField), query.Value("")))).
 		Where(query.Equal(recordschema.EntityIDColumn(mutation.ObjectKey), mutation.ProfileID)).Build()
 	if buildErr != nil {
@@ -404,8 +404,8 @@ func (s *Store) loadProfileIdentityUser(ctx context.Context, executor identityPr
 	return strings.TrimSpace(userID), err
 }
 
-func (s *Store) loadBinding(ctx context.Context, queryer identityProfileBindingQuerier, workspaceID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
-	statement, arguments, buildErr := profileBindingSelect(s.store, workspaceID).
+func (s *Store) loadBinding(ctx context.Context, queryer identityProfileBindingQuerier, tenantID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
+	statement, arguments, buildErr := profileBindingSelect(s.store, tenantID).
 		Where(query.And(query.Equal("object_key", objectKey), query.Equal("profile_id", profileID))).Build()
 	if buildErr != nil {
 		return identitymodel.IdentityProfileBinding{}, false, buildErr
@@ -418,7 +418,7 @@ func (s *Store) loadBinding(ctx context.Context, queryer identityProfileBindingQ
 }
 
 func (s *Store) updateProfileIdentityUser(ctx context.Context, executor identitytransaction.Executor, mutation identitymodel.IdentityProfileBindingMutation, currentUserID, desiredUserID, now string) error {
-	statement, arguments, buildErr := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), mutation.ObjectKey, mutation.WorkspaceID).
+	statement, arguments, buildErr := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), mutation.ObjectKey, mutation.TenantID).
 		Set(mutation.IdentityField, nullableProfileBindingUser(desiredUserID)).Set("updated_at", timevalue.Millis(now)).
 		Where(query.And(query.Equal(recordschema.EntityIDColumn(mutation.ObjectKey), mutation.ProfileID), query.EqualExpressions(query.Coalesce(query.Column(mutation.IdentityField), query.Value("")), query.Value(currentUserID)))).Build()
 	if buildErr != nil {
@@ -444,7 +444,7 @@ func (s *Store) UpdateProfileIdentityUser(ctx context.Context, tx *sql.Tx, mutat
 
 func (s *Store) writeBinding(ctx context.Context, executor identitytransaction.Executor, binding identitymodel.IdentityProfileBinding, found bool) error {
 	if found {
-		statement, arguments, buildErr := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_profile_bindings", binding.WorkspaceID).
+		statement, arguments, buildErr := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_profile_bindings", binding.TenantID).
 			Set("binding_key", binding.BindingKey).Set("identity_user_id", nullableProfileBindingUser(binding.IdentityUserID)).
 			Set("status", string(binding.Status)).Set("invitation_channel", nullableProfileBindingText(binding.InvitationChannel)).
 			Set("claim_proof_type", nullableProfileBindingText(binding.ClaimProofType)).Set("version", binding.Version).Set("updated_at", timevalue.Millis(binding.UpdatedAt)).
@@ -455,7 +455,7 @@ func (s *Store) writeBinding(ctx context.Context, executor identitytransaction.E
 		_, err := executor.ExecContext(ctx, statement, arguments...)
 		return err
 	}
-	statement, arguments, buildErr := query.NewWorkspaceInsertBuilder(s.store.SQLRenderer(), "_identity_profile_bindings", binding.WorkspaceID).
+	statement, arguments, buildErr := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_profile_bindings", binding.TenantID).
 		Columns("binding_key", "object_key", "profile_id", "identity_user_id", "status", "invitation_channel", "claim_proof_type", "version", "created_at", "updated_at").
 		Values(binding.BindingKey, binding.ObjectKey, binding.ProfileID, nullableProfileBindingUser(binding.IdentityUserID), string(binding.Status), nullableProfileBindingText(binding.InvitationChannel), nullableProfileBindingText(binding.ClaimProofType), binding.Version, timevalue.Millis(binding.CreatedAt), timevalue.Millis(binding.UpdatedAt)).Build()
 	if buildErr != nil {
@@ -478,7 +478,7 @@ func (s *Store) writeReceipt(ctx context.Context, executor identitytransaction.E
 		reason = "execute identity profile binding " + string(receipt.Operation)
 	}
 	return operationreceipt.InsertSucceeded(ctx, executor, s.store.SQLRenderer(), operationreceipt.Succeeded{
-		OperationID: receipt.OperationID, WorkspaceID: receipt.WorkspaceID, Owner: profileBindingOperationOwner, Kind: profileBindingOperationKind,
+		OperationID: receipt.OperationID, TenantID: receipt.TenantID, Owner: profileBindingOperationOwner, Kind: profileBindingOperationKind,
 		ActionKey: "identity.profile_bindings.command", ResourceType: receipt.ObjectKey, ResourceID: receipt.ProfileID,
 		IdempotencyKey: receipt.IdempotencyKey, RequestFingerprint: receipt.RequestFingerprint, RequestedBy: mutation.ActorID,
 		Reason: reason, Reference: mutation.ApprovalID, ResultJSON: resultJSON, RelatedIDsJSON: relatedIDsJSON, CompletedAt: receipt.CreatedAt,
@@ -495,7 +495,7 @@ func (s *Store) writeEvent(ctx context.Context, executor identitytransaction.Exe
 		return buildErr
 	}
 	prepared := auditcontract.Event{
-		AuditEventID: event.AuditEventID, WorkspaceID: event.WorkspaceID, Family: auditcontract.EventFamilyIdentityProfileBinding,
+		AuditEventID: event.AuditEventID, TenantID: event.TenantID, Family: auditcontract.EventFamilyIdentityProfileBinding,
 		OperationID: event.OperationID, CausationID: event.CausationID, Event: profileBindingAuditPrefix + string(event.Operation),
 		ObjectKey: event.ObjectKey, RecordID: event.ProfileID, ActorID: event.ActorID,
 		Summary: "Identity profile binding " + string(event.Operation), Metadata: metadata, CreatedAt: event.CreatedAt,
@@ -536,7 +536,7 @@ func scanIdentityProfileBinding(row interface{ Scan(...any) error }) (identitymo
 	var status string
 	var identityUserID, invitationChannel, claimProofType sql.NullString
 	var createdAt, updatedAt int64
-	err := row.Scan(&binding.WorkspaceID, &binding.BindingKey, &binding.ObjectKey, &binding.ProfileID, &identityUserID, &status, &invitationChannel, &claimProofType, &binding.Version, &createdAt, &updatedAt)
+	err := row.Scan(&binding.TenantID, &binding.BindingKey, &binding.ObjectKey, &binding.ProfileID, &identityUserID, &status, &invitationChannel, &claimProofType, &binding.Version, &createdAt, &updatedAt)
 	binding.IdentityUserID = identityUserID.String
 	binding.InvitationChannel = invitationChannel.String
 	binding.ClaimProofType = claimProofType.String
@@ -587,7 +587,7 @@ func Transition(mutation identitymodel.IdentityProfileBindingMutation, currentUs
 }
 
 func validateIdentityProfileBindingMutation(mutation identitymodel.IdentityProfileBindingMutation) error {
-	if _, err := identitymodel.NewWorkspaceID(mutation.WorkspaceID); err != nil {
+	if _, err := identitymodel.NewTenantID(mutation.TenantID); err != nil {
 		return profileBindingStoreError(apperror.KindBadRequest, "backend.identity.profile_binding_command_invalid")
 	}
 	if strings.TrimSpace(mutation.BindingKey) == "" || strings.TrimSpace(mutation.ObjectKey) == "" ||

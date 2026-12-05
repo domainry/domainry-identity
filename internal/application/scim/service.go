@@ -38,11 +38,11 @@ func NewService(identity *identityapplication.IdentityApplicationService, sessio
 }
 
 func (s *Service) ListUsers(ctx context.Context, filter string) ([]scimmodel.User, error) {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return nil, err
 	}
-	links, err := s.store.ListUserLinks(ctx, workspaceID)
+	links, err := s.store.ListUserLinks(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +73,11 @@ func (s *Service) ListUsers(ctx context.Context, filter string) ([]scimmodel.Use
 }
 
 func (s *Service) GetUser(ctx context.Context, userID string) (scimmodel.User, error) {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return scimmodel.User{}, err
 	}
-	link, found, err := s.store.GetUserLink(ctx, workspaceID, strings.TrimSpace(userID))
+	link, found, err := s.store.GetUserLink(ctx, tenantID, strings.TrimSpace(userID))
 	if err != nil {
 		return scimmodel.User{}, err
 	}
@@ -98,7 +98,7 @@ func (s *Service) CreateUser(ctx context.Context, resource scimmodel.User) (scim
 	if err := validateResourceSchemas(resource.Schemas, scimmodel.SchemaUser, resource.EnterpriseUser != nil); err != nil {
 		return scimmodel.User{}, err
 	}
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return scimmodel.User{}, err
 	}
@@ -107,7 +107,7 @@ func (s *Service) CreateUser(ctx context.Context, resource scimmodel.User) (scim
 		return scimmodel.User{}, invalidValue("userName is required")
 	}
 	err = s.transactions.WithinIdentityTransaction(ctx, func(transactionContext context.Context) error {
-		deletedLink, restoring, linkErr := s.store.GetDeletedUserLinkByUserName(transactionContext, workspaceID, userName)
+		deletedLink, restoring, linkErr := s.store.GetDeletedUserLinkByUserName(transactionContext, tenantID, userName)
 		if linkErr != nil {
 			return linkErr
 		}
@@ -128,13 +128,13 @@ func (s *Service) CreateUser(ctx context.Context, resource scimmodel.User) (scim
 		if conversionErr != nil {
 			return conversionErr
 		}
-		if uniqueErr := s.ensureUserUnique(transactionContext, workspaceID, resource.ID, normalizedUserName); uniqueErr != nil {
+		if uniqueErr := s.ensureUserUnique(transactionContext, tenantID, resource.ID, normalizedUserName); uniqueErr != nil {
 			return uniqueErr
 		}
 		if identityErr := s.identity.UpsertUser(transactionContext, user); identityErr != nil {
 			return translateIdentityError(identityErr)
 		}
-		link := scimmodel.UserLink{WorkspaceID: workspaceID, UserID: resource.ID, UserName: normalizedUserName, ExternalID: strings.TrimSpace(resource.ExternalID), Department: scimDepartment(resource)}
+		link := scimmodel.UserLink{TenantID: tenantID, UserID: resource.ID, UserName: normalizedUserName, ExternalID: strings.TrimSpace(resource.ExternalID), Department: scimDepartment(resource)}
 		if restoring {
 			restored, restoreErr := s.store.RestoreUserLink(transactionContext, link, deletedLink.Version)
 			if restoreErr != nil {
@@ -190,7 +190,7 @@ func (s *Service) PatchUser(ctx context.Context, userID string, patch scimmodel.
 }
 
 func (s *Service) replaceUser(ctx context.Context, existing, resource scimmodel.User) (scimmodel.User, error) {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return scimmodel.User{}, err
 	}
@@ -213,7 +213,7 @@ func (s *Service) replaceUser(ctx context.Context, existing, resource scimmodel.
 		if conversionErr != nil {
 			return conversionErr
 		}
-		if uniqueErr := s.ensureUserUnique(transactionContext, workspaceID, existing.ID, userName); uniqueErr != nil {
+		if uniqueErr := s.ensureUserUnique(transactionContext, tenantID, existing.ID, userName); uniqueErr != nil {
 			return uniqueErr
 		}
 		if identityErr := s.identity.UpsertUser(transactionContext, user); identityErr != nil {
@@ -224,7 +224,7 @@ func (s *Service) replaceUser(ctx context.Context, existing, resource scimmodel.
 				return translateIdentityError(disableErr)
 			}
 		}
-		link, found, linkErr := s.store.GetUserLink(transactionContext, workspaceID, existing.ID)
+		link, found, linkErr := s.store.GetUserLink(transactionContext, tenantID, existing.ID)
 		if linkErr != nil {
 			return linkErr
 		}
@@ -248,7 +248,7 @@ func (s *Service) replaceUser(ctx context.Context, existing, resource scimmodel.
 }
 
 func (s *Service) DeleteUser(ctx context.Context, userID, expectedETag string) error {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return err
 	}
@@ -270,14 +270,14 @@ func (s *Service) DeleteUser(ctx context.Context, userID, expectedETag string) e
 		if _, disableErr := s.identity.DisableUser(transactionContext, existing.ID, s.sessions); disableErr != nil {
 			return translateIdentityError(disableErr)
 		}
-		link, found, linkErr := s.store.GetUserLink(transactionContext, workspaceID, existing.ID)
+		link, found, linkErr := s.store.GetUserLink(transactionContext, tenantID, existing.ID)
 		if linkErr != nil {
 			return linkErr
 		}
 		if !found {
 			return notFound("SCIM user was not found")
 		}
-		deleted, linkErr := s.store.DeleteUserLink(transactionContext, workspaceID, existing.ID, link.Version)
+		deleted, linkErr := s.store.DeleteUserLink(transactionContext, tenantID, existing.ID, link.Version)
 		if linkErr != nil {
 			return linkErr
 		}
@@ -289,11 +289,11 @@ func (s *Service) DeleteUser(ctx context.Context, userID, expectedETag string) e
 }
 
 func (s *Service) ListGroups(ctx context.Context, filter string) ([]scimmodel.Group, error) {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return nil, err
 	}
-	groups, err := s.store.ListGroups(ctx, workspaceID)
+	groups, err := s.store.ListGroups(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -320,11 +320,11 @@ func (s *Service) ListGroups(ctx context.Context, filter string) ([]scimmodel.Gr
 }
 
 func (s *Service) GetGroup(ctx context.Context, groupID string) (scimmodel.Group, error) {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return scimmodel.Group{}, err
 	}
-	group, found, err := s.store.GetGroup(ctx, workspaceID, strings.TrimSpace(groupID))
+	group, found, err := s.store.GetGroup(ctx, tenantID, strings.TrimSpace(groupID))
 	if err != nil {
 		return scimmodel.Group{}, err
 	}
@@ -346,13 +346,13 @@ func (s *Service) CreateGroup(ctx context.Context, resource scimmodel.Group) (sc
 	if err := validateResourceSchemas(resource.Schemas, scimmodel.SchemaGroup, false); err != nil {
 		return scimmodel.Group{}, err
 	}
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return scimmodel.Group{}, err
 	}
 	resource.ID = uuid.NewString()
 	err = s.transactions.WithinIdentityTransaction(ctx, func(transactionContext context.Context) error {
-		group, groupErr := s.directoryGroup(transactionContext, workspaceID, resource)
+		group, groupErr := s.directoryGroup(transactionContext, tenantID, resource)
 		if groupErr != nil {
 			return groupErr
 		}
@@ -401,7 +401,7 @@ func (s *Service) PatchGroup(ctx context.Context, groupID string, patch scimmode
 }
 
 func (s *Service) replaceGroup(ctx context.Context, existing, resource scimmodel.Group) (scimmodel.Group, error) {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return scimmodel.Group{}, err
 	}
@@ -413,11 +413,11 @@ func (s *Service) replaceGroup(ctx context.Context, existing, resource scimmodel
 		if currentResource.Meta.Version != existing.Meta.Version {
 			return preconditionFailed("SCIM group changed during update")
 		}
-		group, groupErr := s.directoryGroup(transactionContext, workspaceID, resource)
+		group, groupErr := s.directoryGroup(transactionContext, tenantID, resource)
 		if groupErr != nil {
 			return groupErr
 		}
-		current, found, groupErr := s.store.GetGroup(transactionContext, workspaceID, existing.ID)
+		current, found, groupErr := s.store.GetGroup(transactionContext, tenantID, existing.ID)
 		if groupErr != nil {
 			return groupErr
 		}
@@ -441,7 +441,7 @@ func (s *Service) replaceGroup(ctx context.Context, existing, resource scimmodel
 }
 
 func (s *Service) DeleteGroup(ctx context.Context, groupID, expectedETag string) error {
-	workspaceID, err := workspace(ctx)
+	tenantID, err := tenant(ctx)
 	if err != nil {
 		return err
 	}
@@ -460,14 +460,14 @@ func (s *Service) DeleteGroup(ctx context.Context, groupID, expectedETag string)
 		if currentResource.Meta.Version != existing.Meta.Version {
 			return preconditionFailed("SCIM group changed during delete")
 		}
-		current, found, groupErr := s.store.GetGroup(transactionContext, workspaceID, existing.ID)
+		current, found, groupErr := s.store.GetGroup(transactionContext, tenantID, existing.ID)
 		if groupErr != nil {
 			return groupErr
 		}
 		if !found {
 			return notFound("SCIM group was not found")
 		}
-		deleted, groupErr := s.store.DeleteGroup(transactionContext, workspaceID, existing.ID, current.Version)
+		deleted, groupErr := s.store.DeleteGroup(transactionContext, tenantID, existing.ID, current.Version)
 		if groupErr != nil {
 			return groupErr
 		}
@@ -478,7 +478,7 @@ func (s *Service) DeleteGroup(ctx context.Context, groupID, expectedETag string)
 	})
 }
 
-func (s *Service) directoryGroup(ctx context.Context, workspaceID string, resource scimmodel.Group) (scimmodel.DirectoryGroup, error) {
+func (s *Service) directoryGroup(ctx context.Context, tenantID string, resource scimmodel.Group) (scimmodel.DirectoryGroup, error) {
 	displayName := strings.TrimSpace(resource.DisplayName)
 	if displayName == "" {
 		return scimmodel.DirectoryGroup{}, invalidValue("displayName is required")
@@ -504,11 +504,11 @@ func (s *Service) directoryGroup(ctx context.Context, workspaceID string, resour
 		memberIDs = append(memberIDs, memberID)
 	}
 	sort.Strings(memberIDs)
-	return scimmodel.DirectoryGroup{WorkspaceID: workspaceID, GroupID: strings.TrimSpace(resource.ID), ExternalID: strings.TrimSpace(resource.ExternalID), DisplayName: displayName, MemberIDs: memberIDs}, nil
+	return scimmodel.DirectoryGroup{TenantID: tenantID, GroupID: strings.TrimSpace(resource.ID), ExternalID: strings.TrimSpace(resource.ExternalID), DisplayName: displayName, MemberIDs: memberIDs}, nil
 }
 
-func (s *Service) ensureUserUnique(ctx context.Context, workspaceID, exceptID, userName string) error {
-	links, err := s.store.ListUserLinks(ctx, workspaceID)
+func (s *Service) ensureUserUnique(ctx context.Context, tenantID, exceptID, userName string) error {
+	links, err := s.store.ListUserLinks(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -685,12 +685,12 @@ func latestTimestamp(values ...string) string {
 	return latest
 }
 
-func workspace(ctx context.Context) (string, error) {
-	workspaceID := strings.TrimSpace(requestcontext.WorkspaceID(ctx))
-	if _, err := identitymodel.NewWorkspaceID(workspaceID); err != nil {
-		return "", &Error{Status: 401, Detail: "SCIM bearer token does not resolve a workspace", Cause: err}
+func tenant(ctx context.Context) (string, error) {
+	tenantID := strings.TrimSpace(requestcontext.TenantID(ctx))
+	if _, err := identitymodel.NewTenantID(tenantID); err != nil {
+		return "", &Error{Status: 401, Detail: "SCIM bearer token does not resolve a tenant", Cause: err}
 	}
-	return workspaceID, nil
+	return tenantID, nil
 }
 
 func versionETag(versions ...int64) string {

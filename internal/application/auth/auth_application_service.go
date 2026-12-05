@@ -52,12 +52,12 @@ func NewAuthApplicationService(identity authcontract.AuthIdentityPort, repositor
 	return service
 }
 
-func (s *AuthApplicationService) UserProjectionSecurityProfiles(ctx context.Context, workspaceID string, userIDs []string) (map[string]authdomain.UserSecurityProfile, error) {
+func (s *AuthApplicationService) UserProjectionSecurityProfiles(ctx context.Context, tenantID string, userIDs []string) (map[string]authdomain.UserSecurityProfile, error) {
 	repository, ok := s.repository.(authrepository.AuthUserProjectionSecurityRepository)
 	if !ok {
 		return nil, apperror.New(apperror.KindUnavailable, "backend.identity.user_projection_security_unavailable", nil, nil)
 	}
-	facts, err := repository.ListUserProjectionSecurityFacts(ctx, workspaceID, userIDs)
+	facts, err := repository.ListUserProjectionSecurityFacts(ctx, tenantID, userIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -89,12 +89,12 @@ func (s *AuthApplicationService) ChangePasswordIdempotent(ctx context.Context, p
 	if !principal.Known || strings.TrimSpace(principal.UserID) == "" {
 		return false, authMutationError(apperror.KindForbidden, "auth.token_required")
 	}
-	if _, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID); err != nil {
-		return false, authMutationErrorWithCause(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := identitymodel.NewTenantCommandScope(principal.TenantID); err != nil {
+		return false, authMutationErrorWithCause(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	input := authpolicy.AuthPasswordMutationInput{UserID: principal.UserID, CurrentPassword: currentPassword, NewPassword: newPassword}
 	return s.executePasswordMutation(ctx, principal, key, "auth.change_password", input, func() error {
-		return s.ChangePassword(requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID), principal.WorkspaceID, principal.UserID, currentPassword, newPassword)
+		return s.ChangePassword(requestcontext.WithTenantID(ctx, principal.TenantID), principal.TenantID, principal.UserID, currentPassword, newPassword)
 	})
 }
 
@@ -109,15 +109,15 @@ func (s *AuthApplicationService) ChangePasswordAndReissueSession(ctx context.Con
 // ChangePasswordAndReissueSessionForAudience preserves the calling
 // application's audience across the mandatory credential handoff.
 func (s *AuthApplicationService) ChangePasswordAndReissueSessionForAudience(ctx context.Context, principal identitymodel.Principal, key, currentPassword, newPassword, audience string) (authmodel.AuthSession, bool, error) {
-	ctx = requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID)
+	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
 	replayed, err := s.ChangePasswordIdempotent(ctx, principal, key, currentPassword, newPassword)
 	if err != nil {
 		return authmodel.AuthSession{}, replayed, err
 	}
-	if _, err := s.ForceLogoutUser(ctx, principal.WorkspaceID, principal.UserID); err != nil {
+	if _, err := s.ForceLogoutUser(ctx, principal.TenantID, principal.UserID); err != nil {
 		return authmodel.AuthSession{}, replayed, err
 	}
-	session, err := s.IssueSessionForUserAndAudience(ctx, principal.WorkspaceID, principal.UserID, audience)
+	session, err := s.IssueSessionForUserAndAudience(ctx, principal.TenantID, principal.UserID, audience)
 	return session, replayed, err
 }
 
@@ -125,8 +125,8 @@ func (s *AuthApplicationService) ResetPasswordIdempotent(ctx context.Context, pr
 	if !principal.Known || !identitycontract.IdentityRoleHasPermissionKey(principal.Role, identitycontract.IdentityActionAuthResetPassword) {
 		return false, authMutationError(apperror.KindForbidden, "auth.permission_denied")
 	}
-	if _, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID); err != nil {
-		return false, authMutationErrorWithCause(apperror.KindForbidden, "backend.workspace_scope_required", err)
+	if _, err := identitymodel.NewTenantCommandScope(principal.TenantID); err != nil {
+		return false, authMutationErrorWithCause(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
 	if strings.TrimSpace(key) == "" {
 		return false, authMutationError(apperror.KindBadRequest, idempotency.ErrorCodeMissingKey)
@@ -136,7 +136,7 @@ func (s *AuthApplicationService) ResetPasswordIdempotent(ctx context.Context, pr
 	}
 	input := authpolicy.AuthPasswordMutationInput{UserID: userID, NewPassword: newPassword, MustChangePassword: mustChangePassword}
 	return s.executePasswordMutation(ctx, principal, key, identitycontract.IdentityActionAuthResetPassword, input, func() error {
-		return s.AuthDomainService.ResetPasswordWithinDataScope(requestcontext.WithWorkspaceID(ctx, principal.WorkspaceID), principal.WorkspaceID, userID, newPassword, mustChangePassword, identitycontract.IdentityPermissionDataScopeFilter(principal, identitycontract.IdentityActionAuthResetPassword))
+		return s.AuthDomainService.ResetPasswordWithinDataScope(requestcontext.WithTenantID(ctx, principal.TenantID), principal.TenantID, userID, newPassword, mustChangePassword, identitycontract.IdentityPermissionDataScopeFilter(principal, identitycontract.IdentityActionAuthResetPassword))
 	})
 }
 
@@ -158,13 +158,13 @@ func (s *AuthApplicationService) executePasswordMutation(ctx context.Context, pr
 	if owner == "" {
 		owner = requestcontext.NewRequestID()
 	}
-	workspaceScope, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID)
+	tenantScope, err := identitymodel.NewTenantCommandScope(principal.TenantID)
 	if err != nil {
-		return false, authMutationErrorWithCause(apperror.KindForbidden, "backend.workspace_scope_required", err)
+		return false, authMutationErrorWithCause(apperror.KindForbidden, "backend.tenant_scope_required", err)
 	}
-	workspaceID := workspaceScope.WorkspaceID().String()
-	claim, err := s.mutations.TryBeginAuthMutation(ctx, workspaceID, authmodel.AuthMutationClaimRequest{
-		Receipt:            authmodel.AuthMutationReceipt{WorkspaceID: workspaceID, UseCase: useCase, TargetID: strings.TrimSpace(input.UserID), IdempotencyKey: key, ActorID: principal.UserID},
+	tenantID := tenantScope.TenantID().String()
+	claim, err := s.mutations.TryBeginAuthMutation(ctx, tenantID, authmodel.AuthMutationClaimRequest{
+		Receipt:            authmodel.AuthMutationReceipt{TenantID: tenantID, UseCase: useCase, TargetID: strings.TrimSpace(input.UserID), IdempotencyKey: key, ActorID: principal.UserID},
 		RequestFingerprint: fingerprint, LeaseOwner: owner, LeaseTTL: 30 * time.Second, Now: time.Now().UTC(),
 	})
 	if err != nil {
@@ -185,7 +185,7 @@ func (s *AuthApplicationService) executePasswordMutation(ctx context.Context, pr
 		return false, authMutationInternal(errors.New(idempotency.ErrorCodeReceiptUnavailable))
 	}
 	if claim.Receipt.FencingToken > 1 {
-		credential, found, loadErr := s.repository.GetIdentityCredential(ctx, workspaceID, strings.TrimSpace(input.UserID))
+		credential, found, loadErr := s.repository.GetIdentityCredential(ctx, tenantID, strings.TrimSpace(input.UserID))
 		if loadErr != nil {
 			return false, authMutationInternal(loadErr)
 		}
@@ -221,7 +221,7 @@ func (s *AuthApplicationService) auditPasswordMutationIdempotency(ctx context.Co
 		return
 	}
 	facts := idempotency.AuditFacts{
-		WorkspaceID: receipt.WorkspaceID, Scope: receipt.UseCase, Key: receipt.IdempotencyKey,
+		TenantID: receipt.TenantID, Scope: receipt.UseCase, Key: receipt.IdempotencyKey,
 		RequestFingerprint: receipt.RequestFingerprint, Status: status, FencingToken: receipt.FencingToken,
 	}
 	metadata := idempotency.AuditMetadata(facts)
@@ -237,7 +237,7 @@ func (s *AuthApplicationService) completePasswordMutation(ctx context.Context, r
 	if failed {
 		retention = authpolicy.AuthMutationFailureReceiptRetention
 	}
-	_, err := s.mutations.CompleteAuthMutation(ctx, receipt.WorkspaceID, authmodel.AuthMutationCompletion{ReceiptID: receipt.ID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Result: result, ErrorCode: result.ErrorCode, Failed: failed, ExpiresAt: time.Now().UTC().Add(retention), Now: time.Now().UTC()})
+	_, err := s.mutations.CompleteAuthMutation(ctx, receipt.TenantID, authmodel.AuthMutationCompletion{ReceiptID: receipt.ID, LeaseOwner: receipt.LeaseOwner, FencingToken: receipt.FencingToken, Result: result, ErrorCode: result.ErrorCode, Failed: failed, ExpiresAt: time.Now().UTC().Add(retention), Now: time.Now().UTC()})
 	if err != nil {
 		return authMutationInternal(err)
 	}

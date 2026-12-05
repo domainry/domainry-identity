@@ -26,29 +26,29 @@ func TestUserTableRejectsGlobalLoginDuplicatesOnCreateAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := identitymodel.IdentityUser{UserID: "user-a", Name: "Admin A", Email: " Admin@Example.Test ", Status: identitymodel.IdentityStatusActive}
-	if err := store.UpsertIdentityUser(t.Context(), "workspace-a", a); err != nil {
+	if err := store.UpsertIdentityUser(t.Context(), "tenant-a", a); err != nil {
 		t.Fatal(err)
 	}
 	b := identitymodel.IdentityUser{UserID: "user-b", Name: "Admin B", Email: "admin@example.test", Status: identitymodel.IdentityStatusActive}
-	if err := store.CreateIdentityUser(t.Context(), "workspace-b", b); apperror.CodeOf(err) != "identity.login_name_conflict" {
+	if err := store.CreateIdentityUser(t.Context(), "tenant-b", b); apperror.CodeOf(err) != "identity.login_name_conflict" {
 		t.Fatalf("duplicate create: %v", err)
 	}
-	if err := store.UpsertIdentityUser(t.Context(), "workspace-b", b); apperror.CodeOf(err) != "identity.login_name_conflict" {
+	if err := store.UpsertIdentityUser(t.Context(), "tenant-b", b); apperror.CodeOf(err) != "identity.login_name_conflict" {
 		t.Fatalf("duplicate upsert: %v", err)
 	}
 	b.Email = "unique@example.test"
-	if err := store.UpsertIdentityUser(t.Context(), "workspace-b", b); err != nil {
+	if err := store.UpsertIdentityUser(t.Context(), "tenant-b", b); err != nil {
 		t.Fatal(err)
 	}
 	b.Email = "ADMIN@example.test"
-	if err := store.UpsertIdentityUser(t.Context(), "workspace-b", b); apperror.CodeOf(err) != "identity.login_name_conflict" {
+	if err := store.UpsertIdentityUser(t.Context(), "tenant-b", b); apperror.CodeOf(err) != "identity.login_name_conflict" {
 		t.Fatalf("duplicate update: %v", err)
 	}
-	unchanged, found, err := store.GetIdentityUser(t.Context(), "workspace-b", b.UserID)
+	unchanged, found, err := store.GetIdentityUser(t.Context(), "tenant-b", b.UserID)
 	if err != nil || !found || unchanged.Email != "unique@example.test" {
 		t.Fatal("failed update changed B")
 	}
-	unchanged, found, err = store.GetIdentityUser(t.Context(), "workspace-a", a.UserID)
+	unchanged, found, err = store.GetIdentityUser(t.Context(), "tenant-a", a.UserID)
 	if err != nil || !found || unchanged.Name != a.Name {
 		t.Fatal("failed upsert changed A")
 	}

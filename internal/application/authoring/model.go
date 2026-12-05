@@ -12,7 +12,7 @@ import (
 // this value only records concurrency and replay facts.
 type Receipt struct {
 	OperationID        string
-	WorkspaceID        string
+	TenantID           string
 	UseCase            string
 	ResourceType       string
 	TargetID           string
@@ -35,7 +35,7 @@ type Claim struct {
 
 type Completion struct {
 	OperationID  string
-	WorkspaceID  string
+	TenantID     string
 	LeaseOwner   string
 	FencingToken int64
 	Status       idempotency.Status

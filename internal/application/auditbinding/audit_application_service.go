@@ -37,9 +37,9 @@ func identityPolicy() auditapplication.Policy[identitymodel.Principal, identitym
 			if principal.SystemScope.Valid() {
 				kind = "system"
 			}
-			return auditcontract.Actor{WorkspaceID: principal.WorkspaceID, SubjectID: principal.UserID, RoleKey: principal.Role.Key, Kind: kind, RequestID: principal.RequestID, CausationID: principal.CausationID, AuthorizationRevision: principal.AuthorizationRevision}
+			return auditcontract.Actor{TenantID: principal.TenantID, SubjectID: principal.UserID, RoleKey: principal.Role.Key, Kind: kind, RequestID: principal.RequestID, CausationID: principal.CausationID, AuthorizationRevision: principal.AuthorizationRevision}
 		},
-		WorkspaceID: func(principal identitymodel.Principal) string { return principal.WorkspaceID },
+		TenantID: func(principal identitymodel.Principal) string { return principal.TenantID },
 		ValidateCommand: func(principal identitymodel.Principal) error {
 			_, err := identitymodel.CommandScopeForPrincipal(principal)
 			return err
@@ -65,9 +65,9 @@ func AuditBuildEvent(ctx context.Context, event, objectKey, recordID string, pri
 func AuditRedactSensitiveMap(value map[string]any) map[string]any {
 	return auditapplication.RedactSensitiveMap(value)
 }
-func AuditPrincipalWorkspaceID(principal identitymodel.Principal) string {
-	if principal.WorkspaceID != "" {
-		return principal.WorkspaceID
+func AuditPrincipalTenantID(principal identitymodel.Principal) string {
+	if principal.TenantID != "" {
+		return principal.TenantID
 	}
 	return "default"
 }

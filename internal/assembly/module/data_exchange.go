@@ -43,7 +43,7 @@ func (provider *identityPortabilityDataExchangeProvider) BuildExportArtifact(ctx
 		return dataexchange.ExportArtifact{}, fmt.Errorf("decode Identity portability export options: %w", err)
 	}
 	result, err := provider.service.Export(ctx, portabilityapplication.ExportRequest{
-		WorkspaceID: request.Scope.WorkspaceID, SourceMode: strings.TrimSpace(options.SourceMode), DryRun: options.DryRun,
+		TenantID: request.Scope.TenantID, SourceMode: strings.TrimSpace(options.SourceMode), DryRun: options.DryRun,
 	})
 	if err != nil {
 		return dataexchange.ExportArtifact{}, err

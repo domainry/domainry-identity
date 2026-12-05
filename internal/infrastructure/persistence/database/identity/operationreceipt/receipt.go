@@ -15,20 +15,20 @@ type Execer = sharedoperation.Execer
 type Receipt = sharedoperation.SucceededReceipt
 type Succeeded = sharedoperation.SucceededRecord
 
-func Load(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, workspaceID, owner, kind, idempotencyKey string) (Receipt, bool, error) {
-	return sharedoperation.LoadSucceeded(ctx, queryer, renderer, workspaceID, owner, kind, idempotencyKey)
+func Load(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, tenantID, owner, kind, idempotencyKey string) (Receipt, bool, error) {
+	return sharedoperation.LoadSucceeded(ctx, queryer, renderer, tenantID, owner, kind, idempotencyKey)
 }
 
-func LoadReferenced(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, workspaceID, owner, kind, idempotencyKey string) (Receipt, bool, error) {
-	return sharedoperation.LoadSucceededReferenced(ctx, queryer, renderer, workspaceID, owner, kind, idempotencyKey)
+func LoadReferenced(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, tenantID, owner, kind, idempotencyKey string) (Receipt, bool, error) {
+	return sharedoperation.LoadSucceededReferenced(ctx, queryer, renderer, tenantID, owner, kind, idempotencyKey)
 }
 
-func LoadByID(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, workspaceID, owner, kind, id string) (Receipt, bool, error) {
-	return sharedoperation.LoadSucceededByID(ctx, queryer, renderer, workspaceID, owner, kind, id)
+func LoadByID(ctx context.Context, queryer Queryer, renderer ormdialect.Renderer, tenantID, owner, kind, id string) (Receipt, bool, error) {
+	return sharedoperation.LoadSucceededByID(ctx, queryer, renderer, tenantID, owner, kind, id)
 }
 
-func UpdateSucceededResult(ctx context.Context, execer Execer, renderer ormdialect.Renderer, workspaceID, owner, kind, id string, previous, next json.RawMessage, updatedAt string) (bool, error) {
-	return sharedoperation.UpdateSucceededResult(ctx, execer, renderer, workspaceID, owner, kind, id, previous, next, updatedAt)
+func UpdateSucceededResult(ctx context.Context, execer Execer, renderer ormdialect.Renderer, tenantID, owner, kind, id string, previous, next json.RawMessage, updatedAt string) (bool, error) {
+	return sharedoperation.UpdateSucceededResult(ctx, execer, renderer, tenantID, owner, kind, id, previous, next, updatedAt)
 }
 
 func InsertSucceeded(ctx context.Context, execer Execer, renderer ormdialect.Renderer, value Succeeded) error {

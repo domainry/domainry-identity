@@ -25,7 +25,7 @@ func requireIdentityIssue(t *testing.T, issues []identitycontract.IdentityGovern
 
 func TestValidateUserConfigurationContractMatrix(t *testing.T) {
 	repository := &identityOrganizationUnitUserRepository{}
-	service := NewIdentityConfigurationDomainService(repository).ForWorkspace("workspace")
+	service := NewIdentityConfigurationDomainService(repository).ForTenant("tenant")
 
 	invalid, err := service.ValidateUserConfiguration(t.Context(), identitymodel.IdentityUser{
 		UserID: " unsafe/id ", Email: "bad", Status: "invalid",

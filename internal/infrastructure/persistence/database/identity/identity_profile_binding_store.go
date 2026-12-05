@@ -30,20 +30,20 @@ func (s *IdentityProfileBindingStore) owner() *profilebindingpersistence.Store {
 	return profilebindingpersistence.New(store)
 }
 
-func (s *IdentityProfileBindingStore) GetIdentityProfileBinding(ctx context.Context, workspaceID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
-	return s.owner().GetIdentityProfileBinding(ctx, workspaceID, objectKey, profileID)
+func (s *IdentityProfileBindingStore) GetIdentityProfileBinding(ctx context.Context, tenantID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
+	return s.owner().GetIdentityProfileBinding(ctx, tenantID, objectKey, profileID)
 }
 
-func (s *IdentityProfileBindingStore) GetIdentityProfileBindingByKey(ctx context.Context, workspaceID, bindingKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
-	return s.owner().GetIdentityProfileBindingByKey(ctx, workspaceID, bindingKey, profileID)
+func (s *IdentityProfileBindingStore) GetIdentityProfileBindingByKey(ctx context.Context, tenantID, bindingKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
+	return s.owner().GetIdentityProfileBindingByKey(ctx, tenantID, bindingKey, profileID)
 }
 
-func (s *IdentityProfileBindingStore) ListIdentityProfileBindingsByUser(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityProfileBinding, error) {
-	return s.owner().ListIdentityProfileBindingsByUser(ctx, workspaceID, userID)
+func (s *IdentityProfileBindingStore) ListIdentityProfileBindingsByUser(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityProfileBinding, error) {
+	return s.owner().ListIdentityProfileBindingsByUser(ctx, tenantID, userID)
 }
 
-func (s *IdentityProfileBindingStore) IdentityRoleBindingActive(ctx context.Context, workspaceID, bindingKey, profileID, userID string) (bool, error) {
-	return s.owner().IdentityRoleBindingActive(ctx, workspaceID, bindingKey, profileID, userID)
+func (s *IdentityProfileBindingStore) IdentityRoleBindingActive(ctx context.Context, tenantID, bindingKey, profileID, userID string) (bool, error) {
+	return s.owner().IdentityRoleBindingActive(ctx, tenantID, bindingKey, profileID, userID)
 }
 
 func (s *IdentityProfileBindingStore) GetIdentityProfileBindingReceipt(ctx context.Context, mutation identitymodel.IdentityProfileBindingMutation) (identitymodel.IdentityProfileBindingReceipt, bool, error) {
@@ -54,8 +54,8 @@ func (s *IdentityProfileBindingStore) ExecuteIdentityProfileBindingMutation(ctx 
 	return s.owner().ExecuteIdentityProfileBindingMutation(ctx, mutation)
 }
 
-func (s *IdentityProfileBindingStore) ListIdentityProfileBindingEvents(ctx context.Context, workspaceID, objectKey, profileID string) ([]identitymodel.IdentityProfileBindingEvent, error) {
-	return s.owner().ListIdentityProfileBindingEvents(ctx, workspaceID, objectKey, profileID)
+func (s *IdentityProfileBindingStore) ListIdentityProfileBindingEvents(ctx context.Context, tenantID, objectKey, profileID string) ([]identitymodel.IdentityProfileBindingEvent, error) {
+	return s.owner().ListIdentityProfileBindingEvents(ctx, tenantID, objectKey, profileID)
 }
 
 func (s *IdentityProfileBindingStore) synchronizeSystemManagedRoles(ctx context.Context, tx *sql.Tx, mutation identitymodel.IdentityProfileBindingMutation, previousUserID, nextUserID, now string) error {

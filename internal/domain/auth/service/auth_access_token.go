@@ -33,7 +33,7 @@ func (s *AuthDomainService) VerifyAccessToken(ctx context.Context, token string)
 	}
 	sessionContext, cancel := context.WithTimeout(ctx, authSessionLookupTimeout)
 	defer cancel()
-	state, err := sessions.AuthSessionState(sessionContext, claims.WorkspaceID, claims.Subject, claims.SessionID, now)
+	state, err := sessions.AuthSessionState(sessionContext, claims.TenantID, claims.Subject, claims.SessionID, now)
 	if err != nil {
 		return claims, apperror.New(apperror.KindUnavailable, "auth.service_unavailable", err, nil)
 	}
@@ -86,8 +86,8 @@ func (s *AuthDomainService) VerifySignedAccessToken(ctx context.Context, token s
 		return claims, forbidden("auth.invalid_token")
 	}
 	now := time.Now()
-	if _, err := identitymodel.NewWorkspaceID(claims.WorkspaceID); err != nil {
-		return claims, forbidden("auth.workspace_scope_required")
+	if _, err := identitymodel.NewTenantID(claims.TenantID); err != nil {
+		return claims, forbidden("auth.tenant_scope_required")
 	}
 	// Audience is application-scoped. Registration is checked before issuance
 	// and resource servers compare it with their expected ApplicationKey. The

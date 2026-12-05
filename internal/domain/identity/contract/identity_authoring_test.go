@@ -90,12 +90,12 @@ func TestIdentityRoleAuthoringContractsPublishExactHTTPShapes(t *testing.T) {
 			t.Fatalf("role authoring contract missing %s", field)
 		}
 	}
-	if _, exposed := rolePayload.Properties["provision_to_workspaces"]; exposed {
-		t.Fatal("role authoring contract exposes retired provision_to_workspaces")
+	if _, exposed := rolePayload.Properties["provision_to_tenants"]; exposed {
+		t.Fatal("role authoring contract exposes retired provision_to_tenants")
 	}
 	for _, parameter := range role.Parameters {
-		if parameter.Key == "provision_to_workspaces" {
-			t.Fatal("role authoring parameters expose retired provision_to_workspaces")
+		if parameter.Key == "provision_to_tenants" {
+			t.Fatal("role authoring parameters expose retired provision_to_tenants")
 		}
 	}
 	permission := IdentityRolePermissionAuthoringCapability()

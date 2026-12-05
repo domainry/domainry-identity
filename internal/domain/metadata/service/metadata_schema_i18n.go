@@ -17,7 +17,7 @@ func (s *MetadataSchemaDomainService) ForPrincipalLocale(ctx context.Context, pr
 	if locale == "" {
 		return snapshot
 	}
-	values, err := s.metadata.ListLocalizedTexts(ctx, principal.WorkspaceID, metadatamodel.LocalizedTextQuery{WorkspaceID: principal.WorkspaceID, Locale: locale})
+	values, err := s.metadata.ListLocalizedTexts(ctx, principal.TenantID, metadatamodel.LocalizedTextQuery{TenantID: principal.TenantID, Locale: locale})
 	if err != nil || len(values) == 0 {
 		return snapshot
 	}

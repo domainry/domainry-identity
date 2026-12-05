@@ -32,7 +32,7 @@ func (s *IdentityDomainService) ResolveEffectiveRoles(ctx context.Context, userI
 	if err != nil {
 		return nil, err
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (s *IdentityDomainService) ResolvePrincipalForRole(ctx context.Context, use
 // binding assignments are excluded.
 func (s *IdentityDomainService) ResolveEffectiveRoleAssignments(ctx context.Context, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	now := time.Now()
-	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, userID)
+	assignments, err := s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -113,14 +113,14 @@ func (s *IdentityDomainService) FindUser(ctx context.Context, userID string) (id
 	if err := ctx.Err(); err != nil {
 		return identitymodel.IdentityUser{}, false, err
 	}
-	return s.repo.GetIdentityUser(ctx, s.workspace, userID)
+	return s.repo.GetIdentityUser(ctx, s.tenant, userID)
 }
 
 func (s *IdentityDomainService) FindOrganizationUnit(ctx context.Context, organizationUnitID string) (identitymodel.IdentityOrganizationUnit, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, err
 	}
-	organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.workspace)
+	organizationUnits, err := s.repo.ListIdentityOrganizationUnits(ctx, s.tenant)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnit{}, false, err
 	}
@@ -137,19 +137,19 @@ func (s *IdentityDomainService) ListProjectionUsers(ctx context.Context) ([]iden
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.repo.ListIdentityUsers(ctx, s.workspace)
+	return s.repo.ListIdentityUsers(ctx, s.tenant)
 }
 
 func (s *IdentityDomainService) ListProjectionRoles(ctx context.Context) ([]identitymodel.IdentityRole, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.repo.ListIdentityRoles(ctx, s.workspace)
+	return s.repo.ListIdentityRoles(ctx, s.tenant)
 }
 
 func (s *IdentityDomainService) ListProjectionUserRoleAssignments(ctx context.Context, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, userID)
+	return s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, userID)
 }

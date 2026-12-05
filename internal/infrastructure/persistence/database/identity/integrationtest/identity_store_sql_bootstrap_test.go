@@ -26,7 +26,7 @@ func TestSQLIdentityUserReportingTreeReparentPersistsDescendantPaths(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := identityservice.NewIdentityDomainService(identityStore, nil).ForWorkspace("workspace-primary")
+	service, err := identityservice.NewIdentityDomainService(identityStore, nil).ForTenant("tenant-primary")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestSQLIdentityUserReportingTreeReparentPersistsDescendantPaths(t *testing.
 	}); err != nil {
 		t.Fatal(err)
 	}
-	users, err := identityStore.ListIdentityUsers(t.Context(), "workspace-primary")
+	users, err := identityStore.ListIdentityUsers(t.Context(), "tenant-primary")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestApplyIdentityBootstrapAtomicallyRollsBackPartialGraph(t *testing.T) {
 	}
 	err = identityStore.ApplyIdentityBootstrapAtomically(
 		t.Context(),
-		"workspace-primary",
+		"tenant-primary",
 		[]identitymodel.IdentityOrganizationUnit{{OrganizationUnitID: "people", Name: "People", Path: "/people", Status: identitymodel.IdentityStatusActive}},
 		[]identitymodel.IdentityUser{{UserID: "employee", Name: "Employee", Email: "employee@example.com", OrgID: "people", WorkerNo: "E-1", WorkerType: identitymodel.IdentityWorkerEmployee, WorkStatus: identitymodel.IdentityWorkActive, Status: identitymodel.IdentityStatusActive}},
 		[]identitymodel.IdentityUserRoleAssignment{{UserID: "employee", RoleID: ""}},
@@ -84,11 +84,11 @@ func TestApplyIdentityBootstrapAtomicallyRollsBackPartialGraph(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected invalid assignment to roll back Identity Bootstrap")
 	}
-	organizationUnits, listErr := identityStore.ListIdentityOrganizationUnits(t.Context(), "workspace-primary")
+	organizationUnits, listErr := identityStore.ListIdentityOrganizationUnits(t.Context(), "tenant-primary")
 	if listErr != nil {
 		t.Fatal(listErr)
 	}
-	users, listErr := identityStore.ListIdentityUsers(t.Context(), "workspace-primary")
+	users, listErr := identityStore.ListIdentityUsers(t.Context(), "tenant-primary")
 	if listErr != nil {
 		t.Fatal(listErr)
 	}
@@ -110,11 +110,11 @@ func TestApplyIdentityBootstrapAtomicallyPersistsUserRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := identityStore.UpsertIdentityRole(t.Context(), "workspace-primary", identitymodel.IdentityRole{RoleID: "operator", Key: "operator", Label: "Operator", Status: identitymodel.IdentityStatusActive}); err != nil {
+	if err := identityStore.UpsertIdentityRole(t.Context(), "tenant-primary", identitymodel.IdentityRole{RoleID: "operator", Key: "operator", Label: "Operator", Status: identitymodel.IdentityStatusActive}); err != nil {
 		t.Fatal(err)
 	}
 	err = identityStore.ApplyIdentityBootstrapAtomically(
-		t.Context(), "workspace-primary",
+		t.Context(), "tenant-primary",
 		[]identitymodel.IdentityOrganizationUnit{{OrganizationUnitID: "people", Name: "People", Path: "/people", Status: identitymodel.IdentityStatusActive}},
 		[]identitymodel.IdentityUser{{UserID: "employee", Name: "Employee", Email: "employee@example.com", OrgID: "people", WorkerNo: "E-1", WorkerType: identitymodel.IdentityWorkerEmployee, WorkStatus: identitymodel.IdentityWorkActive, Status: identitymodel.IdentityStatusActive}},
 		[]identitymodel.IdentityUserRoleAssignment{{UserID: "employee", RoleID: "operator"}},
@@ -122,7 +122,7 @@ func TestApplyIdentityBootstrapAtomicallyPersistsUserRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roleAssignments, err := identityStore.ListIdentityUserRoleAssignments(t.Context(), "workspace-primary", "employee")
+	roleAssignments, err := identityStore.ListIdentityUserRoleAssignments(t.Context(), "tenant-primary", "employee")
 	if err != nil {
 		t.Fatal(err)
 	}

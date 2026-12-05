@@ -9,7 +9,7 @@ const (
 )
 
 type IdentityOrganizationUnitDeliveryState struct {
-	WorkspaceID      string
+	TenantID         string
 	OrganizationID   string
 	Version          int64
 	StateFingerprint string
@@ -17,7 +17,7 @@ type IdentityOrganizationUnitDeliveryState struct {
 }
 
 type IdentityOrganizationUnitDeliveryMutation struct {
-	WorkspaceID          string
+	TenantID             string
 	ActorID              string
 	IdempotencyKey       string
 	RequestFingerprint   string
@@ -56,7 +56,7 @@ type IdentityDeliveredOrganizationUnitPage struct {
 }
 
 type IdentityOrganizationUnitDeliveryReceipt struct {
-	WorkspaceID        string
+	TenantID           string
 	ActorID            string
 	IdempotencyKey     string
 	RequestFingerprint string

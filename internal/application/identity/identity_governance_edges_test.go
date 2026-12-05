@@ -14,7 +14,7 @@ import (
 )
 
 func identityGovernanceTestPrincipal() identitymodel.Principal {
-	return identitymodel.Principal{Known: true, WorkspaceID: "workspace-a"}
+	return identitymodel.Principal{Known: true, TenantID: "tenant-a"}
 }
 
 func identityGovernanceTestService(repository identityrepository.IdentityRepository) *IdentityGovernanceApplicationService {
@@ -260,39 +260,39 @@ type identityGovernanceStageFaultRepository struct {
 	stage string
 }
 
-func (r identityGovernanceStageFaultRepository) ListIdentityUsers(ctx context.Context, workspaceID string) ([]identitymodel.IdentityUser, error) {
+func (r identityGovernanceStageFaultRepository) ListIdentityUsers(ctx context.Context, tenantID string) ([]identitymodel.IdentityUser, error) {
 	if r.stage == "users" {
 		return nil, errIdentitySeedTest
 	}
-	return r.identityScopedRepository.ListIdentityUsers(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityUsers(ctx, tenantID)
 }
 
-func (r identityGovernanceStageFaultRepository) ListIdentityOrganizationUnits(ctx context.Context, workspaceID string) ([]identitymodel.IdentityOrganizationUnit, error) {
+func (r identityGovernanceStageFaultRepository) ListIdentityOrganizationUnits(ctx context.Context, tenantID string) ([]identitymodel.IdentityOrganizationUnit, error) {
 	if r.stage == "organizationUnits" {
 		return nil, errIdentitySeedTest
 	}
-	return r.identityScopedRepository.ListIdentityOrganizationUnits(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityOrganizationUnits(ctx, tenantID)
 }
 
-func (r identityGovernanceStageFaultRepository) GetIdentityUser(ctx context.Context, workspaceID, userID string) (identitymodel.IdentityUser, bool, error) {
+func (r identityGovernanceStageFaultRepository) GetIdentityUser(ctx context.Context, tenantID, userID string) (identitymodel.IdentityUser, bool, error) {
 	if r.stage == "assignment_user" {
 		return identitymodel.IdentityUser{}, false, errIdentitySeedTest
 	}
-	return r.identityScopedRepository.GetIdentityUser(ctx, workspaceID, userID)
+	return r.identityScopedRepository.GetIdentityUser(ctx, tenantID, userID)
 }
 
-func (r identityGovernanceStageFaultRepository) ListIdentityRoles(ctx context.Context, workspaceID string) ([]identitymodel.IdentityRole, error) {
+func (r identityGovernanceStageFaultRepository) ListIdentityRoles(ctx context.Context, tenantID string) ([]identitymodel.IdentityRole, error) {
 	if r.stage == "assignment_role" || r.stage == "role_reference" {
 		return nil, errIdentitySeedTest
 	}
-	return r.identityScopedRepository.ListIdentityRoles(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityRoles(ctx, tenantID)
 }
 
-func (r identityGovernanceStageFaultRepository) ListIdentityMenus(ctx context.Context, workspaceID string) ([]identitymodel.IdentityMenu, error) {
+func (r identityGovernanceStageFaultRepository) ListIdentityMenus(ctx context.Context, tenantID string) ([]identitymodel.IdentityMenu, error) {
 	if r.stage == "menu" || r.stage == "menu_references" {
 		return nil, errIdentitySeedTest
 	}
-	return r.identityScopedRepository.ListIdentityMenus(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityMenus(ctx, tenantID)
 }
 
 func TestIdentityGovernanceValidationPropagatesEveryConfigurationReadFailure(t *testing.T) {

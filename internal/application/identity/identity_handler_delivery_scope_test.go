@@ -12,7 +12,7 @@ import (
 
 func TestHandlerDeliveryResolvesOnlyPublishedActiveBindingForExactUser(t *testing.T) {
 	repository := &profileBindingRepositoryStub{found: true, binding: identitymodel.IdentityProfileBinding{
-		WorkspaceID: "workspace", BindingKey: "employee", ObjectKey: "employee_profile", ProfileID: "profile-1",
+		TenantID: "tenant", BindingKey: "employee", ObjectKey: "employee_profile", ProfileID: "profile-1",
 		IdentityUserID: "user-1", Status: identitymodel.IdentityProfileBindingActive, Version: 7,
 	}}
 	profiles := NewIdentityProfileBindingApplicationService(IdentityProfileBindingDependencies{
@@ -26,7 +26,7 @@ func TestHandlerDeliveryResolvesOnlyPublishedActiveBindingForExactUser(t *testin
 	})
 	service := &IdentityHandlerDeliveryApplicationService{dependencies: IdentityHandlerDeliveryDependencies{ProfileBindings: profiles}}
 	selector := &IdentityHandlerProfileBindingSelector{BindingKey: "employee", ObjectKey: "employee_profile", ProfileID: "profile-1"}
-	binding, err := service.resolveRequestedProfileBinding(t.Context(), "workspace", "user-1", selector)
+	binding, err := service.resolveRequestedProfileBinding(t.Context(), "tenant", "user-1", selector)
 	if err != nil || binding == nil || binding.Version != 7 {
 		t.Fatalf("binding=%+v err=%v", binding, err)
 	}
@@ -41,14 +41,14 @@ func TestHandlerDeliveryResolvesOnlyPublishedActiveBindingForExactUser(t *testin
 			originalSelector, originalBinding := *selector, repository.binding
 			mutate()
 			defer func() { *selector, repository.binding = originalSelector, originalBinding }()
-			if resolved, resolveErr := service.resolveRequestedProfileBinding(t.Context(), "workspace", "user-1", selector); resolved != nil || apperror.CodeOf(resolveErr) != "backend.identity.handler_projection_denied" {
+			if resolved, resolveErr := service.resolveRequestedProfileBinding(t.Context(), "tenant", "user-1", selector); resolved != nil || apperror.CodeOf(resolveErr) != "backend.identity.handler_projection_denied" {
 				t.Fatalf("resolved=%+v err=%v", resolved, resolveErr)
 			}
 		})
 	}
 
 	repository.err = errors.New("binding read failed")
-	if _, err := service.resolveRequestedProfileBinding(t.Context(), "workspace", "user-1", selector); !errors.Is(err, repository.err) {
+	if _, err := service.resolveRequestedProfileBinding(t.Context(), "tenant", "user-1", selector); !errors.Is(err, repository.err) {
 		t.Fatalf("repository error=%v", err)
 	}
 }

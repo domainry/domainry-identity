@@ -14,41 +14,41 @@ import (
 )
 
 type IdentityEffectiveAccessDependencies struct {
-	Identity IdentityEffectiveAccessWorkspaceScope
+	Identity IdentityEffectiveAccessTenantScope
 	Objects  func() []definitionmodel.ObjectSchema
 	Actions  func() []definitionmodel.ActionSchema
 }
 
-type IdentityEffectiveAccessWorkspaceScope interface {
-	ForWorkspace(string) (*IdentityApplicationService, error)
+type IdentityEffectiveAccessTenantScope interface {
+	ForTenant(string) (*IdentityApplicationService, error)
 }
 
 func (s *IdentityEffectiveAccessApplicationService) ReverseIndex(ctx context.Context, actor identitymodel.Principal) (identitymodel.IdentityAccessReverseIndex, error) {
-	scoped, workspaceContext, err := s.governanceScope(ctx, actor, "identity.access.reverse_index")
+	scoped, tenantContext, err := s.governanceScope(ctx, actor, "identity.access.reverse_index")
 	if err != nil {
 		return identitymodel.IdentityAccessReverseIndex{}, err
 	}
-	roles, err := scoped.ListRoles(workspaceContext)
+	roles, err := scoped.ListRoles(tenantContext)
 	if err != nil {
 		return identitymodel.IdentityAccessReverseIndex{}, err
 	}
-	assignments, err := scoped.ListUserRoleAssignmentsWithinDataScope(workspaceContext, "", actor, "identity.access.reverse_index")
+	assignments, err := scoped.ListUserRoleAssignmentsWithinDataScope(tenantContext, "", actor, "identity.access.reverse_index")
 	if err != nil {
 		return identitymodel.IdentityAccessReverseIndex{}, err
 	}
-	return identityprojection.IdentityBuildAccessReverseIndex(roles, scoped.PublishedRoleDefinitions(workspaceContext), assignments), nil
+	return identityprojection.IdentityBuildAccessReverseIndex(roles, scoped.PublishedRoleDefinitions(tenantContext), assignments), nil
 }
 
 func (s *IdentityEffectiveAccessApplicationService) GovernanceReports(ctx context.Context, actor identitymodel.Principal) (identitymodel.IdentityGovernanceReports, error) {
-	scoped, workspaceContext, err := s.governanceScope(ctx, actor, "identity.access.reports")
+	scoped, tenantContext, err := s.governanceScope(ctx, actor, "identity.access.reports")
 	if err != nil {
 		return identitymodel.IdentityGovernanceReports{}, err
 	}
-	roles, err := scoped.ListRoles(workspaceContext)
+	roles, err := scoped.ListRoles(tenantContext)
 	if err != nil {
 		return identitymodel.IdentityGovernanceReports{}, err
 	}
-	assignments, err := scoped.ListUserRoleAssignmentsWithinDataScope(workspaceContext, "", actor, "identity.access.reports")
+	assignments, err := scoped.ListUserRoleAssignmentsWithinDataScope(tenantContext, "", actor, "identity.access.reports")
 	if err != nil {
 		return identitymodel.IdentityGovernanceReports{}, err
 	}
@@ -57,22 +57,22 @@ func (s *IdentityEffectiveAccessApplicationService) GovernanceReports(ctx contex
 	for _, permission := range permissions {
 		permissionList = append(permissionList, permission)
 	}
-	return identityprojection.IdentityBuildGovernanceReports(time.Now(), permissionList, roles, scoped.PublishedRoleDefinitions(workspaceContext), assignments), nil
+	return identityprojection.IdentityBuildGovernanceReports(time.Now(), permissionList, roles, scoped.PublishedRoleDefinitions(tenantContext), assignments), nil
 }
 
 func (s *IdentityEffectiveAccessApplicationService) PreviewRoleChange(ctx context.Context, request identitymodel.IdentityRoleChangeImpactRequest, actor identitymodel.Principal) (identitymodel.IdentityRoleChangeImpact, error) {
-	scoped, workspaceContext, err := s.governanceScope(ctx, actor, identitycontract.IdentityActionRolesImpactPreview)
+	scoped, tenantContext, err := s.governanceScope(ctx, actor, identitycontract.IdentityActionRolesImpactPreview)
 	if err != nil {
 		return identitymodel.IdentityRoleChangeImpact{}, err
 	}
 	if s.dependencies.Actions == nil {
 		return identitymodel.IdentityRoleChangeImpact{}, internalError("preview identity role change", nil)
 	}
-	roles, err := scoped.ListRoles(workspaceContext)
+	roles, err := scoped.ListRoles(tenantContext)
 	if err != nil {
 		return identitymodel.IdentityRoleChangeImpact{}, err
 	}
-	assignments, err := scoped.ListUserRoleAssignmentsWithinDataScope(workspaceContext, "", actor, identitycontract.IdentityActionRolesImpactPreview)
+	assignments, err := scoped.ListUserRoleAssignmentsWithinDataScope(tenantContext, "", actor, identitycontract.IdentityActionRolesImpactPreview)
 	if err != nil {
 		return identitymodel.IdentityRoleChangeImpact{}, err
 	}
@@ -90,7 +90,7 @@ func (s *IdentityEffectiveAccessApplicationService) PreviewRoleChange(ctx contex
 	if projectionRole.RoleID == "" {
 		return identitymodel.IdentityRoleChangeImpact{}, &apperror.AppError{Kind: apperror.KindNotFound, Code: "backend.identity.role_not_found"}
 	}
-	current, _ := scoped.PublishedRoleDefinition(workspaceContext, roleKey)
+	current, _ := scoped.PublishedRoleDefinition(tenantContext, roleKey)
 	request.RoleKey = roleKey
 	return identityprojection.IdentityPreviewRoleChange(request, current, projectionRole, assignments, scopedEffectiveAccessObjects(s.dependencies.Objects), append([]definitionmodel.ActionSchema(nil), s.dependencies.Actions()...)), nil
 }
@@ -105,11 +105,11 @@ func (s *IdentityEffectiveAccessApplicationService) governanceScope(ctx context.
 	if s == nil || s.dependencies.Identity == nil || s.dependencies.Objects == nil {
 		return nil, nil, internalError("read identity access governance", nil)
 	}
-	scoped, err := s.dependencies.Identity.ForWorkspace(actor.WorkspaceID)
+	scoped, err := s.dependencies.Identity.ForTenant(actor.TenantID)
 	if err != nil {
 		return nil, nil, err
 	}
-	return scoped, requestcontext.WithWorkspaceID(ctx, actor.WorkspaceID), nil
+	return scoped, requestcontext.WithTenantID(ctx, actor.TenantID), nil
 }
 
 type IdentityEffectiveAccessApplicationService struct {
@@ -137,7 +137,7 @@ func (s *IdentityEffectiveAccessApplicationService) SnapshotForRole(ctx context.
 // from its published service Role. It deliberately avoids every user,
 // credential, external-account and session repository.
 func (s *IdentityEffectiveAccessApplicationService) SnapshotWorkflowWorkload(_ context.Context, principal identitymodel.Principal) (identitymodel.IdentityEffectiveAccessSnapshot, error) {
-	if s == nil || s.dependencies.Objects == nil || !principal.Known || principal.UserID == "" || principal.WorkspaceID == "" ||
+	if s == nil || s.dependencies.Objects == nil || !principal.Known || principal.UserID == "" || principal.TenantID == "" ||
 		principal.Role.Audience != identitymodel.IdentityRoleAudienceService || principal.Role.AssignmentMode != identitymodel.IdentityRoleAssignmentSystemManaged {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, internalError("build workflow workload access snapshot", nil)
 	}
@@ -159,14 +159,14 @@ func (s *IdentityEffectiveAccessApplicationService) snapshot(ctx context.Context
 	if s == nil || s.dependencies.Identity == nil || s.dependencies.Objects == nil {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, internalError("build effective access snapshot", nil)
 	}
-	scoped, err := s.dependencies.Identity.ForWorkspace(actor.WorkspaceID)
+	scoped, err := s.dependencies.Identity.ForTenant(actor.TenantID)
 	if err != nil {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, err
 	}
-	workspaceContext := requestcontext.WithWorkspaceID(ctx, actor.WorkspaceID)
+	tenantContext := requestcontext.WithTenantID(ctx, actor.TenantID)
 	userID = strings.TrimSpace(userID)
 	if userID != strings.TrimSpace(actor.UserID) {
-		if _, found, scopeErr := scoped.UserByIDWithinDataScope(workspaceContext, userID, actor, permission); scopeErr != nil {
+		if _, found, scopeErr := scoped.UserByIDWithinDataScope(tenantContext, userID, actor, permission); scopeErr != nil {
 			return identitymodel.IdentityEffectiveAccessSnapshot{}, scopeErr
 		} else if !found {
 			return identitymodel.IdentityEffectiveAccessSnapshot{}, &apperror.AppError{Kind: apperror.KindNotFound, Code: "backend.identity.user_not_found"}
@@ -174,25 +174,25 @@ func (s *IdentityEffectiveAccessApplicationService) snapshot(ctx context.Context
 	}
 	var principal identitymodel.Principal
 	if roleKey != "" {
-		principal, err = scoped.ResolvePrincipalForRole(workspaceContext, userID, roleKey)
+		principal, err = scoped.ResolvePrincipalForRole(tenantContext, userID, roleKey)
 	} else {
-		principal, err = scoped.ResolvePrincipal(workspaceContext, userID)
+		principal, err = scoped.ResolvePrincipal(tenantContext, userID)
 	}
 	if err != nil {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, err
 	}
-	assignments, err := scoped.ResolveEffectiveRoleAssignments(workspaceContext, principal.UserID)
+	assignments, err := scoped.ResolveEffectiveRoleAssignments(tenantContext, principal.UserID)
 	if err != nil {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, err
 	}
-	roles, err := scoped.ListRoles(workspaceContext)
+	roles, err := scoped.ListRoles(tenantContext)
 	if err != nil {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, err
 	}
-	return s.snapshotFromPrincipalContext(workspaceContext, scoped, principal, assignments, roles, roleKey)
+	return s.snapshotFromPrincipalContext(tenantContext, scoped, principal, assignments, roles, roleKey)
 }
 
-func (s *IdentityEffectiveAccessApplicationService) snapshotFromPrincipalContext(workspaceContext context.Context, scoped *IdentityApplicationService, principal identitymodel.Principal, assignments []identitymodel.IdentityUserRoleAssignment, roles []identitymodel.IdentityRole, roleKey string) (identitymodel.IdentityEffectiveAccessSnapshot, error) {
+func (s *IdentityEffectiveAccessApplicationService) snapshotFromPrincipalContext(tenantContext context.Context, scoped *IdentityApplicationService, principal identitymodel.Principal, assignments []identitymodel.IdentityUserRoleAssignment, roles []identitymodel.IdentityRole, roleKey string) (identitymodel.IdentityEffectiveAccessSnapshot, error) {
 	if roleKey != "" {
 		selected := make(map[string]bool)
 		for _, role := range roles {
@@ -208,18 +208,18 @@ func (s *IdentityEffectiveAccessApplicationService) snapshotFromPrincipalContext
 		}
 		assignments = filtered
 	}
-	menus, err := scoped.ListMenus(workspaceContext)
+	menus, err := scoped.ListMenus(tenantContext)
 	if err != nil {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, err
 	}
-	roleMenus, err := scoped.ListRoleMenuAssignments(workspaceContext, "")
+	roleMenus, err := scoped.ListRoleMenuAssignments(tenantContext, "")
 	if err != nil {
 		return identitymodel.IdentityEffectiveAccessSnapshot{}, err
 	}
 	return identityprojection.IdentityBuildEffectiveAccessSnapshot(identityprojection.IdentityEffectiveAccessProjectionInput{
 		Principal: principal, Assignments: assignments, ProjectionRoles: roles,
-		RoleDefinitions: scoped.PublishedRoleDefinitions(workspaceContext), PermissionSets: scoped.PublishedPermissionSets(workspaceContext),
-		PermissionSetGroups: scoped.PublishedPermissionSetGroups(workspaceContext), Menus: menus, RoleMenus: roleMenus,
+		RoleDefinitions: scoped.PublishedRoleDefinitions(tenantContext), PermissionSets: scoped.PublishedPermissionSets(tenantContext),
+		PermissionSetGroups: scoped.PublishedPermissionSetGroups(tenantContext), Menus: menus, RoleMenus: roleMenus,
 		Objects: scopedEffectiveAccessObjects(s.dependencies.Objects),
 		FieldDecision: func(role identitymodel.RoleSchema, object definitionmodel.ObjectSchema, field definitionmodel.FieldSchema) (bool, bool, bool, bool) {
 			return identitycontract.IdentityCanReadObjectField(role, object, field),
@@ -235,11 +235,11 @@ func (s *IdentityEffectiveAccessApplicationService) Explain(ctx context.Context,
 	if err != nil {
 		return identitymodel.IdentityAccessExplainResult{}, err
 	}
-	scoped, err := s.dependencies.Identity.ForWorkspace(actor.WorkspaceID)
+	scoped, err := s.dependencies.Identity.ForTenant(actor.TenantID)
 	if err != nil {
 		return identitymodel.IdentityAccessExplainResult{}, err
 	}
-	principal, err := scoped.ResolvePrincipal(requestcontext.WithWorkspaceID(ctx, actor.WorkspaceID), request.UserID)
+	principal, err := scoped.ResolvePrincipal(requestcontext.WithTenantID(ctx, actor.TenantID), request.UserID)
 	if err != nil {
 		return identitymodel.IdentityAccessExplainResult{}, err
 	}

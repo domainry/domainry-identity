@@ -203,7 +203,7 @@ func TestIdentityMonitoringProviderDelegatesValidatedTraceDetail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
 	resolved, err := provider.ResolveTraceDetail(t.Context(), request, principal)
 	if err != nil || resolved.OwnerExecutionID != request.OwnerExecutionID {
 		t.Fatalf("detail=%+v err=%v", resolved, err)

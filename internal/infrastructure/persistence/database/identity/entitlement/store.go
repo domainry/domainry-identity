@@ -57,30 +57,30 @@ func New(backend Backend, now func() string, scopedWriter ...ScopedAssignmentWri
 	return store
 }
 
-func (s Store) GetReceipt(ctx context.Context, workspaceID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	workspaceID, err := workspaceIdentifier(workspaceID)
+func (s Store) GetReceipt(ctx context.Context, tenantID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	tenantID, err := tenantIdentifier(tenantID)
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
 	if !s.backend.OperationsPersistenceBound() {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, fmt.Errorf("identity shared Operations persistence is not bound")
 	}
-	return s.loadReceipt(ctx, s.backend.DB(), workspaceID, strings.TrimSpace(idempotencyKey))
+	return s.loadReceipt(ctx, s.backend.DB(), tenantID, strings.TrimSpace(idempotencyKey))
 }
 
-func (s Store) GetReceiptWithinDataScope(ctx context.Context, workspaceID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	workspaceID, err := workspaceIdentifier(workspaceID)
+func (s Store) GetReceiptWithinDataScope(ctx context.Context, tenantID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	tenantID, err := tenantIdentifier(tenantID)
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
 	if !s.backend.OperationsPersistenceBound() {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, fmt.Errorf("identity shared Operations persistence is not bound")
 	}
-	receipt, found, err := s.loadReceipt(ctx, s.backend.DB(), workspaceID, strings.TrimSpace(idempotencyKey))
+	receipt, found, err := s.loadReceipt(ctx, s.backend.DB(), tenantID, strings.TrimSpace(idempotencyKey))
 	if err != nil || !found {
 		return receipt, found, err
 	}
-	allowed, err := s.receiptTargetsWithinDataScope(ctx, s.backend.DB(), workspaceID, receipt, scope)
+	allowed, err := s.receiptTargetsWithinDataScope(ctx, s.backend.DB(), tenantID, receipt, scope)
 	if err != nil || !allowed {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
@@ -97,11 +97,11 @@ func (s Store) ApplyWithinDataScope(ctx context.Context, mutation identitymodel.
 }
 
 func (s Store) apply(ctx context.Context, mutation identitymodel.IdentityEntitlementBatchMutation, scope identitymodel.IdentityDataScopeFilter, enforceScope bool) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	workspaceID, err := workspaceIdentifier(mutation.WorkspaceID)
+	tenantID, err := tenantIdentifier(mutation.TenantID)
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
-	mutation.WorkspaceID = workspaceID
+	mutation.TenantID = tenantID
 	mutation.ActorID = strings.TrimSpace(mutation.ActorID)
 	mutation.IdempotencyKey = strings.TrimSpace(mutation.IdempotencyKey)
 	mutation.RequestFingerprint = strings.TrimSpace(mutation.RequestFingerprint)
@@ -116,14 +116,14 @@ func (s Store) apply(ctx context.Context, mutation identitymodel.IdentityEntitle
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
 	defer tx.Rollback()
-	if receipt, found, loadErr := s.loadReceipt(ctx, tx, workspaceID, mutation.IdempotencyKey); loadErr != nil {
+	if receipt, found, loadErr := s.loadReceipt(ctx, tx, tenantID, mutation.IdempotencyKey); loadErr != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, loadErr
 	} else if found {
 		if receipt.RequestFingerprint != mutation.RequestFingerprint {
 			return identitymodel.IdentityEntitlementBatchReceipt{}, false, &apperror.AppError{Kind: apperror.KindConflict, Code: "backend.idempotency_key_reused"}
 		}
 		if enforceScope {
-			allowed, scopeErr := s.receiptTargetsWithinDataScope(ctx, tx, workspaceID, receipt, scope)
+			allowed, scopeErr := s.receiptTargetsWithinDataScope(ctx, tx, tenantID, receipt, scope)
 			if scopeErr != nil || !allowed {
 				return identitymodel.IdentityEntitlementBatchReceipt{}, false, scopeErr
 			}
@@ -136,21 +136,21 @@ func (s Store) apply(ctx context.Context, mutation identitymodel.IdentityEntitle
 			return identitymodel.IdentityEntitlementBatchReceipt{}, false, fmt.Errorf("scoped identity role assignment writer is unavailable")
 		}
 		for _, assignment := range mutation.Assignments {
-			allowed, writeErr := s.writeScopedAssignment(ctx, tx, workspaceID, assignment, scope)
+			allowed, writeErr := s.writeScopedAssignment(ctx, tx, tenantID, assignment, scope)
 			if writeErr != nil || !allowed {
 				return identitymodel.IdentityEntitlementBatchReceipt{}, false, writeErr
 			}
 		}
-	} else if err := roleassignmentpersistence.New(s.backend, s.now).UpsertBatch(ctx, tx, workspaceID, mutation.Assignments); err != nil {
+	} else if err := roleassignmentpersistence.New(s.backend, s.now).UpsertBatch(ctx, tx, tenantID, mutation.Assignments); err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
-	operationID, err := entityid.Derive("op", "identity.entitlement-batch", workspaceID, mutation.IdempotencyKey)
+	operationID, err := entityid.Derive("op", "identity.entitlement-batch", tenantID, mutation.IdempotencyKey)
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
 	receipt := identitymodel.IdentityEntitlementBatchReceipt{
 		OperationID:        operationID,
-		WorkspaceID:        workspaceID,
+		TenantID:           tenantID,
 		ActorID:            mutation.ActorID,
 		IdempotencyKey:     mutation.IdempotencyKey,
 		RequestFingerprint: mutation.RequestFingerprint,
@@ -164,7 +164,7 @@ func (s Store) apply(ctx context.Context, mutation identitymodel.IdentityEntitle
 	}
 	relatedIDsJSON, _ := json.Marshal(entitlementRelatedIDs(receipt.Items))
 	if err := operationreceipt.InsertSucceeded(ctx, tx, s.backend.SQLRenderer(), operationreceipt.Succeeded{
-		OperationID: receipt.OperationID, WorkspaceID: workspaceID, Owner: entitlementOperationOwner, Kind: entitlementOperationKind,
+		OperationID: receipt.OperationID, TenantID: tenantID, Owner: entitlementOperationOwner, Kind: entitlementOperationKind,
 		ActionKey: "identity.entitlements.batch", ResourceType: "identity_entitlement_batch", ResourceID: receipt.OperationID,
 		IdempotencyKey: receipt.IdempotencyKey, RequestFingerprint: receipt.RequestFingerprint, RequestedBy: receipt.ActorID,
 		Reason: "apply identity entitlement batch", ResultJSON: resultJSON, RelatedIDsJSON: relatedIDsJSON, CompletedAt: receipt.CreatedAt,
@@ -177,7 +177,7 @@ func (s Store) apply(ctx context.Context, mutation identitymodel.IdentityEntitle
 	return receipt, true, nil
 }
 
-func (s Store) receiptTargetsWithinDataScope(ctx context.Context, queryer identityEntitlementReceiptQueryer, workspaceID string, receipt identitymodel.IdentityEntitlementBatchReceipt, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func (s Store) receiptTargetsWithinDataScope(ctx context.Context, queryer identityEntitlementReceiptQueryer, tenantID string, receipt identitymodel.IdentityEntitlementBatchReceipt, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	seen := make(map[string]struct{}, len(receipt.Items))
 	for _, item := range receipt.Items {
 		userID := strings.TrimSpace(item.UserID)
@@ -192,7 +192,7 @@ func (s Store) receiptTargetsWithinDataScope(ctx context.Context, queryer identi
 		if !scope.Unrestricted {
 			predicates = append(predicates, identitydatascope.UserPredicate(scope, query.Column("user_id"), query.Column("org_id")))
 		}
-		statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).
+		statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).
 			Columns("user_id").Where(query.And(predicates...)).Build()
 		if err != nil {
 			return false, fmt.Errorf("build scoped entitlement receipt target: %w", err)
@@ -207,8 +207,8 @@ func (s Store) receiptTargetsWithinDataScope(ctx context.Context, queryer identi
 	return true, nil
 }
 
-func (s Store) loadReceipt(ctx context.Context, queryer identityEntitlementReceiptQueryer, workspaceID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	operation, found, err := operationreceipt.Load(ctx, queryer, s.backend.SQLRenderer(), workspaceID, entitlementOperationOwner, entitlementOperationKind, idempotencyKey)
+func (s Store) loadReceipt(ctx context.Context, queryer identityEntitlementReceiptQueryer, tenantID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	operation, found, err := operationreceipt.Load(ctx, queryer, s.backend.SQLRenderer(), tenantID, entitlementOperationOwner, entitlementOperationKind, idempotencyKey)
 	if err != nil || !found {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, found, err
 	}
@@ -216,7 +216,7 @@ func (s Store) loadReceipt(ctx context.Context, queryer identityEntitlementRecei
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
-	if receipt.OperationID != operation.OperationID || receipt.WorkspaceID != workspaceID || receipt.IdempotencyKey != idempotencyKey || receipt.ActorID != operation.RequestedBy {
+	if receipt.OperationID != operation.OperationID || receipt.TenantID != tenantID || receipt.IdempotencyKey != idempotencyKey || receipt.ActorID != operation.RequestedBy {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, fmt.Errorf("identity shared entitlement operation scope mismatch")
 	}
 	receipt.RequestFingerprint = operation.RequestFingerprint
@@ -241,10 +241,10 @@ func entitlementRelatedIDs(items []identitymodel.IdentityEntitlementBatchItem) [
 	return result
 }
 
-func workspaceIdentifier(value string) (string, error) {
-	workspace, err := identitymodel.NewWorkspaceID(value)
+func tenantIdentifier(value string) (string, error) {
+	tenant, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String(), nil
+	return tenant.String(), nil
 }

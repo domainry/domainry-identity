@@ -99,7 +99,7 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
 			return
 		}
-		request.WorkspaceID = ""
+		request.TenantID = ""
 		session, err := binding.Authentication().RefreshSession(r.Context(), request)
 		if err != nil {
 			support.writeServiceError(w, r, err)
@@ -116,7 +116,7 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
 			return
 		}
-		request.WorkspaceID = ""
+		request.TenantID = ""
 		if err := binding.Authentication().LogoutSession(r.Context(), request); err != nil {
 			support.writeServiceError(w, r, err)
 			return
@@ -167,20 +167,20 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		// static credential authenticates that exact audience; the caller's
 		// short-lived token remains in the JSON body and is never confused with
 		// the verifier credential.
-		scope := identitysdk.ApplicationScope{WorkspaceID: identitysdk.WorkspaceID(strings.TrimSpace(r.Header.Get("X-Domainry-Workspace-ID"))), ApplicationKey: request.Audience}
-		if scope.WorkspaceID == "" {
-			scope.WorkspaceID = identitysdk.WorkspaceID(strings.TrimSpace(r.Header.Get("X-Domainry-Identity-Workspace-ID")))
+		scope := identitysdk.ApplicationScope{TenantID: identitysdk.TenantID(strings.TrimSpace(r.Header.Get("X-Domainry-Tenant-ID"))), ApplicationKey: request.Audience}
+		if scope.TenantID == "" {
+			scope.TenantID = identitysdk.TenantID(strings.TrimSpace(r.Header.Get("X-Domainry-Identity-Tenant-ID")))
 		}
 		if credentials == nil {
 			support.writeError(w, r, http.StatusUnauthorized, "identity.application_service_verifier_invalid")
 			return
 		}
 		decision := credentials.Authorize(r.Header.Get("Authorization"), scope)
-		if scope.WorkspaceID == "" {
+		if scope.TenantID == "" {
 			// A global resource application binding has no request-independent
-			// Workspace to put in this header. Its static credential is unique
+			// Tenant to put in this header. Its static credential is unique
 			// across the registry and therefore resolves the exact resource
-			// Workspace without trusting an unverified caller-supplied scope.
+			// Tenant without trusting an unverified caller-supplied scope.
 			decision = credentials.AuthorizeAudience(r.Header.Get("Authorization"), request.Audience)
 		}
 		writeApplicationCredentialRateLimit(w, decision)
@@ -202,11 +202,11 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeServiceError(w, r, err)
 			return
 		}
-		if principal.Audience != decision.ApplicationKey || !decision.Global && principal.Application.WorkspaceID != decision.WorkspaceID {
+		if principal.Audience != decision.ApplicationKey || !decision.Global && principal.Application.TenantID != decision.TenantID {
 			support.writeError(w, r, http.StatusUnauthorized, "identity.application_service_verifier_scope_mismatch")
 			return
 		}
-		if !credentials.Active(identitysdk.ApplicationScope{WorkspaceID: principal.Application.WorkspaceID, ApplicationKey: principal.Application.ApplicationKey}, principal.CredentialID) {
+		if !credentials.Active(identitysdk.ApplicationScope{TenantID: principal.Application.TenantID, ApplicationKey: principal.Application.ApplicationKey}, principal.CredentialID) {
 			support.writeError(w, r, http.StatusUnauthorized, "identity.application_service_credential_rotated")
 			return
 		}
@@ -458,7 +458,7 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 
 func catalogApplicationScope(r *http.Request) identitysdk.ApplicationScope {
 	return identitysdk.ApplicationScope{
-		WorkspaceID:    identitysdk.WorkspaceID(strings.TrimSpace(r.Header.Get("X-Domainry-Workspace-ID"))),
+		TenantID:       identitysdk.TenantID(strings.TrimSpace(r.Header.Get("X-Domainry-Tenant-ID"))),
 		ApplicationKey: identitysdk.ApplicationKey(strings.TrimSpace(r.Header.Get("X-Domainry-Application-Key"))),
 	}
 }

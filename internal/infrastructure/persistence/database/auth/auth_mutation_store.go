@@ -22,13 +22,13 @@ const (
 	authMutationOperationKind  = "identity.auth_mutation"
 )
 
-func (s AuthStore) TryBeginAuthMutation(ctx context.Context, workspaceID string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) TryBeginAuthMutation(ctx context.Context, tenantID string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return authmodel.AuthMutationClaimResult{}, err
 	}
-	if strings.TrimSpace(request.Receipt.WorkspaceID) != workspaceID {
-		return authmodel.AuthMutationClaimResult{}, errors.New("auth mutation workspace does not match repository workspace")
+	if strings.TrimSpace(request.Receipt.TenantID) != tenantID {
+		return authmodel.AuthMutationClaimResult{}, errors.New("auth mutation tenant does not match repository tenant")
 	}
 	if !s.store.OperationsPersistenceBound() {
 		return authmodel.AuthMutationClaimResult{}, errors.New("identity shared Operations persistence is not bound")
@@ -41,7 +41,7 @@ func (s AuthStore) TryBeginAuthMutation(ctx context.Context, workspaceID string,
 		request.LeaseTTL = 30 * time.Second
 	}
 	receipt := request.Receipt
-	receipt.WorkspaceID = workspaceID
+	receipt.TenantID = tenantID
 	receipt.UseCase, receipt.TargetID, receipt.IdempotencyKey = strings.TrimSpace(receipt.UseCase), strings.TrimSpace(receipt.TargetID), strings.TrimSpace(receipt.IdempotencyKey)
 	receipt.ActorID = strings.TrimSpace(receipt.ActorID)
 	if receipt.UseCase == "" || receipt.TargetID == "" || receipt.IdempotencyKey == "" || receipt.ActorID == "" {
@@ -54,7 +54,7 @@ func (s AuthStore) TryBeginAuthMutation(ctx context.Context, workspaceID string,
 	relatedIDsJSON, _ := json.Marshal([]string{receipt.TargetID})
 	insertErr := operationreceipt.InsertStarted(ctx, s.db, s.store.SQLRenderer(), operationreceipt.Started{
 		Leased: operationreceipt.Leased{
-			OperationID: receipt.ID, WorkspaceID: workspaceID, ActionKey: receipt.UseCase, ResourceType: "identity_user", ResourceID: receipt.TargetID,
+			OperationID: receipt.ID, TenantID: tenantID, ActionKey: receipt.UseCase, ResourceType: "identity_user", ResourceID: receipt.TargetID,
 			IdempotencyKey: receipt.IdempotencyKey, RequestFingerprint: receipt.RequestFingerprint, RequestedBy: receipt.ActorID,
 			LeaseOwner: receipt.LeaseOwner, LeaseExpiresAt: receipt.LeaseExpiresAt, FencingToken: receipt.FencingToken,
 			CreatedAt: receipt.CreatedAt, UpdatedAt: receipt.UpdatedAt,
@@ -62,7 +62,7 @@ func (s AuthStore) TryBeginAuthMutation(ctx context.Context, workspaceID string,
 		Owner: authMutationOperationOwner, Kind: authMutationOperationKind, Reason: "execute identity auth mutation", RelatedIDsJSON: relatedIDsJSON,
 	})
 	if insertErr == nil {
-		s.observeAuthMutation(receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeAcquired)
+		s.observeAuthMutation(receipt.TenantID, receipt.UseCase, idempotency.OutcomeAcquired)
 		return authmodel.AuthMutationClaimResult{Decision: idempotency.DecisionAcquired, Receipt: receipt}, nil
 	}
 	current, found, err := s.findAuthMutation(ctx, receipt)
@@ -74,11 +74,11 @@ func (s AuthStore) TryBeginAuthMutation(ctx context.Context, workspaceID string,
 	}
 	decision := idempotency.Classify(idempotency.ReceiptState{Status: idempotency.Status(current.Status), Fingerprint: current.RequestFingerprint, Lease: authMutationLease(current)}, receipt.RequestFingerprint, now)
 	if decision != idempotency.DecisionAcquired {
-		s.observeAuthMutation(receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeForDecision(decision, false))
+		s.observeAuthMutation(receipt.TenantID, receipt.UseCase, idempotency.OutcomeForDecision(decision, false))
 		return authmodel.AuthMutationClaimResult{Decision: decision, Receipt: current}, nil
 	}
 	reclaimed, err := operationreceipt.ReclaimStarted(ctx, s.db, s.store.SQLRenderer(), operationreceipt.Reclaim{
-		WorkspaceID: workspaceID, OperationID: receipt.ID, RequestFingerprint: receipt.RequestFingerprint,
+		TenantID: tenantID, OperationID: receipt.ID, RequestFingerprint: receipt.RequestFingerprint,
 		LeaseOwner: receipt.LeaseOwner, LeaseExpiresAt: receipt.LeaseExpiresAt, ExpectedToken: current.FencingToken,
 		ExpiredAt: now.Format(time.RFC3339Nano), UpdatedAt: receipt.UpdatedAt,
 	})
@@ -93,15 +93,15 @@ func (s AuthStore) TryBeginAuthMutation(ctx context.Context, workspaceID string,
 		return authmodel.AuthMutationClaimResult{}, sql.ErrNoRows
 	}
 	if reclaimed {
-		s.observeAuthMutation(receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeReclaimed)
+		s.observeAuthMutation(receipt.TenantID, receipt.UseCase, idempotency.OutcomeReclaimed)
 		return authmodel.AuthMutationClaimResult{Decision: idempotency.DecisionAcquired, Receipt: current}, nil
 	}
-	s.observeAuthMutation(receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeInProgress)
+	s.observeAuthMutation(receipt.TenantID, receipt.UseCase, idempotency.OutcomeInProgress)
 	return authmodel.AuthMutationClaimResult{Decision: idempotency.DecisionInProgress, Receipt: current}, nil
 }
 
-func (s AuthStore) CompleteAuthMutation(ctx context.Context, workspaceID string, completion authmodel.AuthMutationCompletion) (authmodel.AuthMutationReceipt, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) CompleteAuthMutation(ctx context.Context, tenantID string, completion authmodel.AuthMutationCompletion) (authmodel.AuthMutationReceipt, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return authmodel.AuthMutationReceipt{}, err
 	}
@@ -125,7 +125,7 @@ func (s AuthStore) CompleteAuthMutation(ctx context.Context, workspaceID string,
 		return authmodel.AuthMutationReceipt{}, err
 	}
 	completed, err := operationreceipt.CompleteLeased(ctx, s.db, s.store.SQLRenderer(), operationreceipt.Completion{
-		WorkspaceID: workspaceID, OperationID: completion.ReceiptID, LeaseOwner: strings.TrimSpace(completion.LeaseOwner),
+		TenantID: tenantID, OperationID: completion.ReceiptID, LeaseOwner: strings.TrimSpace(completion.LeaseOwner),
 		FencingToken: completion.FencingToken, Status: operationStatus, ResultJSON: resultJSON,
 		ErrorCode: strings.TrimSpace(completion.ErrorCode), ExpiresAt: completion.ExpiresAt.UTC().Format(time.RFC3339Nano),
 		CompletedAt: now.Format(time.RFC3339Nano),
@@ -134,22 +134,22 @@ func (s AuthStore) CompleteAuthMutation(ctx context.Context, workspaceID string,
 		return authmodel.AuthMutationReceipt{}, err
 	}
 	if !completed {
-		if receipt, loadErr := s.findAuthMutationByID(ctx, workspaceID, completion.ReceiptID); loadErr == nil {
-			s.observeAuthMutation(receipt.WorkspaceID, receipt.UseCase, idempotency.OutcomeLeaseLost)
+		if receipt, loadErr := s.findAuthMutationByID(ctx, tenantID, completion.ReceiptID); loadErr == nil {
+			s.observeAuthMutation(receipt.TenantID, receipt.UseCase, idempotency.OutcomeLeaseLost)
 		}
 		return authmodel.AuthMutationReceipt{}, mutation.MutationConflict("auth_mutation", completion.ReceiptID, mutation.MutationConflictLeaseLost, nil)
 	}
-	return s.findAuthMutationByID(ctx, workspaceID, completion.ReceiptID)
+	return s.findAuthMutationByID(ctx, tenantID, completion.ReceiptID)
 }
 
-func (s AuthStore) observeAuthMutation(workspaceID, scope string, outcome idempotency.Outcome) {
+func (s AuthStore) observeAuthMutation(tenantID, scope string, outcome idempotency.Outcome) {
 	if s.metrics != nil {
-		s.metrics.Observe(workspaceID, scope, outcome)
+		s.metrics.Observe(tenantID, scope, outcome)
 	}
 }
 
 func (s AuthStore) findAuthMutation(ctx context.Context, scope authmodel.AuthMutationReceipt) (authmodel.AuthMutationReceipt, bool, error) {
-	operation, found, err := operationreceipt.LoadLeasedByKey(ctx, s.db, s.store.SQLRenderer(), scope.WorkspaceID, authMutationOperationOwner, authMutationOperationKind, scope.IdempotencyKey)
+	operation, found, err := operationreceipt.LoadLeasedByKey(ctx, s.db, s.store.SQLRenderer(), scope.TenantID, authMutationOperationOwner, authMutationOperationKind, scope.IdempotencyKey)
 	if err != nil || !found {
 		return authmodel.AuthMutationReceipt{}, found, err
 	}
@@ -157,8 +157,8 @@ func (s AuthStore) findAuthMutation(ctx context.Context, scope authmodel.AuthMut
 	return receipt, err == nil, err
 }
 
-func (s AuthStore) findAuthMutationByID(ctx context.Context, workspaceID, id string) (authmodel.AuthMutationReceipt, error) {
-	operation, found, err := operationreceipt.LoadLeasedByID(ctx, s.db, s.store.SQLRenderer(), workspaceID, authMutationOperationOwner, authMutationOperationKind, id)
+func (s AuthStore) findAuthMutationByID(ctx context.Context, tenantID, id string) (authmodel.AuthMutationReceipt, error) {
+	operation, found, err := operationreceipt.LoadLeasedByID(ctx, s.db, s.store.SQLRenderer(), tenantID, authMutationOperationOwner, authMutationOperationKind, id)
 	if err != nil || !found {
 		if err == nil {
 			err = sql.ErrNoRows
@@ -170,7 +170,7 @@ func (s AuthStore) findAuthMutationByID(ctx context.Context, workspaceID, id str
 
 func authMutationReceiptColumns() []string {
 	return []string{
-		"id", "operation_id", "workspace_id", "action_key", "resource_type", "resource_id", "idempotency_key", "request_fingerprint",
+		"id", "operation_id", "tenant_id", "action_key", "resource_type", "resource_id", "idempotency_key", "request_fingerprint",
 		"requested_by", "status", "result_json", "lease_owner", "lease_expires_at", "fencing_token", "error_code",
 		"expires_at", "created_at", "updated_at",
 	}
@@ -182,7 +182,7 @@ func authMutationReceipt(operation operationreceipt.Leased) (authmodel.AuthMutat
 		return authmodel.AuthMutationReceipt{}, err
 	}
 	return authmodel.AuthMutationReceipt{
-		ID: operation.OperationID, WorkspaceID: operation.WorkspaceID, UseCase: operation.ActionKey, TargetID: operation.ResourceID,
+		ID: operation.OperationID, TenantID: operation.TenantID, UseCase: operation.ActionKey, TargetID: operation.ResourceID,
 		IdempotencyKey: operation.IdempotencyKey, RequestFingerprint: operation.RequestFingerprint, Status: string(status),
 		Result: operation.ResultJSON, LeaseOwner: operation.LeaseOwner, LeaseExpiresAt: operation.LeaseExpiresAt,
 		FencingToken: operation.FencingToken, ErrorCode: operation.ErrorCode, ExpiresAt: operation.ExpiresAt,
@@ -191,7 +191,7 @@ func authMutationReceipt(operation operationreceipt.Leased) (authmodel.AuthMutat
 }
 
 func authMutationReceiptID(value authmodel.AuthMutationReceipt) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{strings.TrimSpace(value.WorkspaceID), strings.TrimSpace(value.UseCase), strings.TrimSpace(value.TargetID), strings.TrimSpace(value.IdempotencyKey)}, ":")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{strings.TrimSpace(value.TenantID), strings.TrimSpace(value.UseCase), strings.TrimSpace(value.TargetID), strings.TrimSpace(value.IdempotencyKey)}, ":")))
 	return "auth_mutation:" + hex.EncodeToString(sum[:])[:20]
 }
 

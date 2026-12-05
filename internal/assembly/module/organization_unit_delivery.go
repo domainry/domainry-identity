@@ -70,7 +70,7 @@ func (adapter moduleOrganizationUnitDelivery) provider(ctx context.Context, acce
 	if err != nil {
 		return nil, err
 	}
-	if !adapter.binding.acceptsWorkspace(ctx, claims.WorkspaceID) || claims.Audience != string(adapter.binding.application.ApplicationKey) {
+	if !adapter.binding.acceptsTenant(ctx, claims.TenantID) || claims.Audience != string(adapter.binding.application.ApplicationKey) {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.organization_unit_delivery_application_scope_mismatch"}
 	}
 	binding, ok := adapter.binding.runtime.Binding.(organizationunit.Binding)

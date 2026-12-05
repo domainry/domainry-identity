@@ -18,7 +18,7 @@ import (
 )
 
 type authMutationEdgeRepository struct {
-	workspaceGuardAuthRepository
+	tenantGuardAuthRepository
 	claim          authmodel.AuthMutationClaimResult
 	claimErr       error
 	credential     identitymodel.IdentityCredential
@@ -35,7 +35,7 @@ type authMutationEdgeRepository struct {
 }
 
 type authProjectionSecurityRepository struct {
-	workspaceGuardAuthRepository
+	tenantGuardAuthRepository
 	facts []authmodel.UserProjectionSecurityFact
 	err   error
 }
@@ -102,13 +102,13 @@ func (r *authMutationEdgeRepository) CompleteAuthMutation(_ context.Context, _ s
 }
 
 func authMutationPrincipal() identitymodel.Principal {
-	return identitymodel.Principal{Known: true, WorkspaceID: "workspace-1", UserID: "user-1", RequestID: "request-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll,
+	return identitymodel.Principal{Known: true, TenantID: "tenant-1", UserID: "user-1", RequestID: "request-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll,
 		"auth.reset_password", "auth.providers.setup",
 	)}}
 }
 
 func authAcquiredReceipt(token int64) authmodel.AuthMutationReceipt {
-	return authmodel.AuthMutationReceipt{ID: "receipt-1", WorkspaceID: "workspace-1", UseCase: "auth.change_password", TargetID: "user-1", IdempotencyKey: "key-1", RequestFingerprint: "fingerprint", LeaseOwner: "request-1", FencingToken: token}
+	return authmodel.AuthMutationReceipt{ID: "receipt-1", TenantID: "tenant-1", UseCase: "auth.change_password", TargetID: "user-1", IdempotencyKey: "key-1", RequestFingerprint: "fingerprint", LeaseOwner: "request-1", FencingToken: token}
 }
 
 func TestAuthApplicationConstructionAndPasswordMutationGuards(t *testing.T) {
@@ -127,7 +127,7 @@ func TestAuthApplicationConstructionAndPasswordMutationGuards(t *testing.T) {
 	if _, err := service.ResetPasswordIdempotent(t.Context(), identitymodel.Principal{}, "key", "user", "new", false); apperror.CodeOf(err) != "auth.permission_denied" {
 		t.Fatalf("unknown reset error=%v", err)
 	}
-	if _, err := service.ChangePasswordIdempotent(t.Context(), identitymodel.Principal{Known: true, WorkspaceID: "workspace-1"}, "key", "old", "new"); apperror.CodeOf(err) != "auth.token_required" {
+	if _, err := service.ChangePasswordIdempotent(t.Context(), identitymodel.Principal{Known: true, TenantID: "tenant-1"}, "key", "old", "new"); apperror.CodeOf(err) != "auth.token_required" {
 		t.Fatalf("missing user error=%v", err)
 	}
 	valid := authMutationPrincipal()
@@ -155,10 +155,10 @@ func TestAuthApplicationConstructionAndPasswordMutationGuards(t *testing.T) {
 	if _, err := bare.executePasswordMutation(t.Context(), authMutationPrincipal(), " ", "auth.change_password", authpolicy.AuthPasswordMutationInput{}, func() error { return nil }); apperror.CodeOf(err) != idempotency.ErrorCodeMissingKey {
 		t.Fatalf("missing key error=%v", err)
 	}
-	missingWorkspace := authMutationPrincipal()
-	missingWorkspace.WorkspaceID = ""
-	if _, err := bare.executePasswordMutation(t.Context(), missingWorkspace, "key", "auth.change_password", authpolicy.AuthPasswordMutationInput{}, func() error { return nil }); apperror.CodeOf(err) != "backend.workspace_scope_required" {
-		t.Fatalf("direct workspace error=%v", err)
+	missingTenant := authMutationPrincipal()
+	missingTenant.TenantID = ""
+	if _, err := bare.executePasswordMutation(t.Context(), missingTenant, "key", "auth.change_password", authpolicy.AuthPasswordMutationInput{}, func() error { return nil }); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+		t.Fatalf("direct tenant error=%v", err)
 	}
 	for name, unavailable := range map[string]*AuthApplicationService{
 		"repository": {mutations: repository, pepper: []byte("pepper")},
@@ -176,12 +176,12 @@ func TestAuthApplicationConstructionAndPasswordMutationGuards(t *testing.T) {
 func TestForceLogoutRequiresDedicatedSecurityPermissionAndReplaysStableResult(t *testing.T) {
 	identity, err := identitydomain.NewIdentityDomainService(&authIdentityUserRepository{
 		users: []identitymodel.IdentityUser{{UserID: "target-user", Status: identitymodel.IdentityStatusActive}},
-	}, nil).ForWorkspace("workspace-1")
+	}, nil).ForTenant("tenant-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	principal := identitymodel.Principal{
-		Known: true, WorkspaceID: "workspace-1", UserID: "security-admin", RequestID: "request-1",
+		Known: true, TenantID: "tenant-1", UserID: "security-admin", RequestID: "request-1",
 		Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.users.update")},
 	}
 	repository := &authSessionMutationEdgeRepository{authMutationEdgeRepository: authMutationEdgeRepository{
@@ -223,14 +223,14 @@ func TestForceLogoutRequiresDedicatedSecurityPermissionAndReplaysStableResult(t 
 }
 
 func TestAuthUserProjectionSecurityProfiles(t *testing.T) {
-	unsupported := &AuthApplicationService{repository: &workspaceGuardAuthRepository{}}
-	if _, err := unsupported.UserProjectionSecurityProfiles(t.Context(), "workspace-1", []string{"user-1"}); apperror.CodeOf(err) != "backend.identity.user_projection_security_unavailable" {
+	unsupported := &AuthApplicationService{repository: &tenantGuardAuthRepository{}}
+	if _, err := unsupported.UserProjectionSecurityProfiles(t.Context(), "tenant-1", []string{"user-1"}); apperror.CodeOf(err) != "backend.identity.user_projection_security_unavailable" {
 		t.Fatalf("unsupported repository error=%v", err)
 	}
 
 	repositoryFailure := errors.New("projection security unavailable")
 	failing := &AuthApplicationService{repository: &authProjectionSecurityRepository{err: repositoryFailure}}
-	if _, err := failing.UserProjectionSecurityProfiles(t.Context(), "workspace-1", []string{"user-1"}); !errors.Is(err, repositoryFailure) {
+	if _, err := failing.UserProjectionSecurityProfiles(t.Context(), "tenant-1", []string{"user-1"}); !errors.Is(err, repositoryFailure) {
 		t.Fatalf("repository error=%v", err)
 	}
 
@@ -244,7 +244,7 @@ func TestAuthUserProjectionSecurityProfiles(t *testing.T) {
 		{UserID: "invalid-lock", LockedUntil: "invalid"},
 	}}
 	service := &AuthApplicationService{repository: repository}
-	profiles, err := service.UserProjectionSecurityProfiles(t.Context(), "workspace-1", []string{"plain", "locked", "last-login", "expired-lock", "invalid-lock"})
+	profiles, err := service.UserProjectionSecurityProfiles(t.Context(), "tenant-1", []string{"plain", "locked", "last-login", "expired-lock", "invalid-lock"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestChangePasswordAndReissueSessionPropagatesForceLogoutFailure(t *testing.
 	}
 	identity, err := identitydomain.NewIdentityDomainService(&authIdentityUserRepository{
 		users: []identitymodel.IdentityUser{{UserID: "user-1", Status: identitymodel.IdentityStatusActive}},
-	}, nil).ForWorkspace("workspace-1")
+	}, nil).ForTenant("tenant-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestChangePasswordAndReissueSessionPropagatesForceLogoutFailure(t *testing.
 func TestChangePasswordAndReissueSessionRemainingFailures(t *testing.T) {
 	identity, err := identitydomain.NewIdentityDomainService(&authIdentityUserRepository{
 		users: []identitymodel.IdentityUser{{UserID: "user-1", Status: identitymodel.IdentityStatusDisabled}},
-	}, nil).ForWorkspace("workspace-1")
+	}, nil).ForTenant("tenant-1")
 	if err != nil {
 		t.Fatal(err)
 	}

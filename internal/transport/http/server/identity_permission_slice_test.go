@@ -33,7 +33,7 @@ func TestStandalonePermissionAPIReturnsOnlyRoleAuthoringChoicesWithRoleEnforceme
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity-permission-slice.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	store, err := database.OpenContext(t.Context(), cfg)
 	if err != nil {
@@ -85,10 +85,10 @@ func TestStandalonePermissionAPIReturnsOnlyRoleAuthoringChoicesWithRoleEnforceme
 	adminUserID := projectedUserIDByEmail(t, store, "admin@example.com")
 	adminRoleID := projectedRoleIDByKey(t, store, "admin")
 	systemAdministratorRoleID := projectedRoleIDByKey(t, store, "system_administrator")
-	if err := repository.RemoveIdentityUserRole(t.Context(), "workspace-primary", adminUserID, adminRoleID); err != nil {
+	if err := repository.RemoveIdentityUserRole(t.Context(), "tenant-primary", adminUserID, adminRoleID); err != nil {
 		t.Fatal(err)
 	}
-	if err := repository.AssignIdentityUserRole(t.Context(), "workspace-primary", identitymodel.IdentityUserRoleAssignment{UserID: adminUserID, RoleID: systemAdministratorRoleID}); err != nil {
+	if err := repository.AssignIdentityUserRole(t.Context(), "tenant-primary", identitymodel.IdentityUserRoleAssignment{UserID: adminUserID, RoleID: systemAdministratorRoleID}); err != nil {
 		t.Fatal(err)
 	}
 	limitedToken := loginAccessToken(t, testServer)
@@ -112,11 +112,11 @@ func TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt(t *
 	var runtimeAvailable atomic.Bool
 	runtimeAvailable.Store(true)
 	var runtimeCalls atomic.Int64
-	var forwardedAuthorization, forwardedWorkspace atomic.Value
+	var forwardedAuthorization, forwardedTenant atomic.Value
 	runtimeServer := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		runtimeCalls.Add(1)
 		forwardedAuthorization.Store(request.Header.Get("Authorization"))
-		forwardedWorkspace.Store(request.Header.Get("X-Workspace-ID"))
+		forwardedTenant.Store(request.Header.Get("X-Tenant-ID"))
 		if request.Method != http.MethodPost || request.URL.Path != "/action/permission-usages/query" {
 			response.WriteHeader(http.StatusNotFound)
 			return
@@ -149,13 +149,13 @@ func TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt(t *
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity-remote-action-usage.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	cfg.IdentityActionUsageRuntimeURL = runtimeServer.URL
 	runtimeVerifierCredential := "runtime-verifier-credential-for-action-usage"
 	cfg.IdentityApplicationServiceCredentials = map[string]string{
-		"workspace-primary/domainry-runtime":                                      runtimeVerifierCredential,
-		"workspace-primary/domainry-identity-control-plane#identity-action-usage": "identity-action-usage-source-credential",
+		"tenant-primary/domainry-runtime":                                      runtimeVerifierCredential,
+		"tenant-primary/domainry-identity-control-plane#identity-action-usage": "identity-action-usage-source-credential",
 	}
 
 	store, err := database.OpenContext(t.Context(), cfg)
@@ -167,7 +167,7 @@ func TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt(t *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = identityServer.CloseContext(t.Context()) })
-	application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "domainry-runtime"}
+	application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "domainry-runtime"}
 	if _, err := identityServer.SDKBinding().Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 		t.Fatal(err)
 	}
@@ -203,8 +203,8 @@ func TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt(t *
 		t.Fatalf("remote Action usage=%+v", external)
 	}
 	forwardedBearer, _ := strings.CutPrefix(forwardedAuthorization.Load().(string), "Bearer ")
-	if runtimeCalls.Load() != 1 || strings.TrimSpace(forwardedBearer) == "" || forwardedBearer == adminToken || forwardedWorkspace.Load() != "workspace-primary" {
-		t.Fatalf("Runtime calls=%d authorization=%v workspace=%v", runtimeCalls.Load(), forwardedAuthorization.Load(), forwardedWorkspace.Load())
+	if runtimeCalls.Load() != 1 || strings.TrimSpace(forwardedBearer) == "" || forwardedBearer == adminToken || forwardedTenant.Load() != "tenant-primary" {
+		t.Fatalf("Runtime calls=%d authorization=%v tenant=%v", runtimeCalls.Load(), forwardedAuthorization.Load(), forwardedTenant.Load())
 	}
 	serviceBinding, ok := identityServer.SDKBinding().(identitysdk.ApplicationServiceVerificationBinding)
 	if !ok || serviceBinding.ApplicationServiceVerifier() == nil {
@@ -230,8 +230,8 @@ func TestStandalonePermissionAPIQueriesRemoteRuntimeUsageWithoutPersistingIt(t *
 	}
 	verifyRequest.Header.Set("Authorization", "Bearer "+runtimeVerifierCredential)
 	verifyRequest.Header.Set("Content-Type", "application/json")
-	verifyRequest.Header.Set("X-Domainry-Tenant-ID", "workspace-primary")
-	verifyRequest.Header.Set("X-Domainry-Workspace-ID", "workspace-primary")
+	verifyRequest.Header.Set("X-Domainry-Tenant-ID", "tenant-primary")
+	verifyRequest.Header.Set("X-Domainry-Tenant-ID", "tenant-primary")
 	verifyResponse, err := identityHTTP.Client().Do(verifyRequest)
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestStandaloneRolePermissionPublicationVersionsRoleSchemaAndSurvivesRestart
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity-role-permission-publication.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 
 	openServer := func() (*database.IdentityStore, *httpserver.Server, *httptest.Server) {
@@ -318,7 +318,7 @@ func TestStandaloneRolePermissionPublicationVersionsRoleSchemaAndSurvivesRestart
 	}
 	_ = deleteResponse.Body.Close()
 	var roleStatus string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT status FROM _identity_roles WHERE role_id = ? AND scope_type = ? AND workspace_id IS NULL`, organizationAdministratorRoleID, identitymodel.IdentityRoleScopeGlobal).Scan(&roleStatus); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT status FROM _identity_roles WHERE role_id = ? AND scope_type = ? AND tenant_id IS NULL`, organizationAdministratorRoleID, identitymodel.IdentityRoleScopeGlobal).Scan(&roleStatus); err != nil {
 		t.Fatal(err)
 	}
 	if roleStatus != string(identitymodel.IdentityStatusActive) {
@@ -336,7 +336,7 @@ func TestStandaloneRoleAndPolicyAuthoringPublishesRoleSchemaDirectly(t *testing.
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity-role-policy-publication.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	store, err := database.OpenContext(t.Context(), cfg)
 	if err != nil {
@@ -437,7 +437,7 @@ func TestStandaloneRoleAndPolicyAuthoringPublishesRoleSchemaDirectly(t *testing.
 	}
 	_ = deleteResponse.Body.Close()
 	var projectionStatus string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT status FROM _identity_roles WHERE workspace_id = ? AND role_key = ?`, "workspace-primary", "auditor").Scan(&projectionStatus); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT status FROM _identity_roles WHERE tenant_id = ? AND role_key = ?`, "tenant-primary", "auditor").Scan(&projectionStatus); err != nil {
 		t.Fatal(err)
 	}
 	if projectionStatus != string(identitymodel.IdentityStatusDisabled) {
@@ -448,7 +448,7 @@ func TestStandaloneRoleAndPolicyAuthoringPublishesRoleSchemaDirectly(t *testing.
 
 func loginAccessToken(t *testing.T, server *httptest.Server) string {
 	t.Helper()
-	response := browserRequest(t, server.Client(), http.MethodPost, server.URL+"/browser/auth/login", `{"workspace_id":"workspace-primary","login":"admin@example.com","password":"Domainry@2026"}`, nil)
+	response := browserRequest(t, server.Client(), http.MethodPost, server.URL+"/browser/auth/login", `{"tenant_id":"tenant-primary","login":"admin@example.com","password":"Domainry@2026"}`, nil)
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("login status=%d body=%s", response.StatusCode, readResponseBody(t, response))
 	}
@@ -472,7 +472,7 @@ func permissionCatalogRequest(t *testing.T, server *httptest.Server, accessToken
 		t.Fatal(err)
 	}
 	request.Header.Set("Authorization", "Bearer "+accessToken)
-	request.Header.Set("X-Workspace-ID", "workspace-primary")
+	request.Header.Set("X-Tenant-ID", "tenant-primary")
 	response, err := server.Client().Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -531,7 +531,7 @@ func rolePermissionConfigurationResponse(t *testing.T, server *httptest.Server, 
 		t.Fatal(err)
 	}
 	request.Header.Set("Authorization", "Bearer "+accessToken)
-	request.Header.Set("X-Workspace-ID", "workspace-primary")
+	request.Header.Set("X-Tenant-ID", "tenant-primary")
 	response, err := server.Client().Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -568,7 +568,7 @@ func publishRolePermissionsResponse(t *testing.T, server *httptest.Server, acces
 	}
 	request.Header.Set("Authorization", "Bearer "+accessToken)
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Workspace-ID", "workspace-primary")
+	request.Header.Set("X-Tenant-ID", "tenant-primary")
 	request.Header.Set("Expected-Schema-Hash", expectedHash)
 	request.Header.Set("Idempotency-Key", operationID)
 	response, err := server.Client().Do(request)
@@ -599,7 +599,7 @@ func identityRolePolicyRequest(t *testing.T, server *httptest.Server, accessToke
 	}
 	request.Header.Set("Authorization", "Bearer "+accessToken)
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("X-Workspace-ID", "workspace-primary")
+	request.Header.Set("X-Tenant-ID", "tenant-primary")
 	if expectedHash != "" {
 		request.Header.Set("Expected-Schema-Hash", expectedHash)
 	}
@@ -627,7 +627,7 @@ func storedRoleSchema(t *testing.T, store *database.IdentityStore, roleKey strin
 func projectedRoleIDByKey(t *testing.T, store *database.IdentityStore, roleKey string) string {
 	t.Helper()
 	var roleID string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT role_id FROM _identity_roles WHERE role_key = ? AND (scope_type = 'global' OR workspace_id = ?) ORDER BY CASE WHEN scope_type = 'tenant' THEN 0 ELSE 1 END LIMIT 1`, roleKey, "workspace-primary").Scan(&roleID); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT role_id FROM _identity_roles WHERE role_key = ? AND (scope_type = 'global' OR tenant_id = ?) ORDER BY CASE WHEN scope_type = 'tenant' THEN 0 ELSE 1 END LIMIT 1`, roleKey, "tenant-primary").Scan(&roleID); err != nil {
 		t.Fatal(err)
 	}
 	return roleID
@@ -636,7 +636,7 @@ func projectedRoleIDByKey(t *testing.T, store *database.IdentityStore, roleKey s
 func projectedUserIDByEmail(t *testing.T, store *database.IdentityStore, email string) string {
 	t.Helper()
 	var userID string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT user_id FROM _identity_users WHERE workspace_id = ? AND email = ?`, "workspace-primary", email).Scan(&userID); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT user_id FROM _identity_users WHERE tenant_id = ? AND email = ?`, "tenant-primary", email).Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
 	return userID
@@ -652,7 +652,7 @@ func assertRolePermissionPublicationRows(t *testing.T, store *database.IdentityS
 		t.Fatalf("role definition version rows=%d want=%d", versions, wantVersions)
 	}
 	var audits int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND event = ? AND object_key = ? AND record_id = ?`, "workspace-primary", "identity_role_permissions.published", "role", "organization_administrator").Scan(&audits); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND event = ? AND object_key = ? AND record_id = ?`, "tenant-primary", "identity_role_permissions.published", "role", "organization_administrator").Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
 	if audits != wantAudits {
@@ -670,7 +670,7 @@ func assertRoleDefinitionEventRows(t *testing.T, store *database.IdentityStore, 
 		t.Fatalf("role %s definition version rows=%d want=%d", roleKey, versions, wantVersions)
 	}
 	var audits int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE workspace_id = ? AND event = ? AND object_key = ? AND record_id = ?`, "workspace-primary", event, "role", roleKey).Scan(&audits); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _audit_events WHERE tenant_id = ? AND event = ? AND object_key = ? AND record_id = ?`, "tenant-primary", event, "role", roleKey).Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
 	if audits != wantAudits {

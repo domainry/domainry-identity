@@ -23,33 +23,33 @@ type accessReviewUnavailableRepository struct {
 	identityrepository.IdentityRepository
 }
 
-type accessReviewFailingWorkspaceScope struct {
+type accessReviewFailingTenantScope struct {
 	err error
 }
 
-func (s accessReviewFailingWorkspaceScope) ForWorkspace(string) (*IdentityApplicationService, error) {
+func (s accessReviewFailingTenantScope) ForTenant(string) (*IdentityApplicationService, error) {
 	return nil, s.err
 }
 
-func (r *accessReviewFaultRepository) ListIdentityRoles(ctx context.Context, workspaceID string) ([]identitymodel.IdentityRole, error) {
+func (r *accessReviewFaultRepository) ListIdentityRoles(ctx context.Context, tenantID string) ([]identitymodel.IdentityRole, error) {
 	if r.listRolesErr != nil {
 		return nil, r.listRolesErr
 	}
-	return r.identityScopedRepository.ListIdentityRoles(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityRoles(ctx, tenantID)
 }
 
-func (r *accessReviewFaultRepository) ListIdentityUserRoleAssignments(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
+func (r *accessReviewFaultRepository) ListIdentityUserRoleAssignments(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	if r.listAssignmentsErr != nil {
 		return nil, r.listAssignmentsErr
 	}
-	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, workspaceID, userID)
+	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, tenantID, userID)
 }
 
-func (r *accessReviewFaultRepository) ListIdentityUserRoleAssignmentsWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
+func (r *accessReviewFaultRepository) ListIdentityUserRoleAssignmentsWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	if r.listAssignmentsErr != nil {
 		return nil, r.listAssignmentsErr
 	}
-	return r.identityScopedRepository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, workspaceID, userID, scope)
+	return r.identityScopedRepository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, tenantID, userID, scope)
 }
 
 func (r *accessReviewFaultRepository) CreateIdentityAccessReview(ctx context.Context, review identitymodel.IdentityAccessReview) error {
@@ -66,46 +66,46 @@ func (r *accessReviewFaultRepository) CreateIdentityAccessReviewWithinDataScope(
 	return r.identityScopedRepository.CreateIdentityAccessReviewWithinDataScope(ctx, review, scope)
 }
 
-func (r *accessReviewFaultRepository) ListIdentityAccessReviews(ctx context.Context, workspaceID, status string) ([]identitymodel.IdentityAccessReview, error) {
+func (r *accessReviewFaultRepository) ListIdentityAccessReviews(ctx context.Context, tenantID, status string) ([]identitymodel.IdentityAccessReview, error) {
 	if r.listReviewsErr != nil {
 		return nil, r.listReviewsErr
 	}
-	return r.identityScopedRepository.ListIdentityAccessReviews(ctx, workspaceID, status)
+	return r.identityScopedRepository.ListIdentityAccessReviews(ctx, tenantID, status)
 }
 
-func (r *accessReviewFaultRepository) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, workspaceID, status string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReview, error) {
+func (r *accessReviewFaultRepository) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, tenantID, status string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReview, error) {
 	if r.listReviewsErr != nil {
 		return nil, r.listReviewsErr
 	}
-	return r.identityScopedRepository.ListIdentityAccessReviewsWithinDataScope(ctx, workspaceID, status, scope)
+	return r.identityScopedRepository.ListIdentityAccessReviewsWithinDataScope(ctx, tenantID, status, scope)
 }
 
-func (r *accessReviewFaultRepository) GetIdentityAccessReviewItem(ctx context.Context, workspaceID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
+func (r *accessReviewFaultRepository) GetIdentityAccessReviewItem(ctx context.Context, tenantID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
 	if r.getItemErr != nil {
 		return identitymodel.IdentityAccessReviewItem{}, false, r.getItemErr
 	}
-	return r.identityScopedRepository.GetIdentityAccessReviewItem(ctx, workspaceID, itemID)
+	return r.identityScopedRepository.GetIdentityAccessReviewItem(ctx, tenantID, itemID)
 }
 
-func (r *accessReviewFaultRepository) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, workspaceID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
+func (r *accessReviewFaultRepository) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, tenantID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
 	if r.getItemErr != nil {
 		return identitymodel.IdentityAccessReviewItem{}, false, r.getItemErr
 	}
-	return r.identityScopedRepository.GetIdentityAccessReviewItemWithinDataScope(ctx, workspaceID, itemID, scope)
+	return r.identityScopedRepository.GetIdentityAccessReviewItemWithinDataScope(ctx, tenantID, itemID, scope)
 }
 
-func (r *accessReviewFaultRepository) GetIdentityAccessReviewDecisionReceipt(ctx context.Context, workspaceID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+func (r *accessReviewFaultRepository) GetIdentityAccessReviewDecisionReceipt(ctx context.Context, tenantID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
 	if r.getReceiptErr != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, r.getReceiptErr
 	}
-	return r.identityScopedRepository.GetIdentityAccessReviewDecisionReceipt(ctx, workspaceID, itemID, idempotencyKey)
+	return r.identityScopedRepository.GetIdentityAccessReviewDecisionReceipt(ctx, tenantID, itemID, idempotencyKey)
 }
 
-func (r *accessReviewFaultRepository) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, workspaceID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+func (r *accessReviewFaultRepository) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, tenantID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
 	if r.getReceiptErr != nil {
 		return identitymodel.IdentityAccessReviewDecisionReceipt{}, false, r.getReceiptErr
 	}
-	return r.identityScopedRepository.GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx, workspaceID, itemID, idempotencyKey, scope)
+	return r.identityScopedRepository.GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx, tenantID, itemID, idempotencyKey, scope)
 }
 
 func (r *accessReviewFaultRepository) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation identitymodel.IdentityAccessReviewDecisionMutation) (identitymodel.IdentityAccessReviewDecisionReceipt, error) {
@@ -164,7 +164,7 @@ func TestAccessReviewCreatesPrioritizedPeriodicQueueAndAuditsDecisionsOnce(t *te
 		},
 	})
 	actor := identityAllowAllRoleAssignments(identitymodel.Principal{
-		Known: true, UserID: "admin-1", WorkspaceID: "workspace",
+		Known: true, UserID: "admin-1", TenantID: "tenant",
 		Role: identitymodel.RoleSchema{Permissions: identityAccessReviewTestPermissions(), GrantableRoleKeys: []string{"*"}},
 	})
 	review, err := service.CreateReview(t.Context(), identitymodel.IdentityAccessReviewCreateRequest{
@@ -218,7 +218,7 @@ func TestAccessReviewCreatesPrioritizedPeriodicQueueAndAuditsDecisionsOnce(t *te
 	}
 }
 
-func TestAccessReviewDecisionTreatsWorkspaceCapabilityAsOrdinaryExactGrantAndValidatesShape(t *testing.T) {
+func TestAccessReviewDecisionTreatsTenantCapabilityAsOrdinaryExactGrantAndValidatesShape(t *testing.T) {
 	repository := &identityScopedRepository{
 		users:       []identitymodel.IdentityUser{{UserID: "admin-1", Status: identitymodel.IdentityStatusActive}},
 		roles:       []identitymodel.IdentityRole{{RoleID: "role-admin", Key: "admin", Status: identitymodel.IdentityStatusActive}},
@@ -235,7 +235,7 @@ func TestAccessReviewDecisionTreatsWorkspaceCapabilityAsOrdinaryExactGrantAndVal
 	service := NewIdentityAccessReviewApplicationService(IdentityAccessReviewDependencies{Identity: identity, Now: func() time.Time {
 		return time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
 	}})
-	actor := identitymodel.Principal{Known: true, UserID: "reviewer", WorkspaceID: "workspace", Role: identitymodel.RoleSchema{
+	actor := identitymodel.Principal{Known: true, UserID: "reviewer", TenantID: "tenant", Role: identitymodel.RoleSchema{
 		Permissions: identityTestRolePermissions(identitycontract.IdentityAccessReviewItemsDecidePermission), GrantableRoleKeys: []string{"*"},
 	}}
 	if _, err := service.Decide(t.Context(), "item", identitymodel.IdentityAccessReviewDecisionRequest{
@@ -246,7 +246,7 @@ func TestAccessReviewDecisionTreatsWorkspaceCapabilityAsOrdinaryExactGrantAndVal
 	if receipt, err := service.Decide(t.Context(), "item", identitymodel.IdentityAccessReviewDecisionRequest{
 		Decision: identitymodel.IdentityAccessReviewRevoke, Reason: "remove", ExpectedVersion: 1, IdempotencyKey: "revoke",
 	}, actor); err != nil || receipt.Item.Decision != identitymodel.IdentityAccessReviewRevoke {
-		t.Fatalf("ordinary exact workspace capability revocation receipt=%+v err=%v", receipt, err)
+		t.Fatalf("ordinary exact tenant capability revocation receipt=%+v err=%v", receipt, err)
 	}
 	outsider := actor
 	outsider.Role = identitymodel.RoleSchema{}
@@ -380,7 +380,7 @@ func TestAccessReviewCreateValidationAndDependencyFailures(t *testing.T) {
 		PeriodStart: "2026-04-01T00:00:00Z", PeriodEnd: "2026-06-30T00:00:00Z", DueAt: "2026-07-31T00:00:00Z",
 	}
 	actor := identityAllowAllRoleAssignments(identitymodel.Principal{
-		Known: true, UserID: "reviewer", WorkspaceID: "workspace",
+		Known: true, UserID: "reviewer", TenantID: "tenant",
 		Role: identitymodel.RoleSchema{Permissions: identityAccessReviewTestPermissions(), GrantableRoleKeys: []string{"*"}},
 	})
 	base := &identityScopedRepository{
@@ -471,7 +471,7 @@ func TestAccessReviewCreateValidationAndDependencyFailures(t *testing.T) {
 	}
 	unauthorized := actor
 	unauthorized.Known = false
-	if _, err := newService(base, nil).CreateReview(t.Context(), valid, unauthorized); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := newService(base, nil).CreateReview(t.Context(), valid, unauthorized); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unauthorized create=%v", err)
 	}
 }
@@ -479,7 +479,7 @@ func TestAccessReviewCreateValidationAndDependencyFailures(t *testing.T) {
 func TestAccessReviewListScopeAndDecisionEdgeOutcomes(t *testing.T) {
 	now := time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
 	actor := identityAllowAllRoleAssignments(identitymodel.Principal{
-		Known: true, UserID: "reviewer", WorkspaceID: "workspace",
+		Known: true, UserID: "reviewer", TenantID: "tenant",
 		Role: identitymodel.RoleSchema{Permissions: identityAccessReviewTestPermissions(), GrantableRoleKeys: []string{"*"}},
 	})
 	base := &identityScopedRepository{
@@ -631,7 +631,7 @@ func TestAccessReviewListScopeAndDecisionEdgeOutcomes(t *testing.T) {
 
 	unauthorized := actor
 	unauthorized.Known = false
-	if _, err := service.Decide(t.Context(), "item", valid, unauthorized); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.Decide(t.Context(), "item", valid, unauthorized); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unauthorized decision=%v", err)
 	}
 	(*IdentityAccessReviewApplicationService)(nil).audit(t.Context(), "event", "record", actor, nil)
@@ -639,7 +639,7 @@ func TestAccessReviewListScopeAndDecisionEdgeOutcomes(t *testing.T) {
 
 func TestAccessReviewScopeDefaults(t *testing.T) {
 	actor := identitymodel.Principal{
-		Known: true, UserID: "reviewer", WorkspaceID: "workspace",
+		Known: true, UserID: "reviewer", TenantID: "tenant",
 		Role: identitymodel.RoleSchema{Permissions: identityAccessReviewTestPermissions()},
 	}
 	if _, err := (*IdentityAccessReviewApplicationService)(nil).ListReviews(t.Context(), "", actor); apperror.CodeOf(err) == "" {
@@ -655,12 +655,12 @@ func TestAccessReviewScopeDefaults(t *testing.T) {
 	if _, err := unavailable.ListReviews(t.Context(), "", actor); apperror.CodeOf(err) != "backend.identity.access_review_unavailable" {
 		t.Fatalf("unavailable error=%v", err)
 	}
-	scopeErr := errors.New("workspace scope")
+	scopeErr := errors.New("tenant scope")
 	failingScope := NewIdentityAccessReviewApplicationService(IdentityAccessReviewDependencies{
-		Identity: accessReviewFailingWorkspaceScope{err: scopeErr},
+		Identity: accessReviewFailingTenantScope{err: scopeErr},
 	})
 	if _, err := failingScope.ListReviews(t.Context(), "", actor); !errors.Is(err, scopeErr) {
-		t.Fatalf("workspace scope error=%v", err)
+		t.Fatalf("tenant scope error=%v", err)
 	}
 
 	defaultNow := NewIdentityAccessReviewApplicationService(IdentityAccessReviewDependencies{})

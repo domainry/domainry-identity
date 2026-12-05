@@ -15,8 +15,8 @@ import (
 
 type portabilityRepositoryStub struct{}
 
-func (portabilityRepositoryStub) Inventory(_ context.Context, workspaceID string) (portabilitymodel.Inventory, error) {
-	return portabilitymodel.Inventory{WorkspaceID: workspaceID, DatasetCounts: map[string]int64{"users": 1}, ExcludedCounts: map[string]int64{}, ProviderKeys: []string{}}, nil
+func (portabilityRepositoryStub) Inventory(_ context.Context, tenantID string) (portabilitymodel.Inventory, error) {
+	return portabilitymodel.Inventory{TenantID: tenantID, DatasetCounts: map[string]int64{"users": 1}, ExcludedCounts: map[string]int64{}, ProviderKeys: []string{}}, nil
 }
 
 func (portabilityRepositoryStub) MetadataSchemaSHA256(context.Context) (string, error) {
@@ -31,12 +31,12 @@ func (portabilityRepositoryStub) RecordExport(context.Context, portabilitymodel.
 	return nil
 }
 
-func (portabilityRepositoryStub) FreezeWrites(_ context.Context, workspaceID, _ string, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
-	return portabilitymodel.WriteFence{WorkspaceID: workspaceID, State: "frozen", FrozenBy: operator, FrozenAt: now}, nil
+func (portabilityRepositoryStub) FreezeWrites(_ context.Context, tenantID, _ string, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
+	return portabilitymodel.WriteFence{TenantID: tenantID, State: "frozen", FrozenBy: operator, FrozenAt: now}, nil
 }
 
-func (portabilityRepositoryStub) ReleaseWriteFence(_ context.Context, workspaceID, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
-	return portabilitymodel.WriteFence{WorkspaceID: workspaceID, State: "released", ReleasedBy: operator, ReleasedAt: &now}, nil
+func (portabilityRepositoryStub) ReleaseWriteFence(_ context.Context, tenantID, operator string, now time.Time) (portabilitymodel.WriteFence, error) {
+	return portabilitymodel.WriteFence{TenantID: tenantID, State: "released", ReleasedBy: operator, ReleasedAt: &now}, nil
 }
 
 func (portabilityRepositoryStub) VerifyWriteFreeze(context.Context, string) error { return nil }
@@ -75,7 +75,7 @@ func TestPortabilityOperationsRequireDedicatedBearerToken(t *testing.T) {
 	}).RegisterRoutes(mux)
 
 	request := func(token string) *http.Request {
-		value := httptest.NewRequest(http.MethodPost, "/identity/portability/write-fences", strings.NewReader(`{"workspace_id":"workspace-a","evidence":"ticket-1","operator":"operator-1"}`))
+		value := httptest.NewRequest(http.MethodPost, "/identity/portability/write-fences", strings.NewReader(`{"tenant_id":"tenant-a","evidence":"ticket-1","operator":"operator-1"}`))
 		if token != "" {
 			value.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -88,7 +88,7 @@ func TestPortabilityOperationsRequireDedicatedBearerToken(t *testing.T) {
 	}
 	authorized := httptest.NewRecorder()
 	mux.ServeHTTP(authorized, request("operations-token"))
-	if authorized.Code != http.StatusOK || !strings.Contains(authorized.Body.String(), `"workspace_id":"workspace-a"`) || !strings.Contains(authorized.Body.String(), `"state":"frozen"`) {
+	if authorized.Code != http.StatusOK || !strings.Contains(authorized.Body.String(), `"tenant_id":"tenant-a"`) || !strings.Contains(authorized.Body.String(), `"state":"frozen"`) {
 		t.Fatalf("authorized status=%d body=%s", authorized.Code, authorized.Body.String())
 	}
 }

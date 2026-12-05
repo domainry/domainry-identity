@@ -5,24 +5,24 @@ import (
 )
 
 type LocalizedText struct {
-	WorkspaceID string `json:"workspace_id"`
-	EntityType  string `json:"entity_type"`
-	EntityKey   string `json:"entity_key"`
-	Property    string `json:"property"`
-	Locale      string `json:"locale"`
-	Text        string `json:"text"`
-	SourceKind  string `json:"source_kind,omitempty"`
-	SourceID    string `json:"source_id,omitempty"`
-	CreatedAt   string `json:"created_at,omitempty"`
-	UpdatedAt   string `json:"updated_at,omitempty"`
+	TenantID   string `json:"tenant_id"`
+	EntityType string `json:"entity_type"`
+	EntityKey  string `json:"entity_key"`
+	Property   string `json:"property"`
+	Locale     string `json:"locale"`
+	Text       string `json:"text"`
+	SourceKind string `json:"source_kind,omitempty"`
+	SourceID   string `json:"source_id,omitempty"`
+	CreatedAt  string `json:"created_at,omitempty"`
+	UpdatedAt  string `json:"updated_at,omitempty"`
 }
 
 type LocalizedTextQuery struct {
-	WorkspaceID string
-	EntityType  string
-	EntityKey   string
-	Property    string
-	Locale      string
+	TenantID   string
+	EntityType string
+	EntityKey  string
+	Property   string
+	Locale     string
 }
 
 type MetadataDefinitionVersion struct {

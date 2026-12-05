@@ -9,8 +9,8 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func (s *MemoryIdentityStore) RemoveIdentityMenusAtomically(_ context.Context, workspaceID string, menus []identitymodel.IdentityMenu) error {
-	_ = workspaceID
+func (s *MemoryIdentityStore) RemoveIdentityMenusAtomically(_ context.Context, tenantID string, menus []identitymodel.IdentityMenu) error {
+	_ = tenantID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	removed := map[string]bool{}
@@ -35,9 +35,9 @@ func (s *MemoryIdentityStore) RemoveIdentityMenusAtomically(_ context.Context, w
 	return nil
 }
 
-func (s *MemoryIdentityStore) ListIdentityMenus(ctx context.Context, workspaceID string) ([]identitymodel.IdentityMenu, error) {
+func (s *MemoryIdentityStore) ListIdentityMenus(ctx context.Context, tenantID string) ([]identitymodel.IdentityMenu, error) {
 	_ = ctx
-	_ = workspaceID
+	_ = tenantID
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]identitymodel.IdentityMenu, 0, len(s.menus))
@@ -53,9 +53,9 @@ func (s *MemoryIdentityStore) ListIdentityMenus(ctx context.Context, workspaceID
 	return out, nil
 }
 
-func (s *MemoryIdentityStore) UpsertIdentityMenu(ctx context.Context, workspaceID string, menu identitymodel.IdentityMenu) error {
+func (s *MemoryIdentityStore) UpsertIdentityMenu(ctx context.Context, tenantID string, menu identitymodel.IdentityMenu) error {
 	_ = ctx
-	_ = workspaceID
+	_ = tenantID
 	if menu.MenuID == "" {
 		return fmt.Errorf("menu id is required")
 	}
@@ -75,9 +75,9 @@ func (s *MemoryIdentityStore) UpsertIdentityMenu(ctx context.Context, workspaceI
 	return nil
 }
 
-func (s *MemoryIdentityStore) RemoveIdentityMenu(ctx context.Context, workspaceID, menuID string) error {
+func (s *MemoryIdentityStore) RemoveIdentityMenu(ctx context.Context, tenantID, menuID string) error {
 	_ = ctx
-	_ = workspaceID
+	_ = tenantID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	menu, ok := s.menus[menuID]
@@ -97,18 +97,18 @@ func (s *MemoryIdentityStore) RemoveIdentityMenu(ctx context.Context, workspaceI
 	return nil
 }
 
-func (s *MemoryIdentityStore) SetIdentityRoleMenus(ctx context.Context, workspaceID, roleID string, menuIDs []string) error {
+func (s *MemoryIdentityStore) SetIdentityRoleMenus(ctx context.Context, tenantID, roleID string, menuIDs []string) error {
 	_ = ctx
-	_ = workspaceID
+	_ = tenantID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.roleMenus[roleID] = uniqueSortedStrings(menuIDs)
 	return nil
 }
 
-func (s *MemoryIdentityStore) ListIdentityRoleMenuAssignments(ctx context.Context, workspaceID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
+func (s *MemoryIdentityStore) ListIdentityRoleMenuAssignments(ctx context.Context, tenantID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
 	_ = ctx
-	_ = workspaceID
+	_ = tenantID
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []identitymodel.IdentityRoleMenuAssignment{}

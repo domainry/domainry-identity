@@ -27,8 +27,8 @@ func TestIdentityPermissionsSchemaRendersThroughDomainryORM(t *testing.T) {
 			if len(arguments) != 0 {
 				t.Fatalf("DDL arguments=%v", arguments)
 			}
-			if strings.Contains(statement, "workspace_id") {
-				t.Fatalf("global permission table unexpectedly contains workspace_id: %q", statement)
+			if strings.Contains(statement, "tenant_id") {
+				t.Fatalf("global permission table unexpectedly contains tenant_id: %q", statement)
 			}
 			for _, index := range identityPermissionIndexSpecs {
 				statement, arguments, err := identityPermissionIndexDefinition(renderer, index).Build()

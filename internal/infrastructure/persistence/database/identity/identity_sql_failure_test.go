@@ -71,53 +71,53 @@ func TestSQLIdentityUserAndRoleWriteStages(t *testing.T) {
 	assignment := identitymodel.IdentityUserRoleAssignment{UserID: "user", RoleID: "role"}
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
 	defer closeDB()
-	if err := store.UpsertIdentityOrganizationUnit(t.Context(), "workspace-primary", identitymodel.IdentityOrganizationUnit{}); err == nil {
+	if err := store.UpsertIdentityOrganizationUnit(t.Context(), "tenant-primary", identitymodel.IdentityOrganizationUnit{}); err == nil {
 		t.Fatal("empty organizationUnit accepted")
 	}
-	if err := store.UpsertIdentityUser(t.Context(), "workspace-primary", identitymodel.IdentityUser{}); err == nil {
+	if err := store.UpsertIdentityUser(t.Context(), "tenant-primary", identitymodel.IdentityUser{}); err == nil {
 		t.Fatal("empty user accepted")
 	}
-	if err := store.UpsertIdentityRole(t.Context(), "workspace-primary", identitymodel.IdentityRole{}); err == nil {
+	if err := store.UpsertIdentityRole(t.Context(), "tenant-primary", identitymodel.IdentityRole{}); err == nil {
 		t.Fatal("empty role accepted")
 	}
 	for _, invalid := range []identitymodel.IdentityUserRoleAssignment{{}, {UserID: "user"}} {
-		if err := store.AssignIdentityUserRole(t.Context(), "workspace-primary", invalid); err == nil {
+		if err := store.AssignIdentityUserRole(t.Context(), "tenant-primary", invalid); err == nil {
 			t.Fatal("invalid assignment accepted")
 		}
 	}
 	expiresAt := "2030-01-02T03:04:05Z"
-	if err := store.AssignIdentityUserRole(t.Context(), "workspace-primary", identitymodel.IdentityUserRoleAssignment{
+	if err := store.AssignIdentityUserRole(t.Context(), "tenant-primary", identitymodel.IdentityUserRoleAssignment{
 		UserID: "expiring-user", RoleID: "role", ExpiresAt: &expiresAt,
 	}); err != nil {
 		t.Fatalf("assign role with expiration: %v", err)
 	}
 	callWithFailure(t, 1, func(s *SQLIdentityStore) error {
-		return s.UpsertIdentityOrganizationUnit(t.Context(), "workspace-primary", organizationUnit)
+		return s.UpsertIdentityOrganizationUnit(t.Context(), "tenant-primary", organizationUnit)
 	})
-	callWithFailure(t, 1, func(s *SQLIdentityStore) error { return s.UpsertIdentityUser(t.Context(), "workspace-primary", user) })
+	callWithFailure(t, 1, func(s *SQLIdentityStore) error { return s.UpsertIdentityUser(t.Context(), "tenant-primary", user) })
 	callWithFailure(t, 1, func(s *SQLIdentityStore) error {
-		return s.AssignIdentityUserRole(t.Context(), "workspace-primary", assignment)
+		return s.AssignIdentityUserRole(t.Context(), "tenant-primary", assignment)
 	})
 	for failAt := 1; failAt <= 6; failAt++ {
-		callWithFailure(t, failAt, func(s *SQLIdentityStore) error { return s.RemoveIdentityUser(t.Context(), "workspace-primary", "user") })
+		callWithFailure(t, failAt, func(s *SQLIdentityStore) error { return s.RemoveIdentityUser(t.Context(), "tenant-primary", "user") })
 	}
 	for _, state := range []*identitySQLState{{beginErr: wantErr}, {commitErr: wantErr}} {
 		store, closeDB := scriptedSQLIdentity(state)
-		if err := store.RemoveIdentityUser(t.Context(), "workspace-primary", "user"); err == nil {
+		if err := store.RemoveIdentityUser(t.Context(), "tenant-primary", "user"); err == nil {
 			t.Fatal("atomic user removal transaction failure ignored")
 		}
 		closeDB()
 	}
 	for failAt := 1; failAt <= 3; failAt++ {
-		callWithFailure(t, failAt, func(s *SQLIdentityStore) error { return s.RemoveIdentityRole(t.Context(), "workspace-primary", "role") })
+		callWithFailure(t, failAt, func(s *SQLIdentityStore) error { return s.RemoveIdentityRole(t.Context(), "tenant-primary", "role") })
 	}
 	callWithFailure(t, 1, func(s *SQLIdentityStore) error {
-		return s.SetIdentityUserStatus(t.Context(), "workspace-primary", "user", identitymodel.IdentityStatusActive)
+		return s.SetIdentityUserStatus(t.Context(), "tenant-primary", "user", identitymodel.IdentityStatusActive)
 	})
 	callWithFailure(t, 1, func(s *SQLIdentityStore) error {
-		return s.RemoveIdentityUserRole(t.Context(), "workspace-primary", "user", "role")
+		return s.RemoveIdentityUserRole(t.Context(), "tenant-primary", "user", "role")
 	})
-	callWithFailure(t, 1, func(s *SQLIdentityStore) error { return s.UpsertIdentityRole(t.Context(), "workspace-primary", role) })
+	callWithFailure(t, 1, func(s *SQLIdentityStore) error { return s.UpsertIdentityRole(t.Context(), "tenant-primary", role) })
 }
 
 func TestSQLIdentityAtomicUserStages(t *testing.T) {
@@ -125,7 +125,7 @@ func TestSQLIdentityAtomicUserStages(t *testing.T) {
 	user := identitymodel.IdentityUser{UserID: "user"}
 	for _, state := range []*identitySQLState{{beginErr: wantErr}, {execFailAt: 1, failure: wantErr}, {commitErr: wantErr}} {
 		store, closeDB := scriptedSQLIdentity(state)
-		if err := store.UpsertIdentityUsersAtomically(t.Context(), "workspace-primary", []identitymodel.IdentityUser{user}); err == nil {
+		if err := store.UpsertIdentityUsersAtomically(t.Context(), "tenant-primary", []identitymodel.IdentityUser{user}); err == nil {
 			t.Fatal("atomic user failure ignored")
 		}
 		closeDB()
@@ -137,28 +137,28 @@ func TestSQLIdentityUserProfileBindingAndRoleReconcileFailureStages(t *testing.T
 
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
 	if _, err := store.ListIdentityProfileBindingsByUser(t.Context(), "", "user"); err == nil {
-		t.Fatal("empty profile-binding workspace accepted")
+		t.Fatal("empty profile-binding tenant accepted")
 	}
 	closeDB()
 
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{queryFailAt: 1, failure: wantErr})
-	if _, err := store.ListIdentityProfileBindingsByUser(t.Context(), "workspace-primary", "user"); !errors.Is(err, wantErr) {
+	if _, err := store.ListIdentityProfileBindingsByUser(t.Context(), "tenant-primary", "user"); !errors.Is(err, wantErr) {
 		t.Fatalf("profile-binding query error=%v", err)
 	}
 	closeDB()
 
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{querySteps: []identitySQLQueryStep{{
-		columns: []string{"workspace_id"},
-		rows:    [][]driver.Value{{"workspace-primary"}},
+		columns: []string{"tenant_id"},
+		rows:    [][]driver.Value{{"tenant-primary"}},
 	}}})
-	if _, err := store.ListIdentityProfileBindingsByUser(t.Context(), "workspace-primary", "user"); err == nil {
+	if _, err := store.ListIdentityProfileBindingsByUser(t.Context(), "tenant-primary", "user"); err == nil {
 		t.Fatal("profile-binding scan failure ignored")
 	}
 	closeDB()
 
 	user := identitymodel.IdentityUser{UserID: "user"}
 	if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "", user, nil); err == nil {
-		t.Fatal("empty reconcile workspace accepted")
+		t.Fatal("empty reconcile tenant accepted")
 	}
 	for _, state := range []*identitySQLState{
 		{beginErr: wantErr},
@@ -166,7 +166,7 @@ func TestSQLIdentityUserProfileBindingAndRoleReconcileFailureStages(t *testing.T
 		{execFailAt: 2, failure: wantErr},
 	} {
 		store, closeDB = scriptedSQLIdentity(state)
-		if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "workspace-primary", user, nil); err == nil {
+		if err := store.UpsertIdentityUserWithRoleAssignmentsAtomically(t.Context(), "tenant-primary", user, nil); err == nil {
 			t.Fatalf("role reconcile failure stage ignored: %#v", state)
 		}
 		closeDB()
@@ -177,7 +177,7 @@ func TestSQLIdentityAccountDisableFailureStages(t *testing.T) {
 	wantErr := errors.New("account disable failure")
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
 	if _, err := store.DisableIdentityAccount(t.Context(), "", "user"); err == nil {
-		t.Fatal("empty account-disable workspace accepted")
+		t.Fatal("empty account-disable tenant accepted")
 	}
 	closeDB()
 
@@ -191,7 +191,7 @@ func TestSQLIdentityAccountDisableFailureStages(t *testing.T) {
 		{commitErr: wantErr},
 	} {
 		store, closeDB = scriptedSQLIdentity(state)
-		if _, err := store.DisableIdentityAccount(t.Context(), "workspace-primary", "user"); err == nil {
+		if _, err := store.DisableIdentityAccount(t.Context(), "tenant-primary", "user"); err == nil {
 			t.Fatalf("account disable failure stage ignored: %#v", state)
 		}
 		closeDB()
@@ -203,14 +203,14 @@ func TestSQLIdentityRequestAndMenuWriteStages(t *testing.T) {
 	validRequest := identitymodel.IdentityRoleRequest{RoleRequestID: "request", UserID: "user", RoleIDs: []string{"role"}}
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
 	for _, request := range []identitymodel.IdentityRoleRequest{{}, {RoleRequestID: "id"}, {RoleRequestID: "id", UserID: "user"}} {
-		if _, err := store.CreateIdentityRoleRequest(t.Context(), "workspace-primary", request); err == nil {
+		if _, err := store.CreateIdentityRoleRequest(t.Context(), "tenant-primary", request); err == nil {
 			t.Fatal("invalid request accepted")
 		}
 	}
-	if err := store.UpdateIdentityRoleRequest(t.Context(), "workspace-primary", identitymodel.IdentityRoleRequest{}); err == nil {
+	if err := store.UpdateIdentityRoleRequest(t.Context(), "tenant-primary", identitymodel.IdentityRoleRequest{}); err == nil {
 		t.Fatal("empty request update accepted")
 	}
-	if err := store.UpsertIdentityMenu(t.Context(), "workspace-primary", identitymodel.IdentityMenu{}); err == nil {
+	if err := store.UpsertIdentityMenu(t.Context(), "tenant-primary", identitymodel.IdentityMenu{}); err == nil {
 		t.Fatal("empty menu accepted")
 	}
 	closeDB()
@@ -219,20 +219,20 @@ func TestSQLIdentityRequestAndMenuWriteStages(t *testing.T) {
 		call   func(*SQLIdentityStore) error
 	}{
 		{1, func(s *SQLIdentityStore) error {
-			_, err := s.CreateIdentityRoleRequest(t.Context(), "workspace-primary", validRequest)
+			_, err := s.CreateIdentityRoleRequest(t.Context(), "tenant-primary", validRequest)
 			return err
 		}},
 		{1, func(s *SQLIdentityStore) error {
-			return s.UpdateIdentityRoleRequest(t.Context(), "workspace-primary", validRequest)
+			return s.UpdateIdentityRoleRequest(t.Context(), "tenant-primary", validRequest)
 		}},
 		{1, func(s *SQLIdentityStore) error {
-			return s.UpsertIdentityMenu(t.Context(), "workspace-primary", identitymodel.IdentityMenu{MenuID: "menu", SourceOwner: "application:test"})
+			return s.UpsertIdentityMenu(t.Context(), "tenant-primary", identitymodel.IdentityMenu{MenuID: "menu", SourceOwner: "application:test"})
 		}},
 		{1, func(s *SQLIdentityStore) error {
-			return s.SetIdentityRoleMenus(t.Context(), "workspace-primary", "role", []string{"menu"})
+			return s.SetIdentityRoleMenus(t.Context(), "tenant-primary", "role", []string{"menu"})
 		}},
 		{2, func(s *SQLIdentityStore) error {
-			return s.SetIdentityRoleMenus(t.Context(), "workspace-primary", "role", []string{"menu"})
+			return s.SetIdentityRoleMenus(t.Context(), "tenant-primary", "role", []string{"menu"})
 		}},
 	} {
 		store, closeDB := scriptedSQLIdentity(&identitySQLState{execFailAt: test.failAt, failure: wantErr})
@@ -249,7 +249,7 @@ func TestSQLIdentityRoleRequestDecisionFailureStages(t *testing.T) {
 
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
 	if err := store.ApplyIdentityRoleRequestDecision(t.Context(), "", request, nil, "pending"); err == nil {
-		t.Fatal("empty workspace accepted")
+		t.Fatal("empty tenant accepted")
 	}
 	closeDB()
 
@@ -261,7 +261,7 @@ func TestSQLIdentityRoleRequestDecisionFailureStages(t *testing.T) {
 		{commitErr: wantErr},
 	} {
 		store, closeDB = scriptedSQLIdentity(state)
-		if err := store.ApplyIdentityRoleRequestDecision(t.Context(), "workspace-primary", request, nil, "pending"); err == nil {
+		if err := store.ApplyIdentityRoleRequestDecision(t.Context(), "tenant-primary", request, nil, "pending"); err == nil {
 			t.Fatalf("decision failure stage was ignored: %#v", state)
 		}
 		closeDB()
@@ -276,25 +276,25 @@ func TestSQLIdentityLoaderFailureStages(t *testing.T) {
 		columns int
 		call    func(*SQLIdentityStore) error
 	}{
-		{"roles", 5, func(s *SQLIdentityStore) error { _, err := s.loadRoles(t.Context(), "workspace-primary"); return err }},
+		{"roles", 5, func(s *SQLIdentityStore) error { _, err := s.loadRoles(t.Context(), "tenant-primary"); return err }},
 		{"assignments", 4, func(s *SQLIdentityStore) error {
-			_, err := s.loadUserRoleAssignments(t.Context(), "workspace-primary", "user")
+			_, err := s.loadUserRoleAssignments(t.Context(), "tenant-primary", "user")
 			return err
 		}},
 		{"requests", 13, func(s *SQLIdentityStore) error {
-			_, err := s.loadRoleRequests(t.Context(), "workspace-primary", "status", "user")
+			_, err := s.loadRoleRequests(t.Context(), "tenant-primary", "status", "user")
 			return err
 		}},
-		{"menus", 10, func(s *SQLIdentityStore) error { _, err := s.loadMenus(t.Context(), "workspace-primary"); return err }},
+		{"menus", 10, func(s *SQLIdentityStore) error { _, err := s.loadMenus(t.Context(), "tenant-primary"); return err }},
 		{"menu assignments", 2, func(s *SQLIdentityStore) error {
-			_, err := s.loadRoleMenuAssignments(t.Context(), "workspace-primary", "role")
+			_, err := s.loadRoleMenuAssignments(t.Context(), "tenant-primary", "role")
 			return err
 		}},
 		{"organizationUnits", 8, func(s *SQLIdentityStore) error {
-			_, err := s.loadOrganizationUnits(t.Context(), "workspace-primary")
+			_, err := s.loadOrganizationUnits(t.Context(), "tenant-primary")
 			return err
 		}},
-		{"users", 18, func(s *SQLIdentityStore) error { _, err := s.loadUsers(t.Context(), "workspace-primary"); return err }},
+		{"users", 18, func(s *SQLIdentityStore) error { _, err := s.loadUsers(t.Context(), "tenant-primary"); return err }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -331,26 +331,26 @@ func TestSQLIdentityBootstrapAndMenuAtomicStages(t *testing.T) {
 	assignment := identitymodel.IdentityUserRoleAssignment{UserID: "user", RoleID: "role"}
 	for _, state := range []*identitySQLState{{beginErr: wantErr}, {execFailAt: 1, failure: wantErr}, {execFailAt: 2, failure: wantErr}, {execFailAt: 3, failure: wantErr}, {commitErr: wantErr}} {
 		store, closeDB := scriptedSQLIdentity(state)
-		if err := store.ApplyIdentityBootstrapAtomically(t.Context(), "workspace-primary", []identitymodel.IdentityOrganizationUnit{organizationUnit}, []identitymodel.IdentityUser{user}, []identitymodel.IdentityUserRoleAssignment{assignment}); err == nil {
+		if err := store.ApplyIdentityBootstrapAtomically(t.Context(), "tenant-primary", []identitymodel.IdentityOrganizationUnit{organizationUnit}, []identitymodel.IdentityUser{user}, []identitymodel.IdentityUserRoleAssignment{assignment}); err == nil {
 			t.Fatal("bootstrap failure ignored")
 		}
 		closeDB()
 	}
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
-	if err := store.ApplyIdentityBootstrapAtomically(t.Context(), "workspace-primary", []identitymodel.IdentityOrganizationUnit{organizationUnit}, []identitymodel.IdentityUser{user}, []identitymodel.IdentityUserRoleAssignment{assignment}); err != nil {
+	if err := store.ApplyIdentityBootstrapAtomically(t.Context(), "tenant-primary", []identitymodel.IdentityOrganizationUnit{organizationUnit}, []identitymodel.IdentityUser{user}, []identitymodel.IdentityUserRoleAssignment{assignment}); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
 	menus := []identitymodel.IdentityMenu{{MenuID: "menu", Key: "key"}}
 	for _, state := range []*identitySQLState{{beginErr: wantErr}, {execFailAt: 1, failure: wantErr}, {execFailAt: 2, failure: wantErr}, {commitErr: wantErr}} {
 		store, closeDB := scriptedSQLIdentity(state)
-		if err := store.RemoveIdentityMenusAtomically(t.Context(), "workspace-primary", menus); err == nil {
+		if err := store.RemoveIdentityMenusAtomically(t.Context(), "tenant-primary", menus); err == nil {
 			t.Fatal("menu atomic failure ignored")
 		}
 		closeDB()
 	}
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{})
-	if err := store.RemoveIdentityMenusAtomically(t.Context(), "workspace-primary", menus); err != nil {
+	if err := store.RemoveIdentityMenusAtomically(t.Context(), "tenant-primary", menus); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
@@ -358,34 +358,34 @@ func TestSQLIdentityBootstrapAndMenuAtomicStages(t *testing.T) {
 
 func TestSQLIdentityRoleReadStages(t *testing.T) {
 	wantErr := errors.New("permission stage")
-	roleColumns := []string{"id", "role_id", "workspace_id", "scope_type", "source_owner", "key", "label", "description", "definition_json", "status"}
+	roleColumns := []string{"id", "role_id", "tenant_id", "scope_type", "source_owner", "key", "label", "description", "definition_json", "status"}
 	roleRow := []driver.Value{int64(1), "role", nil, "global", "application:test", "role", "Role", "", `{}`, "active"}
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{queryFailAt: 1, failure: wantErr, querySteps: []identitySQLQueryStep{{columns: roleColumns, rows: [][]driver.Value{roleRow}}}})
-	if _, err := store.ListIdentityRoles(t.Context(), "workspace-primary"); err == nil {
+	if _, err := store.ListIdentityRoles(t.Context(), "tenant-primary"); err == nil {
 		t.Fatal("role query failure ignored")
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{queryFailAt: 1, failure: wantErr})
-	if _, _, err := store.memoryRole(t.Context(), "workspace-primary", "role"); err == nil {
+	if _, _, err := store.memoryRole(t.Context(), "tenant-primary", "role"); err == nil {
 		t.Fatal("memory role error ignored")
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{})
-	if _, found, err := store.memoryRole(t.Context(), "workspace-primary", "role"); err != nil || found {
+	if _, found, err := store.memoryRole(t.Context(), "tenant-primary", "role"); err != nil || found {
 		t.Fatalf("found=%v err=%v", found, err)
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{querySteps: []identitySQLQueryStep{
 		{columns: roleColumns, rows: [][]driver.Value{{int64(2), "other", nil, "global", "application:test", "other", "Other", "", `{}`, "active"}}},
 	}})
-	if _, found, err := store.memoryRole(t.Context(), "workspace-primary", "role"); err != nil || found {
+	if _, found, err := store.memoryRole(t.Context(), "tenant-primary", "role"); err != nil || found {
 		t.Fatalf("other role found=%v err=%v", found, err)
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{querySteps: []identitySQLQueryStep{
 		{columns: roleColumns, rows: [][]driver.Value{roleRow}},
 	}})
-	if role, found, err := store.memoryRole(t.Context(), "workspace-primary", "role"); err != nil || !found || role.RoleID != "role" {
+	if role, found, err := store.memoryRole(t.Context(), "tenant-primary", "role"); err != nil || !found || role.RoleID != "role" {
 		t.Fatalf("role=%#v found=%v err=%v", role, found, err)
 	}
 	closeDB()
@@ -396,21 +396,21 @@ func TestSQLIdentityRemainingWriteAndMenuStages(t *testing.T) {
 	state := &identitySQLState{}
 	store, closeDB := scriptedSQLIdentity(state)
 	if err := store.ApplyIdentityBootstrapAtomically(t.Context(), "", nil, nil, nil); err == nil {
-		t.Fatal("invalid bootstrap workspace accepted")
+		t.Fatal("invalid bootstrap tenant accepted")
 	}
-	if err := store.writeIdentityOrganizationUnit(t.Context(), store.db, "workspace-primary", identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "organizationUnit"}); err != nil {
+	if err := store.writeIdentityOrganizationUnit(t.Context(), store.db, "tenant-primary", identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "organizationUnit"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.writeIdentityUser(t.Context(), store.db, "workspace-primary", identitymodel.IdentityUser{UserID: "user"}); err != nil {
+	if err := store.writeIdentityUser(t.Context(), store.db, "tenant-primary", identitymodel.IdentityUser{UserID: "user"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpsertIdentityUsersAtomically(t.Context(), "workspace-primary", []identitymodel.IdentityUser{{UserID: "user"}}); err != nil {
+	if err := store.UpsertIdentityUsersAtomically(t.Context(), "tenant-primary", []identitymodel.IdentityUser{{UserID: "user"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RemoveIdentityUser(t.Context(), "workspace-primary", "user"); err != nil {
+	if err := store.RemoveIdentityUser(t.Context(), "tenant-primary", "user"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RemoveIdentityRole(t.Context(), "workspace-primary", "role"); err != nil {
+	if err := store.RemoveIdentityRole(t.Context(), "tenant-primary", "role"); err != nil {
 		t.Fatal(err)
 	}
 	request := identitymodel.IdentityRoleRequest{RoleRequestID: "request", UserID: "user", RoleIDs: []string{"role"}}
@@ -418,26 +418,26 @@ func TestSQLIdentityRemainingWriteAndMenuStages(t *testing.T) {
 		{columns: []string{"id"}, rows: [][]driver.Value{{int64(1)}}},
 		{columns: []string{"id"}, rows: [][]driver.Value{{int64(2)}}},
 	}
-	if _, err := store.CreateIdentityRoleRequest(t.Context(), "workspace-primary", request); err != nil {
+	if _, err := store.CreateIdentityRoleRequest(t.Context(), "tenant-primary", request); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateIdentityRoleRequest(t.Context(), "workspace-primary", request); err != nil {
+	if err := store.UpdateIdentityRoleRequest(t.Context(), "tenant-primary", request); err != nil {
 		t.Fatal(err)
 	}
 	request.RoleRequestID, request.CreatedAt, request.Status, request.UpdatedAt = "fixed-request", "created", "approved", "updated"
-	if _, err := store.CreateIdentityRoleRequest(t.Context(), "workspace-primary", request); err != nil {
+	if _, err := store.CreateIdentityRoleRequest(t.Context(), "tenant-primary", request); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateIdentityRoleRequest(t.Context(), "workspace-primary", request); err != nil {
+	if err := store.UpdateIdentityRoleRequest(t.Context(), "tenant-primary", request); err != nil {
 		t.Fatal(err)
 	}
 	role := identitymodel.IdentityRole{RoleID: "role", Key: "key", Status: identitymodel.IdentityStatusActive}
-	if err := store.UpsertIdentityRole(t.Context(), "workspace-primary", role); err != nil {
+	if err := store.UpsertIdentityRole(t.Context(), "tenant-primary", role); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{queryFailAt: 1, failure: wantErr})
-	if _, err := store.loadRoleRequests(t.Context(), "workspace-primary", "", ""); err == nil {
+	if _, err := store.loadRoleRequests(t.Context(), "tenant-primary", "", ""); err == nil {
 		t.Fatal("role request query failure ignored")
 	}
 	closeDB()
@@ -445,17 +445,17 @@ func TestSQLIdentityRemainingWriteAndMenuStages(t *testing.T) {
 	menuColumns := []string{"id", "menu_id", "source_owner", "key", "label", "description", "route", "icon", "parent", "sort", "status"}
 	menuRow := []driver.Value{int64(1), "menu", "application:test", "key", "Menu", "", "/menu", "", nil, int64(1), "active"}
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{queryFailAt: 1, failure: wantErr})
-	if err := store.UpsertIdentityMenu(t.Context(), "workspace-primary", identitymodel.IdentityMenu{MenuID: "menu", SourceOwner: "application:test"}); err == nil {
+	if err := store.UpsertIdentityMenu(t.Context(), "tenant-primary", identitymodel.IdentityMenu{MenuID: "menu", SourceOwner: "application:test"}); err == nil {
 		t.Fatal("menu pre-read failure ignored")
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{queryFailAt: 1, failure: wantErr})
-	if err := store.RemoveIdentityMenu(t.Context(), "workspace-primary", "menu"); err == nil {
+	if err := store.RemoveIdentityMenu(t.Context(), "tenant-primary", "menu"); err == nil {
 		t.Fatal("menu list failure ignored")
 	}
 	closeDB()
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{querySteps: []identitySQLQueryStep{{columns: menuColumns}}})
-	if err := store.RemoveIdentityMenu(t.Context(), "workspace-primary", "missing"); err == nil {
+	if err := store.RemoveIdentityMenu(t.Context(), "tenant-primary", "missing"); err == nil {
 		t.Fatal("missing menu removed")
 	}
 	closeDB()
@@ -467,20 +467,20 @@ func TestSQLIdentityRemainingWriteAndMenuStages(t *testing.T) {
 	}
 	for _, state := range states {
 		store, closeDB = scriptedSQLIdentity(state)
-		if err := store.RemoveIdentityMenu(t.Context(), "workspace-primary", "menu"); err == nil {
+		if err := store.RemoveIdentityMenu(t.Context(), "tenant-primary", "menu"); err == nil {
 			t.Fatal("menu stage failure ignored")
 		}
 		closeDB()
 	}
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{querySteps: []identitySQLQueryStep{{columns: menuColumns, rows: [][]driver.Value{menuRow}}}})
-	if err := store.RemoveIdentityMenu(t.Context(), "workspace-primary", "menu"); err != nil {
+	if err := store.RemoveIdentityMenu(t.Context(), "tenant-primary", "menu"); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
 	otherMenu := append([]driver.Value(nil), menuRow...)
 	otherMenu[0], otherMenu[1], otherMenu[3] = int64(2), "other", "other"
 	store, closeDB = scriptedSQLIdentity(&identitySQLState{querySteps: []identitySQLQueryStep{{columns: menuColumns, rows: [][]driver.Value{otherMenu, menuRow}}}})
-	if err := store.RemoveIdentityMenu(t.Context(), "workspace-primary", "menu"); err != nil {
+	if err := store.RemoveIdentityMenu(t.Context(), "tenant-primary", "menu"); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
@@ -492,7 +492,7 @@ func TestIdentitySubjectLifecycleSQLStages(t *testing.T) {
 		store, closeDB := scriptedSQLIdentity(state)
 		store.BindSubjectLifecyclePersistence()
 		lifecycle := NewIdentitySubjectLifecycleStore(store, func(context.Context, *sql.Tx, string, string, string) error { return nil })
-		if _, err := lifecycle.EraseSubject(t.Context(), "workspace-primary", "user", nil); err == nil {
+		if _, err := lifecycle.EraseSubject(t.Context(), "tenant-primary", "user", nil); err == nil {
 			t.Fatal("erase stage failure ignored")
 		}
 		closeDB()
@@ -504,7 +504,7 @@ func TestIdentitySubjectLifecycleSQLStages(t *testing.T) {
 	}
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{queryFailAt: 2, failure: wantErr, querySteps: []identitySQLQueryStep{{columns: userColumns, rows: [][]driver.Value{userRow}}}})
 	lifecycle := NewIdentitySubjectLifecycleStore(store, func(context.Context, *sql.Tx, string, string, string) error { return nil })
-	if _, err := lifecycle.ExportSubject(t.Context(), "workspace-primary", "user"); err == nil {
+	if _, err := lifecycle.ExportSubject(t.Context(), "tenant-primary", "user"); err == nil {
 		t.Fatal("export preview failure ignored")
 	}
 	closeDB()

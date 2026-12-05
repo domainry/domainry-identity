@@ -10,7 +10,7 @@ import (
 )
 
 func syncManifestIdentityMenus(ctx context.Context, identityStore identityrepository.IdentitySeedRepository, desired []identitymodel.IdentityMenu) error {
-	workspaceID := manifestIdentityWorkspaceID(ctx)
+	tenantID := manifestIdentityTenantID(ctx)
 	for _, menu := range desired {
 		if strings.TrimSpace(menu.MenuID) == "" {
 			continue
@@ -18,7 +18,7 @@ func syncManifestIdentityMenus(ctx context.Context, identityStore identityreposi
 		if menu.Status == "" {
 			menu.Status = identitymodel.IdentityStatusActive
 		}
-		if err := identityStore.UpsertIdentityMenu(ctx, workspaceID, menu); err != nil {
+		if err := identityStore.UpsertIdentityMenu(ctx, tenantID, menu); err != nil {
 			return fmt.Errorf("sync identity menu %s: %w", menu.MenuID, err)
 		}
 	}
@@ -26,7 +26,7 @@ func syncManifestIdentityMenus(ctx context.Context, identityStore identityreposi
 }
 
 func syncManifestIdentityRoleMenus(ctx context.Context, identityStore identityrepository.IdentitySeedRepository, desiredRoles []identitymodel.IdentityRole, desiredRoleMenus []identitymodel.IdentityRoleMenuAssignment) error {
-	workspaceID := manifestIdentityWorkspaceID(ctx)
+	tenantID := manifestIdentityTenantID(ctx)
 	menuIDsByRole := map[string][]string{}
 	for _, assignment := range desiredRoleMenus {
 		if strings.TrimSpace(assignment.RoleID) == "" || strings.TrimSpace(assignment.MenuID) == "" {
@@ -42,7 +42,7 @@ func syncManifestIdentityRoleMenus(ctx context.Context, identityStore identityre
 		for _, menuID := range menuIDsByRole[role.RoleID] {
 			menuSet[menuID] = true
 		}
-		if err := identityStore.SetIdentityRoleMenus(ctx, workspaceID, role.RoleID, sortedKeys(menuSet)); err != nil {
+		if err := identityStore.SetIdentityRoleMenus(ctx, tenantID, role.RoleID, sortedKeys(menuSet)); err != nil {
 			return fmt.Errorf("sync identity role menus %s: %w", role.RoleID, err)
 		}
 	}
@@ -50,7 +50,7 @@ func syncManifestIdentityRoleMenus(ctx context.Context, identityStore identityre
 }
 
 func syncManifestIdentityMenuRetirements(ctx context.Context, identityStore identityrepository.IdentitySeedRepository, desired []identitymodel.IdentityMenu) error {
-	workspaceID := manifestIdentityWorkspaceID(ctx)
+	tenantID := manifestIdentityTenantID(ctx)
 	desiredIDs := map[string]bool{}
 	desiredRoutes := map[string]bool{}
 	for _, menu := range desired {
@@ -61,7 +61,7 @@ func syncManifestIdentityMenuRetirements(ctx context.Context, identityStore iden
 			desiredRoutes[route] = true
 		}
 	}
-	assignments, err := identityStore.ListIdentityRoleMenuAssignments(ctx, workspaceID, "")
+	assignments, err := identityStore.ListIdentityRoleMenuAssignments(ctx, tenantID, "")
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func syncManifestIdentityMenuRetirements(ctx context.Context, identityStore iden
 			assigned[menuID] = true
 		}
 	}
-	menus, err := identityStore.ListIdentityMenus(ctx, workspaceID)
+	menus, err := identityStore.ListIdentityMenus(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func syncManifestIdentityMenuRetirements(ctx context.Context, identityStore iden
 			continue
 		}
 		menu.Status = identitymodel.IdentityStatusDisabled
-		if err := identityStore.UpsertIdentityMenu(ctx, workspaceID, menu); err != nil {
+		if err := identityStore.UpsertIdentityMenu(ctx, tenantID, menu); err != nil {
 			return fmt.Errorf("retire identity menu %s: %w", menu.MenuID, err)
 		}
 	}

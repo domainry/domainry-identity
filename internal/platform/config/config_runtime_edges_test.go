@@ -125,10 +125,10 @@ func TestProductionGlobalApplicationServiceDoesNotRequireBrowserRegistration(t *
 	}
 }
 
-func TestSCIMBearerTokensLoadAsRedactedWorkspaceMap(t *testing.T) {
-	t.Setenv("IDENTITY_SCIM_BEARER_TOKENS", "workspace-a=workspace-a-scim-secret,workspace-b=workspace-b-scim-secret")
+func TestSCIMBearerTokensLoadAsRedactedTenantMap(t *testing.T) {
+	t.Setenv("IDENTITY_SCIM_BEARER_TOKENS", "tenant-a=tenant-a-scim-secret,tenant-b=tenant-b-scim-secret")
 	cfg := FromEnv()
-	if cfg.IdentitySCIMBearerTokens["workspace-a"] != "workspace-a-scim-secret" || cfg.IdentitySCIMBearerTokens["workspace-b"] != "workspace-b-scim-secret" {
+	if cfg.IdentitySCIMBearerTokens["tenant-a"] != "tenant-a-scim-secret" || cfg.IdentitySCIMBearerTokens["tenant-b"] != "tenant-b-scim-secret" {
 		t.Fatalf("SCIM bearer tokens=%v", cfg.IdentitySCIMBearerTokens)
 	}
 	definition, ok := definitionByName(Definitions(), "IDENTITY_SCIM_BEARER_TOKENS")
@@ -142,17 +142,17 @@ func TestProductionSCIMBearerTokensAreStrongScopedAndIndependent(t *testing.T) {
 		Environment: "production", AuthJWTSecret: "jwt-secret", AuthJWTActiveKID: "jwt-1",
 		AuthDefaultPassword: "StrongPassword!", AuthInitialCredentialRotationRequired: true, AuthPasswordMinLength: 12,
 		IdentityDataSecretKey: "integration-secret", IdentityDataActiveKeyID: "data-1", IdentityOperationsAccessToken: "operations-access-token",
-		IdentitySCIMBearerTokens: map[string]string{"workspace-a": "workspace-a-scim-token-with-32-characters"},
+		IdentitySCIMBearerTokens: map[string]string{"tenant-a": "tenant-a-scim-token-with-32-characters"},
 	}
 	setValidProductionListeners(&valid)
 	if err := valid.ValidateSecurity(); err != nil {
 		t.Fatalf("valid SCIM bearer token: %v", err)
 	}
 	for name, tokens := range map[string]map[string]string{
-		"invalid workspace": {"default": "workspace-a-scim-token-with-32-characters"},
-		"weak":              {"workspace-a": "short"},
-		"reused":            {"workspace-a": "shared-scim-token-with-32-characters", "workspace-b": "shared-scim-token-with-32-characters"},
-		"operations":        {"workspace-a": "operations-access-token"},
+		"invalid tenant": {"default": "tenant-a-scim-token-with-32-characters"},
+		"weak":           {"tenant-a": "short"},
+		"reused":         {"tenant-a": "shared-scim-token-with-32-characters", "tenant-b": "shared-scim-token-with-32-characters"},
+		"operations":     {"tenant-a": "operations-access-token"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := valid
@@ -189,15 +189,15 @@ func TestActionUsageRuntimeConfigurationIsOptionalAndBounded(t *testing.T) {
 	development := Config{
 		Environment: "development", IdentityActionUsageRuntimeURL: "http://runtime.internal", IdentityActionUsageRequestTimeout: time.Second,
 		IdentityActionUsageApplicationKey: "domainry-identity-control-plane", IdentityActionUsageRuntimeAudience: "domainry-runtime", IdentityActionUsageCredentialID: "identity-action-usage",
-		IdentityWorkspaceID: "workspace-primary", IdentityApplicationServiceCredentials: map[string]string{"workspace-primary/domainry-identity-control-plane#identity-action-usage": "identity-action-usage-credential"},
+		IdentityTenantID: "tenant-primary", IdentityApplicationServiceCredentials: map[string]string{"tenant-primary/domainry-identity-control-plane#identity-action-usage": "identity-action-usage-credential"},
 	}
 	if err := development.ValidateSaaSDeployment(); err != nil {
 		t.Fatalf("development Runtime query: %v", err)
 	}
 	production := Config{
-		Environment: "production", IdentityApplicationServiceCredentials: map[string]string{"default/runtime": "secret", "workspace-primary/domainry-identity-control-plane#identity-action-usage": "identity-action-usage-credential"},
+		Environment: "production", IdentityApplicationServiceCredentials: map[string]string{"default/runtime": "secret", "tenant-primary/domainry-identity-control-plane#identity-action-usage": "identity-action-usage-credential"},
 		IdentityActionUsageRuntimeURL: "http://runtime.internal", IdentityActionUsageRequestTimeout: time.Second,
-		IdentityActionUsageApplicationKey: "domainry-identity-control-plane", IdentityActionUsageRuntimeAudience: "domainry-runtime", IdentityActionUsageCredentialID: "identity-action-usage", IdentityWorkspaceID: "workspace-primary",
+		IdentityActionUsageApplicationKey: "domainry-identity-control-plane", IdentityActionUsageRuntimeAudience: "domainry-runtime", IdentityActionUsageCredentialID: "identity-action-usage", IdentityTenantID: "tenant-primary",
 	}
 	if err := production.ValidateSaaSDeployment(); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 		t.Fatalf("insecure production Runtime URL error=%v", err)
@@ -218,7 +218,7 @@ func TestActionUsageRuntimeConfigurationIsOptionalAndBounded(t *testing.T) {
 		t.Fatalf("missing Action usage application error=%v", err)
 	}
 	production.IdentityActionUsageApplicationKey = "domainry-identity-control-plane"
-	delete(production.IdentityApplicationServiceCredentials, "workspace-primary/domainry-identity-control-plane#identity-action-usage")
+	delete(production.IdentityApplicationServiceCredentials, "tenant-primary/domainry-identity-control-plane#identity-action-usage")
 	if err := production.ValidateSaaSDeployment(); err == nil || !strings.Contains(err.Error(), "IDENTITY_APPLICATION_SERVICE_CREDENTIALS") {
 		t.Fatalf("missing Action usage credential error=%v", err)
 	}

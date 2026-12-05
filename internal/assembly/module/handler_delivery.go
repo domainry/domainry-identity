@@ -83,17 +83,17 @@ func (adapter moduleHandlerDelivery) authorizedContext(ctx context.Context, acce
 		if err != nil {
 			return ctx, err
 		}
-		if !adapter.binding.acceptsWorkspace(ctx, claims.WorkspaceID) || claims.Audience != string(adapter.binding.application.ApplicationKey) {
+		if !adapter.binding.acceptsTenant(ctx, claims.TenantID) || claims.Audience != string(adapter.binding.application.ApplicationKey) {
 			return ctx, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.handler_delivery_application_scope_mismatch"}
 		}
 		return ctx, nil
 	}
-	workspaceID := strings.TrimSpace(string(workload.WorkspaceID))
-	if !workload.WorkspaceID.Valid() || !adapter.binding.application.ApplicationKey.Valid() || !adapter.binding.acceptsWorkspace(ctx, workspaceID) {
+	tenantID := strings.TrimSpace(string(workload.TenantID))
+	if !workload.TenantID.Valid() || !adapter.binding.application.ApplicationKey.Valid() || !adapter.binding.acceptsTenant(ctx, tenantID) {
 		return ctx, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.handler_delivery_application_scope_mismatch"}
 	}
-	ctx = requestcontext.WithWorkspaceID(ctx, workspaceID)
-	return identityscope.WithScope(ctx, identitysdk.ApplicationScope{WorkspaceID: workload.WorkspaceID, ApplicationKey: adapter.binding.application.ApplicationKey}), nil
+	ctx = requestcontext.WithTenantID(ctx, tenantID)
+	return identityscope.WithScope(ctx, identitysdk.ApplicationScope{TenantID: workload.TenantID, ApplicationKey: adapter.binding.application.ApplicationKey}), nil
 }
 
 var _ identitysdk.HandlerDelivery = moduleHandlerDelivery{}

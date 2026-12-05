@@ -25,42 +25,42 @@ func TestAuthorizationCodeIsBoundAndConsumedExactlyOnce(t *testing.T) {
 	repository := NewAuthStoreWithKeyProvider(identityStore, store.SecretKeyProvider())
 	now := time.Now().UTC()
 	value := authmodel.AuthAuthorizationCode{
-		Code: "one-time-code", WorkspaceID: "workspace-primary", ApplicationKey: "runtime-app",
+		Code: "one-time-code", TenantID: "tenant-primary", ApplicationKey: "runtime-app",
 		RedirectURL: "https://runtime.example.com/auth/callback", ExpiresAt: now.Add(time.Minute).Format(time.RFC3339Nano),
-		Session: authmodel.AuthSession{WorkspaceID: "workspace-primary", AccessToken: "access", RefreshToken: "refresh"},
+		Session: authmodel.AuthSession{TenantID: "tenant-primary", AccessToken: "access", RefreshToken: "refresh"},
 	}
 	if err := repository.CreateAuthAuthorizationCode(t.Context(), value); err != nil {
 		t.Fatal(err)
 	}
-	if workspaceID, found, err := repository.AuthorizationCodeWorkspace(t.Context(), value.Code, value.ApplicationKey, value.RedirectURL, now); err != nil || !found || workspaceID != value.WorkspaceID {
-		t.Fatalf("authorization code workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.AuthorizationCodeTenant(t.Context(), value.Code, value.ApplicationKey, value.RedirectURL, now); err != nil || !found || tenantID != value.TenantID {
+		t.Fatalf("authorization code tenant=%q found=%v err=%v", tenantID, found, err)
 	}
 	for _, mismatch := range []struct {
 		applicationKey string
 		redirectURL    string
 	}{{"other-app", value.RedirectURL}, {value.ApplicationKey, "https://other.example.com/callback"}} {
-		if workspaceID, found, err := repository.AuthorizationCodeWorkspace(t.Context(), value.Code, mismatch.applicationKey, mismatch.redirectURL, now); err != nil || found || workspaceID != "" {
-			t.Fatalf("mismatched authorization code workspace=%q found=%v err=%v", workspaceID, found, err)
+		if tenantID, found, err := repository.AuthorizationCodeTenant(t.Context(), value.Code, mismatch.applicationKey, mismatch.redirectURL, now); err != nil || found || tenantID != "" {
+			t.Fatalf("mismatched authorization code tenant=%q found=%v err=%v", tenantID, found, err)
 		}
 	}
-	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, "other-app", value.RedirectURL, "", now); err != nil || consumed {
+	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, "other-app", value.RedirectURL, "", now); err != nil || consumed {
 		t.Fatalf("wrong application consumed=%v err=%v", consumed, err)
 	}
-	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, value.ApplicationKey, "https://other.example.com/callback", "", now); err != nil || consumed {
+	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, value.ApplicationKey, "https://other.example.com/callback", "", now); err != nil || consumed {
 		t.Fatalf("wrong redirect consumed=%v err=%v", consumed, err)
 	}
-	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), "workspace-b", value.Code, value.ApplicationKey, value.RedirectURL, "", now); err != nil || consumed {
-		t.Fatalf("wrong workspace consumed=%v err=%v", consumed, err)
+	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), "tenant-b", value.Code, value.ApplicationKey, value.RedirectURL, "", now); err != nil || consumed {
+		t.Fatalf("wrong tenant consumed=%v err=%v", consumed, err)
 	}
-	session, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, value.ApplicationKey, value.RedirectURL, "", now)
+	session, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, value.ApplicationKey, value.RedirectURL, "", now)
 	if err != nil || !consumed || session.RefreshToken != "refresh" {
 		t.Fatalf("session=%#v consumed=%v err=%v", session, consumed, err)
 	}
-	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, value.ApplicationKey, value.RedirectURL, "", now); err != nil || consumed {
+	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, value.ApplicationKey, value.RedirectURL, "", now); err != nil || consumed {
 		t.Fatalf("replay consumed=%v err=%v", consumed, err)
 	}
-	if workspaceID, found, err := repository.AuthorizationCodeWorkspace(t.Context(), value.Code, value.ApplicationKey, value.RedirectURL, now); err != nil || found || workspaceID != "" {
-		t.Fatalf("consumed authorization code workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.AuthorizationCodeTenant(t.Context(), value.Code, value.ApplicationKey, value.RedirectURL, now); err != nil || found || tenantID != "" {
+		t.Fatalf("consumed authorization code tenant=%q found=%v err=%v", tenantID, found, err)
 	}
 	var persisted string
 	if err := store.DB().QueryRowContext(t.Context(), "SELECT session_json FROM _identity_auth_authorization_codes").Scan(&persisted); err != nil {
@@ -87,9 +87,9 @@ func TestDistinctAuthorizationCodesConsumeConcurrentlyOnSQLite(t *testing.T) {
 	values := make([]authmodel.AuthAuthorizationCode, 0, concurrentCodes)
 	for index := 0; index < concurrentCodes; index++ {
 		value := authmodel.AuthAuthorizationCode{
-			Code: "parallel-one-time-code-" + string(rune('a'+index)), WorkspaceID: "workspace-primary", ApplicationKey: "verdent-knowledge",
+			Code: "parallel-one-time-code-" + string(rune('a'+index)), TenantID: "tenant-primary", ApplicationKey: "verdent-knowledge",
 			RedirectURL: "http://127.0.0.1:8080/auth/callback", ExpiresAt: now.Add(time.Minute).Format(time.RFC3339Nano),
-			Session: authmodel.AuthSession{WorkspaceID: "workspace-primary", AccessToken: "access", RefreshToken: "refresh"},
+			Session: authmodel.AuthSession{TenantID: "tenant-primary", AccessToken: "access", RefreshToken: "refresh"},
 		}
 		if err := repository.CreateAuthAuthorizationCode(t.Context(), value); err != nil {
 			t.Fatal(err)
@@ -106,7 +106,7 @@ func TestDistinctAuthorizationCodesConsumeConcurrentlyOnSQLite(t *testing.T) {
 		go func() {
 			defer wait.Done()
 			<-start
-			_, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, value.ApplicationKey, value.RedirectURL, "", now)
+			_, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, value.ApplicationKey, value.RedirectURL, "", now)
 			if err != nil {
 				errors <- err
 				return
@@ -146,25 +146,25 @@ func TestAuthorizationCodePKCEFailureDoesNotConsumeCode(t *testing.T) {
 	digest := sha256.Sum256([]byte(verifier))
 	value := authmodel.AuthAuthorizationCode{
 		Code:                "pkce-one-time-code",
-		WorkspaceID:         "workspace-primary",
+		TenantID:            "tenant-primary",
 		ApplicationKey:      "verdent-knowledge",
 		RedirectURL:         "http://127.0.0.1:8080/auth/callback",
 		CodeChallenge:       base64.RawURLEncoding.EncodeToString(digest[:]),
 		CodeChallengeMethod: "S256",
 		ExpiresAt:           now.Add(time.Minute).Format(time.RFC3339Nano),
-		Session:             authmodel.AuthSession{WorkspaceID: "workspace-primary", AccessToken: "access", RefreshToken: "refresh"},
+		Session:             authmodel.AuthSession{TenantID: "tenant-primary", AccessToken: "access", RefreshToken: "refresh"},
 	}
 	if err := repository.CreateAuthAuthorizationCode(t.Context(), value); err != nil {
 		t.Fatal(err)
 	}
-	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, value.ApplicationKey, value.RedirectURL, "wrong-verifier-that-is-long-enough-0123456789abcdef", now); err != nil || consumed {
+	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, value.ApplicationKey, value.RedirectURL, "wrong-verifier-that-is-long-enough-0123456789abcdef", now); err != nil || consumed {
 		t.Fatalf("wrong verifier consumed=%v err=%v", consumed, err)
 	}
-	session, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, value.ApplicationKey, value.RedirectURL, verifier, now)
+	session, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, value.ApplicationKey, value.RedirectURL, verifier, now)
 	if err != nil || !consumed || session.RefreshToken != "refresh" {
 		t.Fatalf("session=%#v consumed=%v err=%v", session, consumed, err)
 	}
-	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.WorkspaceID, value.Code, value.ApplicationKey, value.RedirectURL, verifier, now); err != nil || consumed {
+	if _, consumed, err := repository.ConsumeAuthAuthorizationCode(t.Context(), value.TenantID, value.Code, value.ApplicationKey, value.RedirectURL, verifier, now); err != nil || consumed {
 		t.Fatalf("replay consumed=%v err=%v", consumed, err)
 	}
 }

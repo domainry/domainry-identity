@@ -73,7 +73,7 @@ func IdentityBuiltinAuthorizationActions() []identitymodel.IdentityActionDefinit
 		authPrincipalAction("auth.role_requests.create", "角色申请", "创建", "POST", "/auth/role-requests", "创建当前用户角色申请"),
 		authPrincipalAction("identity.effective_menus.get", "有效菜单", "获取", "GET", "/identity/effective-menus", "获取当前用户有效菜单"),
 
-		// SCIM authenticates its workspace-scoped bearer inside the protocol
+		// SCIM authenticates its tenant-scoped bearer inside the protocol
 		// handler. The outer Action stays anonymous for the same reason as the
 		// session validation routes: a human access-token verifier must not
 		// consume or reject a directory provisioning credential first.
@@ -187,7 +187,7 @@ func IdentityBuiltinAuthorizationActions() []identitymodel.IdentityActionDefinit
 	out = append(out, identityMetadataNonHTTPActions(metadata)...)
 	out = append(out, identityHandlerDeliveryNonHTTPActions()...)
 	out = append(out, identityOrganizationUnitDeliveryNonHTTPActions()...)
-	out = append(out, identityWorkspaceUsageNonHTTPActions()...)
+	out = append(out, identityTenantUsageNonHTTPActions()...)
 	for _, spec := range specs {
 		out = append(out, buildIdentityBuiltinAction(spec))
 	}
@@ -204,23 +204,23 @@ func identityOrganizationUnitDeliveryNonHTTPActions() []identitymodel.IdentityAc
 	}
 }
 
-func identityWorkspaceUsageNonHTTPActions() []identitymodel.IdentityActionDefinition {
+func identityTenantUsageNonHTTPActions() []identitymodel.IdentityActionDefinition {
 	action := nonHTTPPermissionAction(
-		identitycontract.IdentityWorkspaceIdentityUsageAggregate,
-		"identity.workspace_identity_usage",
-		"Workspace Identity 用量",
+		identitycontract.IdentityTenantIdentityUsageAggregate,
+		"identity.tenant_identity_usage",
+		"Tenant Identity 用量",
 		"aggregate",
 		"聚合",
-		"按宿主授权的活跃 Workspace 聚合非敏感账号分类计数",
+		"按宿主授权的活跃 Tenant 聚合非敏感账号分类计数",
 		actioncontract.EffectRead,
 		actioncontract.RiskMedium,
 	)
 	// The embedded installation authority validates this purpose-specific
-	// credential. A Workspace principal is not sufficient.
+	// credential. A Tenant principal is not sufficient.
 	action.Permission = nil
 	action.Authorization = actioncontract.Authorization{
 		Strategy:  actioncontract.AuthorizationSigned,
-		PolicyKey: identitycontract.IdentityWorkspaceIdentityUsageAggregate,
+		PolicyKey: identitycontract.IdentityTenantIdentityUsageAggregate,
 	}
 	action.IdempotencyDecision = "not_applicable_current_usage_read"
 	action.AuditClass = "installation_identity_usage"

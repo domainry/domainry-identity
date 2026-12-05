@@ -9,18 +9,18 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-// workspaceAuthIdentity adapts the workspace-neutral Auth domain port to the
-// explicitly workspace-scoped Identity application service.
-type workspaceAuthIdentity struct {
+// tenantAuthIdentity adapts the tenant-neutral Auth domain port to the
+// explicitly tenant-scoped Identity application service.
+type tenantAuthIdentity struct {
 	identity *identityapplication.IdentityApplicationService
 }
 
-func (a workspaceAuthIdentity) scoped(ctx context.Context) (*identityapplication.IdentityApplicationService, error) {
-	workspaceID := requestcontext.WorkspaceID(ctx)
-	return a.identity.ForWorkspace(workspaceID)
+func (a tenantAuthIdentity) scoped(ctx context.Context) (*identityapplication.IdentityApplicationService, error) {
+	tenantID := requestcontext.TenantID(ctx)
+	return a.identity.ForTenant(tenantID)
 }
 
-func (a workspaceAuthIdentity) AssignUserRole(ctx context.Context, assignment identitymodel.IdentityUserRoleAssignment) error {
+func (a tenantAuthIdentity) AssignUserRole(ctx context.Context, assignment identitymodel.IdentityUserRoleAssignment) error {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return err
@@ -28,7 +28,7 @@ func (a workspaceAuthIdentity) AssignUserRole(ctx context.Context, assignment id
 	return scoped.AssignUserRole(ctx, assignment)
 }
 
-func (a workspaceAuthIdentity) ListRoles(ctx context.Context) ([]identitymodel.IdentityRole, error) {
+func (a tenantAuthIdentity) ListRoles(ctx context.Context) ([]identitymodel.IdentityRole, error) {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return nil, err
@@ -36,7 +36,7 @@ func (a workspaceAuthIdentity) ListRoles(ctx context.Context) ([]identitymodel.I
 	return scoped.ListRoles(ctx)
 }
 
-func (a workspaceAuthIdentity) UpsertUser(ctx context.Context, user identitymodel.IdentityUser) error {
+func (a tenantAuthIdentity) UpsertUser(ctx context.Context, user identitymodel.IdentityUser) error {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return err
@@ -44,7 +44,7 @@ func (a workspaceAuthIdentity) UpsertUser(ctx context.Context, user identitymode
 	return scoped.UpsertUser(ctx, user)
 }
 
-func (a workspaceAuthIdentity) UserByID(ctx context.Context, userID string) (identitymodel.IdentityUser, bool, error) {
+func (a tenantAuthIdentity) UserByID(ctx context.Context, userID string) (identitymodel.IdentityUser, bool, error) {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
@@ -52,7 +52,7 @@ func (a workspaceAuthIdentity) UserByID(ctx context.Context, userID string) (ide
 	return scoped.UserByID(ctx, userID)
 }
 
-func (a workspaceAuthIdentity) UserByLogin(ctx context.Context, login string) (identitymodel.IdentityUser, bool, error) {
+func (a tenantAuthIdentity) UserByLogin(ctx context.Context, login string) (identitymodel.IdentityUser, bool, error) {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
@@ -60,7 +60,7 @@ func (a workspaceAuthIdentity) UserByLogin(ctx context.Context, login string) (i
 	return scoped.UserByLogin(ctx, login)
 }
 
-func (a workspaceAuthIdentity) ActiveRolesForUser(ctx context.Context, userID string) ([]identitymodel.IdentityRole, error) {
+func (a tenantAuthIdentity) ActiveRolesForUser(ctx context.Context, userID string) ([]identitymodel.IdentityRole, error) {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return nil, err
@@ -68,7 +68,7 @@ func (a workspaceAuthIdentity) ActiveRolesForUser(ctx context.Context, userID st
 	return scoped.ActiveRolesForUser(ctx, userID)
 }
 
-func (a workspaceAuthIdentity) PublishedRoleDefinition(ctx context.Context, key string) (identitymodel.RoleSchema, bool) {
+func (a tenantAuthIdentity) PublishedRoleDefinition(ctx context.Context, key string) (identitymodel.RoleSchema, bool) {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return identitymodel.RoleSchema{}, false
@@ -76,7 +76,7 @@ func (a workspaceAuthIdentity) PublishedRoleDefinition(ctx context.Context, key 
 	return scoped.PublishedRoleDefinition(ctx, key)
 }
 
-func (a workspaceAuthIdentity) ResolveEffectivePermissions(ctx context.Context, userID string) ([]string, error) {
+func (a tenantAuthIdentity) ResolveEffectivePermissions(ctx context.Context, userID string) ([]string, error) {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return nil, err
@@ -84,7 +84,7 @@ func (a workspaceAuthIdentity) ResolveEffectivePermissions(ctx context.Context, 
 	return scoped.ResolveEffectivePermissions(ctx, userID)
 }
 
-func (a workspaceAuthIdentity) ResolvePrincipal(ctx context.Context, userID string) (identitymodel.Principal, error) {
+func (a tenantAuthIdentity) ResolvePrincipal(ctx context.Context, userID string) (identitymodel.Principal, error) {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return identitymodel.Principal{}, err
@@ -92,7 +92,7 @@ func (a workspaceAuthIdentity) ResolvePrincipal(ctx context.Context, userID stri
 	return scoped.ResolvePrincipal(ctx, userID)
 }
 
-func (a workspaceAuthIdentity) ReconcileSystemManagedBusinessRoles(ctx context.Context, userID string) error {
+func (a tenantAuthIdentity) ReconcileSystemManagedBusinessRoles(ctx context.Context, userID string) error {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
 		return err
@@ -100,12 +100,12 @@ func (a workspaceAuthIdentity) ReconcileSystemManagedBusinessRoles(ctx context.C
 	return scoped.ReconcileSystemManagedBusinessRoles(ctx, userID)
 }
 
-func (a workspaceAuthIdentity) UpdateUserLocale(ctx context.Context, workspaceID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, error) {
-	scoped, err := a.identity.ForWorkspace(workspaceID)
+func (a tenantAuthIdentity) UpdateUserLocale(ctx context.Context, tenantID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, error) {
+	scoped, err := a.identity.ForTenant(tenantID)
 	if err != nil {
 		return identitymodel.IdentityUser{}, err
 	}
-	return scoped.UpdateUserLocale(ctx, workspaceID, userID, locale, expectedVersion)
+	return scoped.UpdateUserLocale(ctx, tenantID, userID, locale, expectedVersion)
 }
 
-var _ authcontract.AuthSystemManagedRoleReconciler = workspaceAuthIdentity{}
+var _ authcontract.AuthSystemManagedRoleReconciler = tenantAuthIdentity{}

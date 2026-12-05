@@ -13,12 +13,12 @@ import (
 // the manifest-owned role definitions.
 func (s *SQLIdentityStore) ApplyIdentityBootstrapAtomically(
 	ctx context.Context,
-	workspaceID string,
+	tenantID string,
 	organizationUnits []identitymodel.IdentityOrganizationUnit,
 	users []identitymodel.IdentityUser,
 	roleAssignments []identitymodel.IdentityUserRoleAssignment,
 ) error {
-	if _, err := identityWorkspaceID(workspaceID); err != nil {
+	if _, err := identityTenantID(tenantID); err != nil {
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -30,17 +30,17 @@ func (s *SQLIdentityStore) ApplyIdentityBootstrapAtomically(
 		return cause
 	}
 	for _, organizationUnit := range organizationUnits {
-		if err := s.writeIdentityOrganizationUnit(ctx, tx, workspaceID, organizationUnit); err != nil {
+		if err := s.writeIdentityOrganizationUnit(ctx, tx, tenantID, organizationUnit); err != nil {
 			return rollback(fmt.Errorf("write bootstrap organization unit %s: %w", organizationUnit.OrganizationUnitID, err))
 		}
 	}
 	for _, user := range users {
-		if err := s.writeIdentityUser(ctx, tx, workspaceID, user); err != nil {
+		if err := s.writeIdentityUser(ctx, tx, tenantID, user); err != nil {
 			return rollback(fmt.Errorf("write bootstrap user %s: %w", user.UserID, err))
 		}
 	}
 	for _, assignment := range roleAssignments {
-		if err := s.writeIdentityUserRoleAssignment(ctx, tx, workspaceID, assignment); err != nil {
+		if err := s.writeIdentityUserRoleAssignment(ctx, tx, tenantID, assignment); err != nil {
 			return rollback(fmt.Errorf("write bootstrap user role %s/%s: %w", assignment.UserID, assignment.RoleID, err))
 		}
 	}

@@ -11,13 +11,13 @@ import (
 
 func TestApplicationCredentialRegistryAuthorizesOnlyItsBoundScope(t *testing.T) {
 	registry, err := NewApplicationCredentialRegistry(map[string]string{
-		"workspace-a/orders-runtime": "orders-service-secret",
-		"workspace-b/notify-runtime": "notify-service-secret",
-	}, map[string][]string{"workspace-a/orders-runtime": {"application:orders-runtime"}}, 100)
+		"tenant-a/orders-runtime": "orders-service-secret",
+		"tenant-b/notify-runtime": "notify-service-secret",
+	}, map[string][]string{"tenant-a/orders-runtime": {"application:orders-runtime"}}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	orders := identitysdk.ApplicationScope{WorkspaceID: "workspace-a", ApplicationKey: "orders-runtime"}
+	orders := identitysdk.ApplicationScope{TenantID: "tenant-a", ApplicationKey: "orders-runtime"}
 	if decision := registry.Authorize("Bearer orders-service-secret", orders); !decision.Authenticated || decision.RateLimited {
 		t.Fatal("matching application credential was rejected")
 	}
@@ -28,9 +28,9 @@ func TestApplicationCredentialRegistryAuthorizesOnlyItsBoundScope(t *testing.T) 
 		t.Fatalf("credential escaped its permission owner scope: %+v", decision)
 	}
 	for name, scope := range map[string]identitysdk.ApplicationScope{
-		"missing workspace": {ApplicationKey: "orders-runtime"},
-		"wrong workspace":   {WorkspaceID: "workspace-b", ApplicationKey: "orders-runtime"},
-		"wrong application": {WorkspaceID: "workspace-a", ApplicationKey: "notify-runtime"},
+		"missing tenant":    {ApplicationKey: "orders-runtime"},
+		"wrong tenant":      {TenantID: "tenant-b", ApplicationKey: "orders-runtime"},
+		"wrong application": {TenantID: "tenant-a", ApplicationKey: "notify-runtime"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if registry.Authorize("Bearer orders-service-secret", scope).Authenticated {
@@ -48,33 +48,33 @@ func TestApplicationCredentialRegistryAuthorizesOnlyItsBoundScope(t *testing.T) 
 	}
 }
 
-func TestApplicationCredentialRegistryUsesWorkspaceAndApplication(t *testing.T) {
-	registry, err := NewApplicationCredentialRegistry(map[string]string{"workspace-primary/orders-runtime": "service-secret"}, nil, 100)
+func TestApplicationCredentialRegistryUsesTenantAndApplication(t *testing.T) {
+	registry, err := NewApplicationCredentialRegistry(map[string]string{"tenant-primary/orders-runtime": "service-secret"}, nil, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := identitysdk.ApplicationScope{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	scope := identitysdk.ApplicationScope{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	if decision := registry.Authorize("Bearer service-secret", scope); !decision.Authenticated || decision.RateLimited {
-		t.Fatal("explicit workspace application scope was rejected")
+		t.Fatal("explicit tenant application scope was rejected")
 	}
 }
 
 func TestApplicationCredentialRegistryParsesEscapedIdentifiersAndRejectsInvalidConfiguration(t *testing.T) {
-	registry, err := NewApplicationCredentialRegistry(map[string]string{"workspace%2Fone/app%2Fone": "service-secret"}, nil, 100)
+	registry, err := NewApplicationCredentialRegistry(map[string]string{"tenant%2Fone/app%2Fone": "service-secret"}, nil, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decision := registry.Authorize("Bearer service-secret", identitysdk.ApplicationScope{WorkspaceID: "workspace/one", ApplicationKey: "app/one"}); !decision.Authenticated || decision.RateLimited {
+	if decision := registry.Authorize("Bearer service-secret", identitysdk.ApplicationScope{TenantID: "tenant/one", ApplicationKey: "app/one"}); !decision.Authenticated || decision.RateLimited {
 		t.Fatal("escaped scope identifiers were not decoded")
 	}
 	for name, values := range map[string]map[string]string{
-		"three segments":          {"tenant-a/workspace-a/orders-runtime": "secret"},
-		"duplicate decoded scope": {"workspace-a/orders-runtime#blue": "secret-1", "workspace-a/orders-runtime#%62lue": "secret-2"},
-		"missing segment":         {"workspace-only": "secret"},
-		"too many segments":       {"tenant/workspace/application/extra": "secret"},
-		"empty credential ID":     {"workspace-primary/orders-runtime#": "secret"},
-		"empty credential":        {"workspace-primary/orders-runtime": " "},
-		"duplicate credential":    {"workspace-primary/orders-runtime": "same", "workspace-primary/notify-runtime": "same"},
+		"three segments":          {"tenant-a/tenant-a/orders-runtime": "secret"},
+		"duplicate decoded scope": {"tenant-a/orders-runtime#blue": "secret-1", "tenant-a/orders-runtime#%62lue": "secret-2"},
+		"missing segment":         {"tenant-only": "secret"},
+		"too many segments":       {"tenant/tenant/application/extra": "secret"},
+		"empty credential ID":     {"tenant-primary/orders-runtime#": "secret"},
+		"empty credential":        {"tenant-primary/orders-runtime": " "},
+		"duplicate credential":    {"tenant-primary/orders-runtime": "same", "tenant-primary/notify-runtime": "same"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := NewApplicationCredentialRegistry(values, nil, 100); err == nil {
@@ -85,11 +85,11 @@ func TestApplicationCredentialRegistryParsesEscapedIdentifiersAndRejectsInvalidC
 }
 
 func TestApplicationCredentialRegistryRejectsInvalidPermissionOwnerScopes(t *testing.T) {
-	credentials := map[string]string{"workspace-primary/orders-runtime": "service-secret"}
+	credentials := map[string]string{"tenant-primary/orders-runtime": "service-secret"}
 	for name, owners := range map[string]map[string][]string{
-		"invalid owner": {"workspace-primary/orders-runtime": {"Application Owner"}},
-		"orphan scope":  {"workspace-primary/other-runtime": {"application:other-runtime"}},
-		"empty owners":  {"workspace-primary/orders-runtime": nil},
+		"invalid owner": {"tenant-primary/orders-runtime": {"Application Owner"}},
+		"orphan scope":  {"tenant-primary/other-runtime": {"application:other-runtime"}},
+		"empty owners":  {"tenant-primary/orders-runtime": nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := NewApplicationCredentialRegistry(credentials, owners, 100); err == nil {
@@ -100,10 +100,10 @@ func TestApplicationCredentialRegistryRejectsInvalidPermissionOwnerScopes(t *tes
 }
 
 func TestApplicationCredentialRegistryCapsServiceTokenAudienceAndGrants(t *testing.T) {
-	application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	registry, err := NewApplicationCredentialRegistry(
-		map[string]string{"workspace-primary/orders-runtime": "service-secret"}, nil, 100,
-		map[string][]string{"workspace-primary/orders-runtime": {"audience:notification-runtime", "grant:notification_event.publish", "grant:notification_event.read"}},
+		map[string]string{"tenant-primary/orders-runtime": "service-secret"}, nil, 100,
+		map[string][]string{"tenant-primary/orders-runtime": {"audience:notification-runtime", "grant:notification_event.publish", "grant:notification_event.read"}},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestApplicationCredentialRegistryCapsServiceTokenAudienceAndGrants(t *testi
 	}
 }
 
-func TestGlobalApplicationServiceCredentialScopesTokensByWorkspaceAndPolicy(t *testing.T) {
+func TestGlobalApplicationServiceCredentialScopesTokensByTenantAndPolicy(t *testing.T) {
 	registry, err := NewApplicationCredentialRegistry(nil, nil, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -140,22 +140,22 @@ func TestGlobalApplicationServiceCredentialScopesTokensByWorkspaceAndPolicy(t *t
 	}
 	registry.clock = func() time.Time { return time.Date(2026, 11, 1, 2, 0, 0, 0, time.UTC) }
 	request := identitysdk.ExchangeApplicationServiceTokenRequest{
-		Application: identitysdk.ApplicationRef{WorkspaceID: "workspace-a", ApplicationKey: "verdent-knowledge"},
+		Application: identitysdk.ApplicationRef{TenantID: "tenant-a", ApplicationKey: "verdent-knowledge"},
 		Audience:    "domainry-runtime", Grants: []identitysdk.ApplicationServiceGrant{{Resource: "enterprise.knowledge", Action: "index_target"}},
 	}
 	decision := registry.AuthorizeApplicationServiceRequest("Bearer global-knowledge-secret", request)
-	if !decision.Authenticated || !decision.ServicePolicyAllowed || decision.RateLimited || decision.WorkspaceID != "workspace-a" || decision.CredentialID != "global-index" {
-		t.Fatalf("workspace-a decision=%+v", decision)
+	if !decision.Authenticated || !decision.ServicePolicyAllowed || decision.RateLimited || decision.TenantID != "tenant-a" || decision.CredentialID != "global-index" {
+		t.Fatalf("tenant-a decision=%+v", decision)
 	}
-	if !registry.Active(identitysdk.ApplicationScope{WorkspaceID: "workspace-a", ApplicationKey: "verdent-knowledge"}, "global-index") {
+	if !registry.Active(identitysdk.ApplicationScope{TenantID: "tenant-a", ApplicationKey: "verdent-knowledge"}, "global-index") {
 		t.Fatal("issued global credential ID was not active for resource verification")
 	}
 	if decision = registry.AuthorizeApplicationServiceRequest("Bearer global-knowledge-secret", request); !decision.Authenticated || !decision.RateLimited {
-		t.Fatalf("workspace-a rate limit=%+v", decision)
+		t.Fatalf("tenant-a rate limit=%+v", decision)
 	}
-	request.Application.WorkspaceID = "workspace-b"
+	request.Application.TenantID = "tenant-b"
 	if decision = registry.AuthorizeApplicationServiceRequest("Bearer global-knowledge-secret", request); !decision.Authenticated || !decision.ServicePolicyAllowed || decision.RateLimited {
-		t.Fatalf("workspace-b shared rate bucket or rejected=%+v", decision)
+		t.Fatalf("tenant-b shared rate bucket or rejected=%+v", decision)
 	}
 	request.Audience = "other-runtime"
 	if decision = registry.AuthorizeApplicationServiceRequest("Bearer global-knowledge-secret", request); !decision.Authenticated || decision.ServicePolicyAllowed {
@@ -164,7 +164,7 @@ func TestGlobalApplicationServiceCredentialScopesTokensByWorkspaceAndPolicy(t *t
 }
 
 func TestGlobalApplicationServiceCredentialRejectsScopedSecretReuse(t *testing.T) {
-	registry, err := NewApplicationCredentialRegistry(map[string]string{"workspace-a/verdent-knowledge": "reused-secret"}, nil, 100)
+	registry, err := NewApplicationCredentialRegistry(map[string]string{"tenant-a/verdent-knowledge": "reused-secret"}, nil, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,14 +179,14 @@ func TestGlobalApplicationServiceCredentialRejectsScopedSecretReuse(t *testing.T
 
 func TestApplicationCredentialRegistryResolvesGlobalVerifierByUniqueResourceCredential(t *testing.T) {
 	registry, err := NewApplicationCredentialRegistry(map[string]string{
-		"workspace-primary/domainry-notification": "notification-secret",
-		"workspace-other/domainry-notification":   "other-notification-secret",
+		"tenant-primary/domainry-notification": "notification-secret",
+		"tenant-other/domainry-notification":   "other-notification-secret",
 	}, nil, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
 	decision := registry.AuthorizeAudience("Bearer notification-secret", "domainry-notification")
-	if !decision.Authenticated || decision.RateLimited || decision.WorkspaceID != "workspace-primary" || decision.ApplicationKey != "domainry-notification" {
+	if !decision.Authenticated || decision.RateLimited || decision.TenantID != "tenant-primary" || decision.ApplicationKey != "domainry-notification" {
 		t.Fatalf("global verifier decision = %+v", decision)
 	}
 	if decision := registry.AuthorizeAudience("Bearer notification-secret", "other-runtime"); decision.Authenticated {
@@ -209,7 +209,7 @@ func TestApplicationCredentialRegistryAuthorizesGlobalResourceVerifier(t *testin
 		t.Fatal(err)
 	}
 	decision := registry.AuthorizeAudience("Bearer global-knowledge-secret", "verdent-knowledge")
-	if !decision.Authenticated || !decision.Global || decision.RateLimited || decision.WorkspaceID != "" || decision.ApplicationKey != "verdent-knowledge" || decision.CredentialID != "global-service" {
+	if !decision.Authenticated || !decision.Global || decision.RateLimited || decision.TenantID != "" || decision.ApplicationKey != "verdent-knowledge" || decision.CredentialID != "global-service" {
 		t.Fatalf("global verifier decision=%+v", decision)
 	}
 	if escaped := registry.AuthorizeAudience("Bearer global-knowledge-secret", "other-application"); escaped.Authenticated {
@@ -218,13 +218,13 @@ func TestApplicationCredentialRegistryAuthorizesGlobalResourceVerifier(t *testin
 }
 
 func TestApplicationCredentialRegistryRejectsInvalidServicePolicies(t *testing.T) {
-	credentials := map[string]string{"workspace-primary/orders-runtime": "service-secret"}
+	credentials := map[string]string{"tenant-primary/orders-runtime": "service-secret"}
 	for name, policies := range map[string]map[string][]string{
-		"orphan scope": {"workspace-primary/other-runtime": {"audience:notification-runtime"}},
-		"empty policy": {"workspace-primary/orders-runtime": nil},
-		"bad audience": {"workspace-primary/orders-runtime": {"audience:Notification Runtime"}},
-		"bad grant":    {"workspace-primary/orders-runtime": {"grant:notification_event"}},
-		"bad kind":     {"workspace-primary/orders-runtime": {"role:administrator"}},
+		"orphan scope": {"tenant-primary/other-runtime": {"audience:notification-runtime"}},
+		"empty policy": {"tenant-primary/orders-runtime": nil},
+		"bad audience": {"tenant-primary/orders-runtime": {"audience:Notification Runtime"}},
+		"bad grant":    {"tenant-primary/orders-runtime": {"grant:notification_event"}},
+		"bad kind":     {"tenant-primary/orders-runtime": {"role:administrator"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := NewApplicationCredentialRegistry(credentials, nil, 100, policies); err == nil {
@@ -236,14 +236,14 @@ func TestApplicationCredentialRegistryRejectsInvalidServicePolicies(t *testing.T
 
 func TestApplicationCredentialRotationSharesOneApplicationRateBucket(t *testing.T) {
 	registry, err := NewApplicationCredentialRegistry(map[string]string{
-		"workspace-primary/orders-runtime#old": "old-service-secret",
-		"workspace-primary/orders-runtime#new": "new-service-secret",
+		"tenant-primary/orders-runtime#old": "old-service-secret",
+		"tenant-primary/orders-runtime#new": "new-service-secret",
 	}, nil, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry.clock = func() time.Time { return time.Date(2026, 8, 27, 4, 30, 0, 0, time.UTC) }
-	scope := identitysdk.ApplicationScope{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	scope := identitysdk.ApplicationScope{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	if !registry.Active(scope, "old") || !registry.Active(scope, "new") || registry.Active(scope, "retired") {
 		t.Fatal("credential rotation IDs were not constrained to active registrations")
 	}
@@ -260,21 +260,21 @@ func TestApplicationCredentialRotationSharesOneApplicationRateBucket(t *testing.
 
 func TestApplicationCredentialRateLimitsAreIndependentPerApplication(t *testing.T) {
 	registry, err := NewApplicationCredentialRegistry(map[string]string{
-		"workspace-primary/orders-runtime": "orders-service-secret",
-		"workspace-primary/notify-runtime": "notify-service-secret",
+		"tenant-primary/orders-runtime": "orders-service-secret",
+		"tenant-primary/notify-runtime": "notify-service-secret",
 	}, nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	registry.clock = func() time.Time { return time.Date(2026, 8, 27, 4, 30, 0, 0, time.UTC) }
-	orders := identitysdk.ApplicationScope{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	orders := identitysdk.ApplicationScope{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	if decision := registry.Authorize("Bearer orders-service-secret", orders); !decision.Authenticated || decision.RateLimited || decision.Remaining != 0 {
 		t.Fatalf("first orders request=%+v", decision)
 	}
 	if decision := registry.Authorize("Bearer orders-service-secret", orders); !decision.Authenticated || !decision.RateLimited {
 		t.Fatalf("second orders request=%+v", decision)
 	}
-	notify := identitysdk.ApplicationScope{WorkspaceID: "workspace-primary", ApplicationKey: "notify-runtime"}
+	notify := identitysdk.ApplicationScope{TenantID: "tenant-primary", ApplicationKey: "notify-runtime"}
 	if decision := registry.Authorize("Bearer notify-service-secret", notify); !decision.Authenticated || decision.RateLimited {
 		t.Fatalf("notify request shared the orders rate bucket: %+v", decision)
 	}
@@ -285,7 +285,7 @@ func TestApplicationCredentialRateLimitsAreIndependentPerApplication(t *testing.
 }
 
 func TestApplicationCredentialHTTPBoundaryReturnsRateLimitResponse(t *testing.T) {
-	registry, err := NewApplicationCredentialRegistry(map[string]string{"workspace-primary/orders-runtime": "orders-service-secret"}, nil, 1)
+	registry, err := NewApplicationCredentialRegistry(map[string]string{"tenant-primary/orders-runtime": "orders-service-secret"}, nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestApplicationCredentialHTTPBoundaryReturnsRateLimitResponse(t *testing.T)
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(code))
 	}}
-	scope := identitysdk.ApplicationScope{WorkspaceID: "workspace-primary", ApplicationKey: "orders-runtime"}
+	scope := identitysdk.ApplicationScope{TenantID: "tenant-primary", ApplicationKey: "orders-runtime"}
 	firstRequest := httptest.NewRequest(http.MethodPost, "/identity/users/query", nil)
 	firstRequest.Header.Set("Authorization", "Bearer orders-service-secret")
 	if !authorizeApplicationCredential(httptest.NewRecorder(), firstRequest, support, registry, scope) {

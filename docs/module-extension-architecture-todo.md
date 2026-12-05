@@ -55,7 +55,7 @@ Party 模块已从当前产品拓扑和 Runtime 依赖中移除，不再作为 e
 负责读取其他 owner 的事实，例如业务 Profile、Identity 组织与汇报关系、通知收件人、报表数据集、Lifecycle subject。
 
 - 使用窄接口，不暴露 store 或任意查询能力。
-- 请求中显式携带 workspace、object、record、actor 和用途。
+- 请求中显式携带 tenant、object、record、actor 和用途。
 - 不得把“查到事实”直接等同于“授权通过”。
 
 ### D. Policy / Validator
@@ -150,7 +150,7 @@ type ProjectExtensionSet struct {
 3. 字段所属 owner 使用 `domainry-orm` 管理 DDL/DML；source-owned migration 通过宿主 registrar，数据库仍只有 `_schema_migrations`。
 4. Identity 只保存稳定 relation/binding，或通过公开 Fact Resolver 读取关联事实。
 5. 查询层返回“核心 DTO + 扩展 projection”，不向 `IdentityUser` 等稳定 DTO 动态塞字段。
-6. 写入通过字段 owner 的 mutation contract，并受 workspace、授权、审计、幂等和事务边界约束。
+6. 写入通过字段 owner 的 mutation contract，并受 tenant、授权、审计、幂等和事务边界约束。
 7. 字段停用默认只停止使用，不直接物理 DROP。
 
 ## 6. 各模块切入点矩阵
@@ -193,7 +193,7 @@ type ProjectExtensionSet struct {
 
 - [ ] 将 module factory 中固定的 HTTP runner 配置抽象为 `RunnerProvider` registry。
 - [ ] 内置 runner 通过同一 registry 注册，不保留特殊旁路。
-- [ ] 增加 ContextContributor，输入必须包含 principal、workspace、agent/task 和用途。
+- [ ] 增加 ContextContributor，输入必须包含 principal、tenant、agent/task 和用途。
 - [ ] 增加 Guardrail/ApprovalPolicy，结论进入 task/proposal 审计。
 - [ ] 工具和 workflow 执行继续走现有 ApplicationHost，不重复建立一个绕过授权的 tool registry。
 - [ ] Runner、context、guardrail capability 在 module/SaaS descriptor 中可发现。
@@ -279,7 +279,7 @@ type ProjectExtensionSet struct {
 - [ ] Registry 原子批量注册、重复 key、版本不兼容、capability/interface 不一致和 freeze 测试。
 - [ ] 启动任一阶段失败时 route、worker、registry 和 migration 状态测试。
 - [ ] Embedded 与 SaaS 对相同扩展输入的 capability、结果和稳定错误码一致性测试。
-- [ ] 多 workspace、跨 owner、越权、超时、panic、超大 payload 和敏感日志测试。
+- [ ] 多 tenant、跨 owner、越权、超时、panic、超大 payload 和敏感日志测试。
 - [ ] 自定义字段定义、写入、查询、停用、冷启动恢复和回滚测试。
 - [ ] source-owned migration 在 SQLite、MySQL、PostgreSQL 上共用 `_schema_migrations` 的测试。
 - [ ] extension inventory、release digest、部署漂移和不兼容升级测试。
@@ -311,6 +311,6 @@ type ProjectExtensionSet struct {
 - 客户可以只修改自己的项目/module，通过公开 SDK 增加字段、Profile、Provider、策略或观测，不需要 fork Domainry module。
 - 所有扩展都能回答“谁拥有、什么版本、何时注册、需要什么能力、失败如何处理、是否已冻结”。
 - 核心 DTO 和核心表不会因为客户字段发生不受控漂移。
-- 扩展不能绕过 workspace、授权、审计、事务、migration ledger 和 source-owner 边界。
+- 扩展不能绕过 tenant、授权、审计、事务、migration ledger 和 source-owner 边界。
 - module 与 SaaS 能力可发现、行为和错误码一致。
 - Runtime inventory 和 release identity 可以准确证明当前运行的模块及扩展集合。

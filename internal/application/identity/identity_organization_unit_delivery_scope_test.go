@@ -24,15 +24,15 @@ func (stub organizationUnitDeliveryAuthStub) PrincipalFromBearer(context.Context
 }
 
 type organizationUnitDeliveryApplicationStub struct {
-	workspaceID string
-	registered  bool
+	tenantID   string
+	registered bool
 }
 
 func (stub organizationUnitDeliveryApplicationStub) Registered(context.Context, string) (bool, error) {
 	return stub.registered, nil
 }
 
-func (stub organizationUnitDeliveryApplicationStub) WorkspaceID() string { return stub.workspaceID }
+func (stub organizationUnitDeliveryApplicationStub) TenantID() string { return stub.tenantID }
 
 type organizationUnitDeliveryRepositoryStub struct{}
 
@@ -127,8 +127,8 @@ func TestOrganizationUnitDeliveryCreateValidationRejectsRootAndMutationFields(t 
 }
 
 func TestOrganizationUnitDeliveryAuthorizationFailsClosed(t *testing.T) {
-	claims := authmodel.AuthClaims{Audience: "runtime-app", Subject: "operator", WorkspaceID: "workspace-primary", AuthorizationRevision: "revision-1"}
-	principal := identitymodel.Principal{Known: true, UserID: "operator", WorkspaceID: "workspace-primary", AuthorizationRevision: "revision-1"}
+	claims := authmodel.AuthClaims{Audience: "runtime-app", Subject: "operator", TenantID: "tenant-primary", AuthorizationRevision: "revision-1"}
+	principal := identitymodel.Principal{Known: true, UserID: "operator", TenantID: "tenant-primary", AuthorizationRevision: "revision-1"}
 	for _, test := range []struct {
 		name       string
 		claims     authmodel.AuthClaims
@@ -146,9 +146,9 @@ func TestOrganizationUnitDeliveryAuthorizationFailsClosed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			service := NewIdentityOrganizationUnitDeliveryApplicationService(IdentityOrganizationUnitDeliveryDependencies{
-				WorkspaceID:    "workspace-primary",
+				TenantID:       "tenant-primary",
 				Authentication: organizationUnitDeliveryAuthStub{claims: test.claims, principal: test.principal},
-				Applications:   organizationUnitDeliveryApplicationStub{workspaceID: "workspace-primary", registered: test.registered},
+				Applications:   organizationUnitDeliveryApplicationStub{tenantID: "tenant-primary", registered: test.registered},
 				Identity:       &IdentityApplicationService{}, Repository: organizationUnitDeliveryRepositoryStub{},
 			})
 			if _, _, _, err := service.authorize(t.Context(), "token"); apperror.CodeOf(err) != test.want {

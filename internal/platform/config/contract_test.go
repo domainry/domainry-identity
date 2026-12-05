@@ -28,7 +28,7 @@ func TestDefinitionsCoverEveryConfigField(t *testing.T) {
 
 func TestLoadPermissionOwnerListsThroughConfigContract(t *testing.T) {
 	const name = "IDENTITY_APPLICATION_PERMISSION_OWNERS"
-	const raw = " workspace/app = application:app | module:agent , workspace/other=module:report "
+	const raw = " tenant/app = application:app | module:agent , tenant/other=module:report "
 	t.Setenv(name, raw)
 	want := FromEnv().IdentityApplicationPermissionOwners
 	loaded, _, err := LoadContract(Source{Name: "environment", Values: map[string]string{name: raw}})
@@ -37,9 +37,9 @@ func TestLoadPermissionOwnerListsThroughConfigContract(t *testing.T) {
 	}
 	loaded, snapshot, err := LoadContract(
 		Source{Name: "file", Priority: 100, Values: map[string]string{name: raw}},
-		Source{Name: "operator", Priority: 300, Values: map[string]string{name: "workspace/app=module:report"}},
+		Source{Name: "operator", Priority: 300, Values: map[string]string{name: "tenant/app=module:report"}},
 	)
-	if err != nil || !reflect.DeepEqual(loaded.IdentityApplicationPermissionOwners, map[string][]string{"workspace/app": {"module:report"}}) || snapshot.Entries[name].Source != "operator" {
+	if err != nil || !reflect.DeepEqual(loaded.IdentityApplicationPermissionOwners, map[string][]string{"tenant/app": {"module:report"}}) || snapshot.Entries[name].Source != "operator" {
 		t.Fatalf("permission owner override merged stale grants: %v %v", loaded.IdentityApplicationPermissionOwners, err)
 	}
 	loaded, _, err = LoadContract(Source{Name: "operator", Values: map[string]string{name: ""}})
@@ -200,11 +200,11 @@ func TestLoadRejectsMisspelledManagedEnvironmentVariable(t *testing.T) {
 	}
 }
 
-func TestEmbeddedIdentityAcceptsRuntimeOwnedWorkspaceConfiguration(t *testing.T) {
+func TestEmbeddedIdentityAcceptsRuntimeOwnedTenantConfiguration(t *testing.T) {
 	for _, name := range []string{
 		"RUNTIME_INSTANCE_ID",
-		"RUNTIME_WORKSPACE_PROVISION_CLIENT_ID",
-		"RUNTIME_WORKSPACE_PROVISION_SIGNING_SECRET",
+		"RUNTIME_TENANT_PROVISION_CLIENT_ID",
+		"RUNTIME_TENANT_PROVISION_SIGNING_SECRET",
 		"SCHEDULER_ENABLED",
 		"SCHEDULER_POLL_INTERVAL",
 		"SCHEDULER_BATCH_SIZE",
@@ -215,7 +215,7 @@ func TestEmbeddedIdentityAcceptsRuntimeOwnedWorkspaceConfiguration(t *testing.T)
 			t.Fatalf("Runtime-owned configuration %q rejected by embedded Identity", name)
 		}
 	}
-	if embeddedRuntimeConfigName("RUNTIME_WORKSPACE_PROVISION_SIGNING_SECRT") {
+	if embeddedRuntimeConfigName("RUNTIME_TENANT_PROVISION_SIGNING_SECRT") {
 		t.Fatal("misspelled Runtime-owned configuration was accepted")
 	}
 	if embeddedRuntimeConfigName("SCHEDULER_LEASE_TTL_SECONDS") {

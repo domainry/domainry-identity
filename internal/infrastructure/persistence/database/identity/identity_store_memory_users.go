@@ -9,16 +9,16 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func (s *MemoryIdentityStore) ListIdentityUsers(ctx context.Context, workspaceID string) ([]identitymodel.IdentityUser, error) {
-	return s.listIdentityUsers(ctx, workspaceID, identitymodel.IdentityDataScopeFilter{Unrestricted: true}, true)
+func (s *MemoryIdentityStore) ListIdentityUsers(ctx context.Context, tenantID string) ([]identitymodel.IdentityUser, error) {
+	return s.listIdentityUsers(ctx, tenantID, identitymodel.IdentityDataScopeFilter{Unrestricted: true}, true)
 }
 
-func (s *MemoryIdentityStore) ListIdentityUsersWithinDataScope(ctx context.Context, workspaceID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUser, error) {
-	return s.listIdentityUsers(ctx, workspaceID, scope, false)
+func (s *MemoryIdentityStore) ListIdentityUsersWithinDataScope(ctx context.Context, tenantID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUser, error) {
+	return s.listIdentityUsers(ctx, tenantID, scope, false)
 }
 
-func (s *MemoryIdentityStore) listIdentityUsers(ctx context.Context, workspaceID string, scope identitymodel.IdentityDataScopeFilter, includeDeleted bool) ([]identitymodel.IdentityUser, error) {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+func (s *MemoryIdentityStore) listIdentityUsers(ctx context.Context, tenantID string, scope identitymodel.IdentityDataScopeFilter, includeDeleted bool) ([]identitymodel.IdentityUser, error) {
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -41,19 +41,19 @@ func (s *MemoryIdentityStore) listIdentityUsers(ctx context.Context, workspaceID
 	return out, nil
 }
 
-func (s *MemoryIdentityStore) ListIdentityProfileBindingsByUser(_ context.Context, workspaceID, _ string) ([]identitymodel.IdentityProfileBinding, error) {
-	if _, err := identityWorkspacePrefix(workspaceID); err != nil {
+func (s *MemoryIdentityStore) ListIdentityProfileBindingsByUser(_ context.Context, tenantID, _ string) ([]identitymodel.IdentityProfileBinding, error) {
+	if _, err := identityTenantPrefix(tenantID); err != nil {
 		return nil, err
 	}
 	return []identitymodel.IdentityProfileBinding{}, nil
 }
 
-func (s *MemoryIdentityStore) GetIdentityUser(ctx context.Context, workspaceID, userID string) (identitymodel.IdentityUser, bool, error) {
-	return s.GetIdentityUserWithinDataScope(ctx, workspaceID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *MemoryIdentityStore) GetIdentityUser(ctx context.Context, tenantID, userID string) (identitymodel.IdentityUser, bool, error) {
+	return s.GetIdentityUserWithinDataScope(ctx, tenantID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *MemoryIdentityStore) GetIdentityUserWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, userID)
+func (s *MemoryIdentityStore) GetIdentityUserWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
+	key, err := identityTenantKey(tenantID, userID)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
 	}
@@ -84,8 +84,8 @@ func identityUserMatchesDataScope(user identitymodel.IdentityUser, scope identit
 	return false
 }
 
-func (s *MemoryIdentityStore) UpsertIdentityUser(ctx context.Context, workspaceID string, user identitymodel.IdentityUser) error {
-	key, err := identityWorkspaceKey(workspaceID, user.UserID)
+func (s *MemoryIdentityStore) UpsertIdentityUser(ctx context.Context, tenantID string, user identitymodel.IdentityUser) error {
+	key, err := identityTenantKey(tenantID, user.UserID)
 	if err != nil {
 		return err
 	}
@@ -116,8 +116,8 @@ func (s *MemoryIdentityStore) UpsertIdentityUser(ctx context.Context, workspaceI
 	return nil
 }
 
-func (s *MemoryIdentityStore) CreateIdentityUser(_ context.Context, workspaceID string, user identitymodel.IdentityUser) error {
-	key, err := identityWorkspaceKey(workspaceID, user.UserID)
+func (s *MemoryIdentityStore) CreateIdentityUser(_ context.Context, tenantID string, user identitymodel.IdentityUser) error {
+	key, err := identityTenantKey(tenantID, user.UserID)
 	if err != nil {
 		return err
 	}
@@ -141,8 +141,8 @@ func (s *MemoryIdentityStore) CreateIdentityUser(_ context.Context, workspaceID 
 	return nil
 }
 
-func (s *MemoryIdentityStore) UpdateIdentityUserLocale(_ context.Context, workspaceID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, userID)
+func (s *MemoryIdentityStore) UpdateIdentityUserLocale(_ context.Context, tenantID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, bool, error) {
+	key, err := identityTenantKey(tenantID, userID)
 	if err != nil {
 		return identitymodel.IdentityUser{}, false, err
 	}
@@ -158,8 +158,8 @@ func (s *MemoryIdentityStore) UpdateIdentityUserLocale(_ context.Context, worksp
 	return cloneIdentityUser(user), true, nil
 }
 
-func (s *MemoryIdentityStore) UpsertIdentityUsersAtomically(ctx context.Context, workspaceID string, users []identitymodel.IdentityUser) error {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+func (s *MemoryIdentityStore) UpsertIdentityUsersAtomically(ctx context.Context, tenantID string, users []identitymodel.IdentityUser) error {
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return err
 	}
@@ -200,8 +200,8 @@ func (s *MemoryIdentityStore) UpsertIdentityUsersAtomically(ctx context.Context,
 	return nil
 }
 
-func (s *MemoryIdentityStore) UpdateIdentityUsersWithinDataScopeAtomically(_ context.Context, workspaceID string, users []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+func (s *MemoryIdentityStore) UpdateIdentityUsersWithinDataScopeAtomically(_ context.Context, tenantID string, users []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -237,11 +237,11 @@ func (s *MemoryIdentityStore) UpdateIdentityUsersWithinDataScopeAtomically(_ con
 
 func (s *MemoryIdentityStore) UpsertIdentityUserWithRoleAssignmentsAtomically(
 	_ context.Context,
-	workspaceID string,
+	tenantID string,
 	user identitymodel.IdentityUser,
 	assignments []identitymodel.IdentityUserRoleAssignment,
 ) error {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return err
 	}
@@ -294,12 +294,12 @@ func (s *MemoryIdentityStore) UpsertIdentityUserWithRoleAssignmentsAtomically(
 
 func (s *MemoryIdentityStore) UpsertIdentityUserWithRoleAssignmentsWithinDataScopeAtomically(
 	_ context.Context,
-	workspaceID string,
+	tenantID string,
 	user identitymodel.IdentityUser,
 	assignments []identitymodel.IdentityUserRoleAssignment,
 	scope identitymodel.IdentityDataScopeFilter,
 ) (bool, error) {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -348,8 +348,8 @@ func cloneIdentityUser(user identitymodel.IdentityUser) identitymodel.IdentityUs
 	return user
 }
 
-func (s *MemoryIdentityStore) RemoveIdentityUser(ctx context.Context, workspaceID, userID string) error {
-	removed, err := s.RemoveIdentityUserWithinDataScope(ctx, workspaceID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *MemoryIdentityStore) RemoveIdentityUser(ctx context.Context, tenantID, userID string) error {
+	removed, err := s.RemoveIdentityUserWithinDataScope(ctx, tenantID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 	if err != nil {
 		return err
 	}
@@ -359,12 +359,12 @@ func (s *MemoryIdentityStore) RemoveIdentityUser(ctx context.Context, workspaceI
 	return nil
 }
 
-func (s *MemoryIdentityStore) RemoveIdentityUserWithinDataScope(_ context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, userID)
+func (s *MemoryIdentityStore) RemoveIdentityUserWithinDataScope(_ context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	key, err := identityTenantKey(tenantID, userID)
 	if err != nil {
 		return false, err
 	}
-	prefix, _ := identityWorkspacePrefix(workspaceID)
+	prefix, _ := identityTenantPrefix(tenantID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	user, ok := s.users[key]
@@ -391,8 +391,8 @@ func (s *MemoryIdentityStore) RemoveIdentityUserWithinDataScope(_ context.Contex
 	return true, nil
 }
 
-func (s *MemoryIdentityStore) SetIdentityUserStatus(ctx context.Context, workspaceID, userID string, status identitymodel.IdentityStatus) error {
-	updated, err := s.SetIdentityUserStatusWithinDataScope(ctx, workspaceID, userID, status, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *MemoryIdentityStore) SetIdentityUserStatus(ctx context.Context, tenantID, userID string, status identitymodel.IdentityStatus) error {
+	updated, err := s.SetIdentityUserStatusWithinDataScope(ctx, tenantID, userID, status, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 	if err != nil {
 		return err
 	}
@@ -402,8 +402,8 @@ func (s *MemoryIdentityStore) SetIdentityUserStatus(ctx context.Context, workspa
 	return nil
 }
 
-func (s *MemoryIdentityStore) SetIdentityUserStatusWithinDataScope(_ context.Context, workspaceID, userID string, status identitymodel.IdentityStatus, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, userID)
+func (s *MemoryIdentityStore) SetIdentityUserStatusWithinDataScope(_ context.Context, tenantID, userID string, status identitymodel.IdentityStatus, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	key, err := identityTenantKey(tenantID, userID)
 	if err != nil {
 		return false, err
 	}

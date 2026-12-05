@@ -12,13 +12,13 @@ import (
 
 func TestIdentityServiceSearchRolesAcrossRequestedFieldsAndPaginates(t *testing.T) {
 	store := identitypersistence.NewMemoryIdentityStore()
-	identity, _ := identitybusiness.NewIdentityDomainService(store, nil).ForWorkspace("workspace-primary")
+	identity, _ := identitybusiness.NewIdentityDomainService(store, nil).ForTenant("tenant-primary")
 	for _, role := range []identitymodel.IdentityRole{
 		{RoleID: "admin", Key: "admin", Label: "Admin"},
 		{RoleID: "finance-reviewer", Key: "finance_reviewer", Label: "Finance Reviewer"},
 		{RoleID: "sales-manager", Key: "sales_manager", Label: "Sales Manager"},
 	} {
-		seedIdentityProjectionRole(t, store, "workspace-primary", role)
+		seedIdentityProjectionRole(t, store, "tenant-primary", role)
 	}
 
 	byLabel, err := identity.SearchRoles(t.Context(), identitymodel.IdentityListQuery{

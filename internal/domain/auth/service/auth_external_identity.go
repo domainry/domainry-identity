@@ -14,44 +14,44 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func (s *AuthDomainService) ExternalIdentityWorkspace(ctx context.Context, provider, subject string) (string, bool, error) {
+func (s *AuthDomainService) ExternalIdentityTenant(ctx context.Context, provider, subject string) (string, bool, error) {
 	provider = normalizeProvider(provider)
 	subject = strings.TrimSpace(subject)
 	if provider == "" || subject == "" {
 		return "", false, nil
 	}
-	repository, ok := s.identityStore.(authrepository.AuthExternalAccountWorkspaceRepository)
+	repository, ok := s.identityStore.(authrepository.AuthExternalAccountTenantRepository)
 	if !ok {
-		return "", false, internalError("external identity workspace resolver unavailable", nil)
+		return "", false, internalError("external identity tenant resolver unavailable", nil)
 	}
-	return repository.GlobalExternalAccountWorkspace(ctx, provider, subject)
+	return repository.GlobalExternalAccountTenant(ctx, provider, subject)
 }
 
-func (s *AuthDomainService) ExternalLoginWorkspace(ctx context.Context, login string) (string, bool, error) {
+func (s *AuthDomainService) ExternalLoginTenant(ctx context.Context, login string) (string, bool, error) {
 	login = strings.TrimSpace(login)
 	if login == "" {
 		return "", false, nil
 	}
-	repository, ok := s.identityStore.(authrepository.AuthLoginWorkspaceRepository)
+	repository, ok := s.identityStore.(authrepository.AuthLoginTenantRepository)
 	if !ok {
-		return "", false, internalError("external login workspace resolver unavailable", nil)
+		return "", false, internalError("external login tenant resolver unavailable", nil)
 	}
-	return repository.GlobalLoginWorkspace(ctx, login)
+	return repository.GlobalLoginTenant(ctx, login)
 }
 
-func (s *AuthDomainService) ExternalLogin(ctx context.Context, workspaceID string, assertion authmodel.AuthExternalIdentityAssertion, autoCreateUser bool) (authmodel.AuthSession, error) {
-	return s.ExternalLoginWithPolicy(ctx, workspaceID, assertion, authmodel.AuthExternalLoginPolicy{AutoCreateUsers: autoCreateUser})
+func (s *AuthDomainService) ExternalLogin(ctx context.Context, tenantID string, assertion authmodel.AuthExternalIdentityAssertion, autoCreateUser bool) (authmodel.AuthSession, error) {
+	return s.ExternalLoginWithPolicy(ctx, tenantID, assertion, authmodel.AuthExternalLoginPolicy{AutoCreateUsers: autoCreateUser})
 }
 
-func (s *AuthDomainService) ExternalLoginWithPolicy(ctx context.Context, workspaceID string, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy) (authmodel.AuthSession, error) {
-	return s.ExternalLoginWithPolicyForApplication(ctx, workspaceID, assertion, policy, s.audience)
+func (s *AuthDomainService) ExternalLoginWithPolicy(ctx context.Context, tenantID string, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy) (authmodel.AuthSession, error) {
+	return s.ExternalLoginWithPolicyForApplication(ctx, tenantID, assertion, policy, s.audience)
 }
 
-func (s *AuthDomainService) ExternalLoginWithPolicyForApplication(ctx context.Context, workspaceID string, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy, applicationKey string) (authmodel.AuthSession, error) {
-	return s.ExternalLoginWithPolicyForApplicationAndAuthentication(ctx, workspaceID, assertion, policy, applicationKey, authmodel.AuthenticationContext{Methods: []string{"federated"}, AssuranceLevel: "urn:domainry:acr:1"})
+func (s *AuthDomainService) ExternalLoginWithPolicyForApplication(ctx context.Context, tenantID string, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy, applicationKey string) (authmodel.AuthSession, error) {
+	return s.ExternalLoginWithPolicyForApplicationAndAuthentication(ctx, tenantID, assertion, policy, applicationKey, authmodel.AuthenticationContext{Methods: []string{"federated"}, AssuranceLevel: "urn:domainry:acr:1"})
 }
 
-func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthentication(ctx context.Context, workspaceID string, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy, applicationKey string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, error) {
+func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthentication(ctx context.Context, tenantID string, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy, applicationKey string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, error) {
 	assertion.Provider = normalizeProvider(assertion.Provider)
 	assertion.Subject = strings.TrimSpace(assertion.Subject)
 	if assertion.Provider == "" || assertion.Subject == "" {
@@ -62,7 +62,7 @@ func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthenticati
 		authentication.ProviderSubject = assertion.Subject
 		authentication.Methods = append(authentication.Methods, assertion.Provider)
 	}
-	account, ok, err := s.externalAccountByProviderSubject(ctx, workspaceID, assertion.Provider, assertion.Subject)
+	account, ok, err := s.externalAccountByProviderSubject(ctx, tenantID, assertion.Provider, assertion.Subject)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
@@ -77,7 +77,7 @@ func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthenticati
 		if err := s.ensureExternalDefaultRole(ctx, user.UserID, policy.DefaultRoleKey); err != nil {
 			return authmodel.AuthSession{}, err
 		}
-		return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, applicationKey, authentication)
+		return s.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, authentication)
 	}
 	if user, ok, err := s.externalLoginUserByVerifiedEmail(ctx, assertion); err != nil {
 		return authmodel.AuthSession{}, err
@@ -98,13 +98,13 @@ func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthenticati
 			Metadata:          strings.TrimSpace(assertion.Metadata),
 			LinkedAt:          time.Now().UTC().Format(time.RFC3339),
 		}
-		if err := s.identityStore.UpsertIdentityExternalAccount(ctx, workspaceID, account); err != nil {
+		if err := s.identityStore.UpsertIdentityExternalAccount(ctx, tenantID, account); err != nil {
 			return authmodel.AuthSession{}, err
 		}
 		if err := s.ensureExternalDefaultRole(ctx, user.UserID, policy.DefaultRoleKey); err != nil {
 			return authmodel.AuthSession{}, err
 		}
-		return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, applicationKey, authentication)
+		return s.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, authentication)
 	}
 	if !policy.AutoCreateUsers {
 		return authmodel.AuthSession{}, forbidden("auth.external_account_unlinked")
@@ -129,10 +129,10 @@ func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthenticati
 		Metadata:          strings.TrimSpace(assertion.Metadata),
 		LinkedAt:          time.Now().UTC().Format(time.RFC3339),
 	}
-	if err := s.identityStore.UpsertIdentityExternalAccount(ctx, workspaceID, account); err != nil {
+	if err := s.identityStore.UpsertIdentityExternalAccount(ctx, tenantID, account); err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	return s.issueSessionForAudienceWithAuthentication(ctx, workspaceID, user, applicationKey, authentication)
+	return s.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, authentication)
 }
 
 func (s *AuthDomainService) externalLoginUserByVerifiedEmail(ctx context.Context, assertion authmodel.AuthExternalIdentityAssertion) (identitymodel.IdentityUser, bool, error) {
@@ -153,15 +153,15 @@ func (s *AuthDomainService) externalLoginUserByVerifiedEmail(ctx context.Context
 	return user, true, nil
 }
 
-func (s *AuthDomainService) ListExternalAccounts(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityExternalAccount, error) {
+func (s *AuthDomainService) ListExternalAccounts(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityExternalAccount, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return nil, forbidden("auth.token_required")
 	}
-	return s.identityStore.ListIdentityExternalAccounts(ctx, workspaceID, userID)
+	return s.identityStore.ListIdentityExternalAccounts(ctx, tenantID, userID)
 }
 
-func (s *AuthDomainService) BindExternalAccount(ctx context.Context, workspaceID, userID string, assertion authmodel.AuthExternalIdentityAssertion) (identitymodel.IdentityExternalAccount, error) {
+func (s *AuthDomainService) BindExternalAccount(ctx context.Context, tenantID, userID string, assertion authmodel.AuthExternalIdentityAssertion) (identitymodel.IdentityExternalAccount, error) {
 	userID = strings.TrimSpace(userID)
 	assertion.Provider = normalizeProvider(assertion.Provider)
 	assertion.Subject = strings.TrimSpace(assertion.Subject)
@@ -173,7 +173,7 @@ func (s *AuthDomainService) BindExternalAccount(ctx context.Context, workspaceID
 	} else if !ok {
 		return identitymodel.IdentityExternalAccount{}, forbidden("auth.user_disabled")
 	}
-	if existing, ok, err := s.externalAccountByProviderSubject(ctx, workspaceID, assertion.Provider, assertion.Subject); err != nil {
+	if existing, ok, err := s.externalAccountByProviderSubject(ctx, tenantID, assertion.Provider, assertion.Subject); err != nil {
 		return identitymodel.IdentityExternalAccount{}, err
 	} else if ok {
 		if existing.UserID != userID {
@@ -197,13 +197,13 @@ func (s *AuthDomainService) BindExternalAccount(ctx context.Context, workspaceID
 		Metadata:          strings.TrimSpace(assertion.Metadata),
 		LinkedAt:          time.Now().UTC().Format(time.RFC3339),
 	}
-	if err := s.identityStore.UpsertIdentityExternalAccount(ctx, workspaceID, account); err != nil {
+	if err := s.identityStore.UpsertIdentityExternalAccount(ctx, tenantID, account); err != nil {
 		return identitymodel.IdentityExternalAccount{}, err
 	}
 	return account, nil
 }
 
-func (s *AuthDomainService) BindVerifiedExternalAccount(ctx context.Context, workspaceID, userID string, assertion authmodel.AuthExternalIdentityAssertion) (identitymodel.IdentityExternalAccount, error) {
+func (s *AuthDomainService) BindVerifiedExternalAccount(ctx context.Context, tenantID, userID string, assertion authmodel.AuthExternalIdentityAssertion) (identitymodel.IdentityExternalAccount, error) {
 	if !assertion.ProviderSubjectVerified {
 		return identitymodel.IdentityExternalAccount{}, forbidden("auth.external_account_unverified")
 	}
@@ -214,17 +214,17 @@ func (s *AuthDomainService) BindVerifiedExternalAccount(ctx context.Context, wor
 	if !ok || user.Status != identitymodel.IdentityStatusActive {
 		return identitymodel.IdentityExternalAccount{}, forbidden("auth.user_disabled")
 	}
-	return s.BindExternalAccount(ctx, workspaceID, userID, assertion)
+	return s.BindExternalAccount(ctx, tenantID, userID, assertion)
 }
 
 // LinkedExternalIdentityUser is an internal trusted-provider lookup, not an HTTP
 // enumeration API. It performs no email matching or provisioning.
-func (s *AuthDomainService) LinkedExternalIdentityUser(ctx context.Context, workspaceID, provider, subject string) (string, bool, error) {
+func (s *AuthDomainService) LinkedExternalIdentityUser(ctx context.Context, tenantID, provider, subject string) (string, bool, error) {
 	provider, subject = normalizeProvider(provider), strings.TrimSpace(subject)
 	if provider == "" || subject == "" {
 		return "", false, nil
 	}
-	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, workspaceID, "")
+	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, tenantID, "")
 	if err != nil {
 		return "", false, err
 	}
@@ -241,29 +241,29 @@ func (s *AuthDomainService) LinkedExternalIdentityUser(ctx context.Context, work
 	return userID, userID != "", nil
 }
 
-func (s *AuthDomainService) UnbindExternalAccount(ctx context.Context, workspaceID, userID string, provider string, accountID string) error {
+func (s *AuthDomainService) UnbindExternalAccount(ctx context.Context, tenantID, userID string, provider string, accountID string) error {
 	userID = strings.TrimSpace(userID)
 	provider = normalizeProvider(provider)
 	accountID = strings.TrimSpace(accountID)
 	if userID == "" || provider == "" || accountID == "" {
 		return badRequest("auth.external_account_invalid")
 	}
-	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, workspaceID, userID)
+	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, tenantID, userID)
 	if err != nil {
 		return err
 	}
 	for _, account := range accounts {
 		if account.ExternalAccountID == accountID && normalizeProvider(account.Provider) == provider {
-			return s.identityStore.RemoveIdentityExternalAccount(ctx, workspaceID, accountID)
+			return s.identityStore.RemoveIdentityExternalAccount(ctx, tenantID, accountID)
 		}
 	}
 	return forbidden("auth.external_account_not_found")
 }
 
-func (s *AuthDomainService) externalAccountByProviderSubject(ctx context.Context, workspaceID, provider string, subject string) (identitymodel.IdentityExternalAccount, bool, error) {
+func (s *AuthDomainService) externalAccountByProviderSubject(ctx context.Context, tenantID, provider string, subject string) (identitymodel.IdentityExternalAccount, bool, error) {
 	provider = normalizeProvider(provider)
 	subject = strings.TrimSpace(subject)
-	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, workspaceID, "")
+	accounts, err := s.identityStore.ListIdentityExternalAccounts(ctx, tenantID, "")
 	if err != nil {
 		return identitymodel.IdentityExternalAccount{}, false, err
 	}

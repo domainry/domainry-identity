@@ -11,12 +11,12 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func (s *MemoryIdentityStore) ListIdentityRoles(ctx context.Context, workspaceID string) ([]identitymodel.IdentityRole, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
+func (s *MemoryIdentityStore) ListIdentityRoles(ctx context.Context, tenantID string) ([]identitymodel.IdentityRole, error) {
+	tenantID = strings.TrimSpace(tenantID)
 	prefix := ""
-	if workspaceID != "" {
+	if tenantID != "" {
 		var err error
-		prefix, err = identityWorkspacePrefix(workspaceID)
+		prefix, err = identityTenantPrefix(tenantID)
 		if err != nil {
 			return nil, err
 		}
@@ -34,8 +34,8 @@ func (s *MemoryIdentityStore) ListIdentityRoles(ctx context.Context, workspaceID
 	return out, nil
 }
 
-func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecision(_ context.Context, workspaceID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string) error {
-	requestKey, err := identityWorkspaceKey(workspaceID, request.RoleRequestID)
+func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecision(_ context.Context, tenantID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string) error {
+	requestKey, err := identityTenantKey(tenantID, request.RoleRequestID)
 	if err != nil {
 		return err
 	}
@@ -44,9 +44,9 @@ func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecision(_ context.Context
 		if assignment.UserID == "" || assignment.RoleID == "" {
 			return fmt.Errorf("user id and role id are required")
 		}
-		// requestKey already validated workspaceID; identityWorkspaceKey cannot
-		// fail for assignment values after that workspace validation.
-		key, _ := identityWorkspaceKey(workspaceID, assignment.UserID, assignment.RoleID)
+		// requestKey already validated tenantID; identityTenantKey cannot
+		// fail for assignment values after that tenant validation.
+		key, _ := identityTenantKey(tenantID, assignment.UserID, assignment.RoleID)
 		assignmentKeys[index] = key
 	}
 	s.mu.Lock()
@@ -70,8 +70,8 @@ func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecision(_ context.Context
 	return nil
 }
 
-func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecisionWithinDataScope(_ context.Context, workspaceID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	requestKey, err := identityWorkspaceKey(workspaceID, request.RoleRequestID)
+func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecisionWithinDataScope(_ context.Context, tenantID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	requestKey, err := identityTenantKey(tenantID, request.RoleRequestID)
 	if err != nil {
 		return false, err
 	}
@@ -80,7 +80,7 @@ func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecisionWithinDataScope(_ 
 		if assignment.UserID == "" || assignment.RoleID == "" {
 			return false, fmt.Errorf("user id and role id are required")
 		}
-		key, _ := identityWorkspaceKey(workspaceID, assignment.UserID, assignment.RoleID)
+		key, _ := identityTenantKey(tenantID, assignment.UserID, assignment.RoleID)
 		assignmentKeys[index] = key
 	}
 	s.mu.Lock()
@@ -89,7 +89,7 @@ func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecisionWithinDataScope(_ 
 	if !found {
 		return false, nil
 	}
-	userKey, _ := identityWorkspaceKey(workspaceID, current.UserID)
+	userKey, _ := identityTenantKey(tenantID, current.UserID)
 	target, found := s.users[userKey]
 	if !found || !identityUserMatchesDataScope(target, scope) {
 		return false, nil
@@ -112,7 +112,7 @@ func (s *MemoryIdentityStore) ApplyIdentityRoleRequestDecisionWithinDataScope(_ 
 	return true, nil
 }
 
-func (s *MemoryIdentityStore) UpsertIdentityRole(ctx context.Context, workspaceID string, role identitymodel.IdentityRole) error {
+func (s *MemoryIdentityStore) UpsertIdentityRole(ctx context.Context, tenantID string, role identitymodel.IdentityRole) error {
 	if role.RoleID == "" {
 		return fmt.Errorf("role id is required")
 	}
@@ -125,20 +125,20 @@ func (s *MemoryIdentityStore) UpsertIdentityRole(ctx context.Context, workspaceI
 	key := ""
 	switch role.ScopeType {
 	case identitymodel.IdentityRoleScopeGlobal:
-		role.WorkspaceID = ""
+		role.TenantID = ""
 		role.SourceOwner = strings.TrimSpace(role.SourceOwner)
 		if role.SourceOwner == "" {
 			return fmt.Errorf("global role %q source owner is required", role.Key)
 		}
 		key = "global\x00" + role.RoleID
 	case identitymodel.IdentityRoleScopeTenant:
-		normalized, err := identitymodel.NewWorkspaceID(workspaceID)
+		normalized, err := identitymodel.NewTenantID(tenantID)
 		if err != nil {
 			return err
 		}
-		role.WorkspaceID = normalized.String()
-		role.SourceOwner = "tenant:" + role.WorkspaceID
-		key, _ = identityWorkspaceKey(role.WorkspaceID, role.RoleID)
+		role.TenantID = normalized.String()
+		role.SourceOwner = "tenant:" + role.TenantID
+		key, _ = identityTenantKey(role.TenantID, role.RoleID)
 	default:
 		return fmt.Errorf("role %q scope type %q is invalid", role.Key, role.ScopeType)
 	}
@@ -151,12 +151,12 @@ func (s *MemoryIdentityStore) UpsertIdentityRole(ctx context.Context, workspaceI
 	return nil
 }
 
-func (s *MemoryIdentityStore) RemoveIdentityRole(ctx context.Context, workspaceID, roleID string) error {
-	key, err := identityWorkspaceKey(workspaceID, roleID)
+func (s *MemoryIdentityStore) RemoveIdentityRole(ctx context.Context, tenantID, roleID string) error {
+	key, err := identityTenantKey(tenantID, roleID)
 	if err != nil {
 		return err
 	}
-	prefix, _ := identityWorkspacePrefix(workspaceID)
+	prefix, _ := identityTenantPrefix(tenantID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.roles, key)
@@ -169,8 +169,8 @@ func (s *MemoryIdentityStore) RemoveIdentityRole(ctx context.Context, workspaceI
 	return nil
 }
 
-func (s *MemoryIdentityStore) AssignIdentityUserRole(ctx context.Context, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment) error {
-	key, err := identityWorkspaceKey(workspaceID, assignment.UserID, assignment.RoleID)
+func (s *MemoryIdentityStore) AssignIdentityUserRole(ctx context.Context, tenantID string, assignment identitymodel.IdentityUserRoleAssignment) error {
+	key, err := identityTenantKey(tenantID, assignment.UserID, assignment.RoleID)
 	if err != nil {
 		return err
 	}
@@ -194,12 +194,12 @@ func (s *MemoryIdentityStore) AssignIdentityUserRole(ctx context.Context, worksp
 	return nil
 }
 
-func (s *MemoryIdentityStore) AssignIdentityUserRoleWithinDataScope(_ context.Context, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, assignment.UserID, assignment.RoleID)
+func (s *MemoryIdentityStore) AssignIdentityUserRoleWithinDataScope(_ context.Context, tenantID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	key, err := identityTenantKey(tenantID, assignment.UserID, assignment.RoleID)
 	if err != nil {
 		return false, err
 	}
-	userKey, _ := identityWorkspaceKey(workspaceID, assignment.UserID)
+	userKey, _ := identityTenantKey(tenantID, assignment.UserID)
 	if assignment.UserID == "" || assignment.RoleID == "" {
 		return false, fmt.Errorf("user id and role id are required")
 	}
@@ -224,8 +224,8 @@ func (s *MemoryIdentityStore) AssignIdentityUserRoleWithinDataScope(_ context.Co
 	return true, nil
 }
 
-func (s *MemoryIdentityStore) RemoveIdentityUserRole(ctx context.Context, workspaceID, userID string, roleID string) error {
-	key, err := identityWorkspaceKey(workspaceID, userID, roleID)
+func (s *MemoryIdentityStore) RemoveIdentityUserRole(ctx context.Context, tenantID, userID string, roleID string) error {
+	key, err := identityTenantKey(tenantID, userID, roleID)
 	if err != nil {
 		return err
 	}
@@ -235,12 +235,12 @@ func (s *MemoryIdentityStore) RemoveIdentityUserRole(ctx context.Context, worksp
 	return nil
 }
 
-func (s *MemoryIdentityStore) RemoveIdentityUserRoleWithinDataScope(_ context.Context, workspaceID, userID string, roleID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, userID, roleID)
+func (s *MemoryIdentityStore) RemoveIdentityUserRoleWithinDataScope(_ context.Context, tenantID, userID string, roleID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	key, err := identityTenantKey(tenantID, userID, roleID)
 	if err != nil {
 		return false, err
 	}
-	userKey, _ := identityWorkspaceKey(workspaceID, userID)
+	userKey, _ := identityTenantKey(tenantID, userID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	user, found := s.users[userKey]
@@ -251,12 +251,12 @@ func (s *MemoryIdentityStore) RemoveIdentityUserRoleWithinDataScope(_ context.Co
 	return true, nil
 }
 
-func (s *MemoryIdentityStore) ListIdentityUserRoleAssignments(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
-	return s.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, workspaceID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *MemoryIdentityStore) ListIdentityUserRoleAssignments(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
+	return s.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, tenantID, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *MemoryIdentityStore) ListIdentityUserRoleAssignmentsWithinDataScope(_ context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+func (s *MemoryIdentityStore) ListIdentityUserRoleAssignmentsWithinDataScope(_ context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +270,7 @@ func (s *MemoryIdentityStore) ListIdentityUserRoleAssignmentsWithinDataScope(_ c
 		if userID != "" && value.UserID != userID {
 			continue
 		}
-		userKey, _ := identityWorkspaceKey(workspaceID, value.UserID)
+		userKey, _ := identityTenantKey(tenantID, value.UserID)
 		user, found := s.users[userKey]
 		if !scope.Unrestricted && (!found || !identityUserMatchesDataScope(user, scope)) {
 			continue
@@ -286,8 +286,8 @@ func (s *MemoryIdentityStore) ListIdentityUserRoleAssignmentsWithinDataScope(_ c
 	return out, nil
 }
 
-func (s *MemoryIdentityStore) GetIdentityEntitlementBatchReceipt(_ context.Context, workspaceID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, strings.TrimSpace(idempotencyKey))
+func (s *MemoryIdentityStore) GetIdentityEntitlementBatchReceipt(_ context.Context, tenantID, idempotencyKey string) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	key, err := identityTenantKey(tenantID, strings.TrimSpace(idempotencyKey))
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
@@ -297,8 +297,8 @@ func (s *MemoryIdentityStore) GetIdentityEntitlementBatchReceipt(_ context.Conte
 	return receipt, found, nil
 }
 
-func (s *MemoryIdentityStore) GetIdentityEntitlementBatchReceiptWithinDataScope(_ context.Context, workspaceID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, strings.TrimSpace(idempotencyKey))
+func (s *MemoryIdentityStore) GetIdentityEntitlementBatchReceiptWithinDataScope(_ context.Context, tenantID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
+	key, err := identityTenantKey(tenantID, strings.TrimSpace(idempotencyKey))
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
@@ -309,7 +309,7 @@ func (s *MemoryIdentityStore) GetIdentityEntitlementBatchReceiptWithinDataScope(
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, nil
 	}
 	for _, item := range receipt.Items {
-		userKey, keyErr := identityWorkspaceKey(workspaceID, item.UserID)
+		userKey, keyErr := identityTenantKey(tenantID, item.UserID)
 		if keyErr != nil {
 			return identitymodel.IdentityEntitlementBatchReceipt{}, false, keyErr
 		}
@@ -322,7 +322,7 @@ func (s *MemoryIdentityStore) GetIdentityEntitlementBatchReceiptWithinDataScope(
 }
 
 func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatch(_ context.Context, mutation identitymodel.IdentityEntitlementBatchMutation) (identitymodel.IdentityEntitlementBatchReceipt, error) {
-	receiptKey, err := identityWorkspaceKey(mutation.WorkspaceID, strings.TrimSpace(mutation.IdempotencyKey))
+	receiptKey, err := identityTenantKey(mutation.TenantID, strings.TrimSpace(mutation.IdempotencyKey))
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, err
 	}
@@ -347,16 +347,16 @@ func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatch(_ context.Context, m
 		if assignment.UserID == "" || assignment.RoleID == "" {
 			return identitymodel.IdentityEntitlementBatchReceipt{}, fmt.Errorf("user id and role id are required")
 		}
-		// receiptKey already validated mutation.WorkspaceID.
-		key, _ := identityWorkspaceKey(mutation.WorkspaceID, assignment.UserID, assignment.RoleID)
+		// receiptKey already validated mutation.TenantID.
+		key, _ := identityTenantKey(mutation.TenantID, assignment.UserID, assignment.RoleID)
 		next[key] = assignment
 	}
-	operationID, err := entityid.Derive("op", "identity.entitlement-batch", mutation.WorkspaceID, mutation.IdempotencyKey)
+	operationID, err := entityid.Derive("op", "identity.entitlement-batch", mutation.TenantID, mutation.IdempotencyKey)
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, err
 	}
 	receipt := identitymodel.IdentityEntitlementBatchReceipt{
-		OperationID: operationID, WorkspaceID: mutation.WorkspaceID,
+		OperationID: operationID, TenantID: mutation.TenantID,
 		ActorID: mutation.ActorID, IdempotencyKey: mutation.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint,
 		Items: mutation.Items, CreatedAt: nowString(),
 	}
@@ -366,7 +366,7 @@ func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatch(_ context.Context, m
 }
 
 func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatchWithinDataScope(_ context.Context, mutation identitymodel.IdentityEntitlementBatchMutation, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityEntitlementBatchReceipt, bool, error) {
-	receiptKey, err := identityWorkspaceKey(mutation.WorkspaceID, strings.TrimSpace(mutation.IdempotencyKey))
+	receiptKey, err := identityTenantKey(mutation.TenantID, strings.TrimSpace(mutation.IdempotencyKey))
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
@@ -381,7 +381,7 @@ func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatchWithinDataScope(_ con
 			return identitymodel.IdentityEntitlementBatchReceipt{}, false, &apperror.AppError{Kind: apperror.KindConflict, Code: "backend.idempotency_key_reused"}
 		}
 		for _, item := range receipt.Items {
-			userKey, keyErr := identityWorkspaceKey(mutation.WorkspaceID, item.UserID)
+			userKey, keyErr := identityTenantKey(mutation.TenantID, item.UserID)
 			if keyErr != nil {
 				return identitymodel.IdentityEntitlementBatchReceipt{}, false, keyErr
 			}
@@ -401,7 +401,7 @@ func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatchWithinDataScope(_ con
 		if assignment.UserID == "" || assignment.RoleID == "" {
 			return identitymodel.IdentityEntitlementBatchReceipt{}, false, fmt.Errorf("user id and role id are required")
 		}
-		userKey, keyErr := identityWorkspaceKey(mutation.WorkspaceID, assignment.UserID)
+		userKey, keyErr := identityTenantKey(mutation.TenantID, assignment.UserID)
 		if keyErr != nil {
 			return identitymodel.IdentityEntitlementBatchReceipt{}, false, keyErr
 		}
@@ -409,15 +409,15 @@ func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatchWithinDataScope(_ con
 		if !exists || !identityUserMatchesDataScope(user, scope) {
 			return identitymodel.IdentityEntitlementBatchReceipt{}, false, nil
 		}
-		assignmentKey, _ := identityWorkspaceKey(mutation.WorkspaceID, assignment.UserID, assignment.RoleID)
+		assignmentKey, _ := identityTenantKey(mutation.TenantID, assignment.UserID, assignment.RoleID)
 		next[assignmentKey] = assignment
 	}
-	operationID, err := entityid.Derive("op", "identity.entitlement-batch", mutation.WorkspaceID, mutation.IdempotencyKey)
+	operationID, err := entityid.Derive("op", "identity.entitlement-batch", mutation.TenantID, mutation.IdempotencyKey)
 	if err != nil {
 		return identitymodel.IdentityEntitlementBatchReceipt{}, false, err
 	}
 	receipt := identitymodel.IdentityEntitlementBatchReceipt{
-		OperationID: operationID, WorkspaceID: mutation.WorkspaceID,
+		OperationID: operationID, TenantID: mutation.TenantID,
 		ActorID: mutation.ActorID, IdempotencyKey: mutation.IdempotencyKey, RequestFingerprint: mutation.RequestFingerprint,
 		Items: mutation.Items, CreatedAt: nowString(),
 	}
@@ -426,8 +426,8 @@ func (s *MemoryIdentityStore) ApplyIdentityEntitlementBatchWithinDataScope(_ con
 	return receipt, true, nil
 }
 
-func (s *MemoryIdentityStore) CreateIdentityRoleRequest(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest) (identitymodel.IdentityRoleRequest, error) {
-	key, err := identityWorkspaceKey(workspaceID, request.RoleRequestID)
+func (s *MemoryIdentityStore) CreateIdentityRoleRequest(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest) (identitymodel.IdentityRoleRequest, error) {
+	key, err := identityTenantKey(tenantID, request.RoleRequestID)
 	if err != nil {
 		return identitymodel.IdentityRoleRequest{}, err
 	}
@@ -444,12 +444,12 @@ func (s *MemoryIdentityStore) CreateIdentityRoleRequest(ctx context.Context, wor
 	return cloneIdentityRoleRequest(request), nil
 }
 
-func (s *MemoryIdentityStore) ListIdentityRoleRequests(ctx context.Context, workspaceID, status string, userID string) ([]identitymodel.IdentityRoleRequest, error) {
-	return s.ListIdentityRoleRequestsWithinDataScope(ctx, workspaceID, status, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *MemoryIdentityStore) ListIdentityRoleRequests(ctx context.Context, tenantID, status string, userID string) ([]identitymodel.IdentityRoleRequest, error) {
+	return s.ListIdentityRoleRequestsWithinDataScope(ctx, tenantID, status, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *MemoryIdentityStore) ListIdentityRoleRequestsWithinDataScope(_ context.Context, workspaceID, status string, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityRoleRequest, error) {
-	prefix, err := identityWorkspacePrefix(workspaceID)
+func (s *MemoryIdentityStore) ListIdentityRoleRequestsWithinDataScope(_ context.Context, tenantID, status string, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityRoleRequest, error) {
+	prefix, err := identityTenantPrefix(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -469,7 +469,7 @@ func (s *MemoryIdentityStore) ListIdentityRoleRequestsWithinDataScope(_ context.
 			continue
 		}
 		if !scope.Unrestricted {
-			userKey, _ := identityWorkspaceKey(workspaceID, request.UserID)
+			userKey, _ := identityTenantKey(tenantID, request.UserID)
 			user, found := s.users[userKey]
 			if !found || !identityUserMatchesDataScope(user, scope) {
 				continue
@@ -486,8 +486,8 @@ func (s *MemoryIdentityStore) ListIdentityRoleRequestsWithinDataScope(_ context.
 	return out, nil
 }
 
-func (s *MemoryIdentityStore) UpdateIdentityRoleRequest(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest) error {
-	key, err := identityWorkspaceKey(workspaceID, request.RoleRequestID)
+func (s *MemoryIdentityStore) UpdateIdentityRoleRequest(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest) error {
+	key, err := identityTenantKey(tenantID, request.RoleRequestID)
 	if err != nil {
 		return err
 	}

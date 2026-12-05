@@ -16,8 +16,8 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (s AuthStore) GetAuthApplication(ctx context.Context, workspaceID, applicationKey string) (authmodel.AuthApplicationRegistration, bool, error) {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) GetAuthApplication(ctx context.Context, tenantID, applicationKey string) (authmodel.AuthApplicationRegistration, bool, error) {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil {
 		return authmodel.AuthApplicationRegistration{}, false, err
 	}
@@ -25,8 +25,8 @@ func (s AuthStore) GetAuthApplication(ctx context.Context, workspaceID, applicat
 	if applicationKey == "" {
 		return authmodel.AuthApplicationRegistration{}, false, fmt.Errorf("authentication application key is required")
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_applications", workspaceID).
-		Columns("id", "application_id", "workspace_id", "application_key", "redirect_urls_json", "status", "created_at", "updated_at").
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_applications", tenantID).
+		Columns("id", "application_id", "tenant_id", "application_key", "redirect_urls_json", "status", "created_at", "updated_at").
 		Where(query.Equal("application_key", applicationKey)).Limit(1).Build()
 	if err != nil {
 		return authmodel.AuthApplicationRegistration{}, false, fmt.Errorf("build authentication application lookup: %w", err)
@@ -35,7 +35,7 @@ func (s AuthStore) GetAuthApplication(ctx context.Context, workspaceID, applicat
 	var redirects []byte
 	var createdAt, updatedAt int64
 	err = s.store.QueryIdentityRowContext(ctx, statement, arguments...).Scan(
-		&registration.ID, &registration.ApplicationID, &registration.WorkspaceID, &registration.ApplicationKey, &redirects,
+		&registration.ID, &registration.ApplicationID, &registration.TenantID, &registration.ApplicationKey, &redirects,
 		&registration.Status, &createdAt, &updatedAt,
 	)
 	if err == sql.ErrNoRows {
@@ -52,8 +52,8 @@ func (s AuthStore) GetAuthApplication(ctx context.Context, workspaceID, applicat
 	return registration, true, nil
 }
 
-func (s AuthStore) UpsertAuthApplications(ctx context.Context, workspaceID string, registrations []authmodel.AuthApplicationRegistration) error {
-	workspaceID, err := authWorkspaceID(workspaceID)
+func (s AuthStore) UpsertAuthApplications(ctx context.Context, tenantID string, registrations []authmodel.AuthApplicationRegistration) error {
+	tenantID, err := authTenantID(tenantID)
 	if err != nil || len(registrations) == 0 {
 		return err
 	}
@@ -64,8 +64,8 @@ func (s AuthStore) UpsertAuthApplications(ctx context.Context, workspaceID strin
 	rows := make([]applicationRow, len(registrations))
 	for index, registration := range registrations {
 		applicationKey := strings.TrimSpace(registration.ApplicationKey)
-		if applicationKey == "" || strings.TrimSpace(registration.WorkspaceID) != workspaceID {
-			return fmt.Errorf("authentication application registration does not match workspace scope")
+		if applicationKey == "" || strings.TrimSpace(registration.TenantID) != tenantID {
+			return fmt.Errorf("authentication application registration does not match tenant scope")
 		}
 		redirects, marshalErr := json.Marshal(registration.RedirectURLs)
 		if marshalErr != nil {
@@ -77,7 +77,7 @@ func (s AuthStore) UpsertAuthApplications(ctx context.Context, workspaceID strin
 		}
 		rows[index] = applicationRow{applicationID: applicationID, applicationKey: applicationKey, redirects: redirects}
 	}
-	const parametersPerRow = 7 // workspace_id plus the six explicit columns below.
+	const parametersPerRow = 7 // tenant_id plus the six explicit columns below.
 	ranges, err := (batch.Parameters{Max: s.store.MaxParameters(), PerItem: parametersPerRow}).Ranges(len(rows))
 	if err != nil {
 		return fmt.Errorf("plan authentication application upsert batches: %w", err)
@@ -90,14 +90,14 @@ func (s AuthStore) UpsertAuthApplications(ctx context.Context, workspaceID strin
 	}
 	now := identitypersistence.TimeMillis(identitypersistence.NowString())
 	for _, batchRange := range ranges {
-		insert := query.NewWorkspaceInsertBuilder(s.store.SQLRenderer(), "_identity_applications", workspaceID).
+		insert := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_applications", tenantID).
 			Columns("application_id", "application_key", "redirect_urls_json", "status", "created_at", "updated_at")
 		for _, row := range rows[batchRange.Start:batchRange.End] {
 			insert.Values(row.applicationID, row.applicationKey, row.redirects, authmodel.AuthApplicationActive, now, now)
 		}
 		// Re-registration refreshes source-owned redirects while preserving the
 		// administrator-owned status of an existing application.
-		s.store.ApplyUpsert(insert, []string{"workspace_id", "application_key"}, "redirect_urls_json", "updated_at")
+		s.store.ApplyUpsert(insert, []string{"tenant_id", "application_key"}, "redirect_urls_json", "updated_at")
 		statement, arguments, buildErr := insert.Build()
 		if buildErr != nil {
 			return fmt.Errorf("build authentication application batch upsert: %w", buildErr)
@@ -109,8 +109,8 @@ func (s AuthStore) UpsertAuthApplications(ctx context.Context, workspaceID strin
 	return nil
 }
 
-func (s AuthStore) AuthorizationRedirectRegistered(ctx context.Context, workspaceID, applicationKey, redirectURL string) (bool, error) {
-	registration, found, err := s.GetAuthApplication(ctx, workspaceID, applicationKey)
+func (s AuthStore) AuthorizationRedirectRegistered(ctx context.Context, tenantID, applicationKey, redirectURL string) (bool, error) {
+	registration, found, err := s.GetAuthApplication(ctx, tenantID, applicationKey)
 	if err != nil || !found || registration.Status != authmodel.AuthApplicationActive {
 		return false, err
 	}

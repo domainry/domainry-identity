@@ -12,14 +12,14 @@ import (
 // EraseSubjectLoginArtifacts participates in Identity's subject-erasure
 // transaction. Auth owns the encryption keys and interprets its own payloads;
 // the privacy orchestrator never receives provider state or session secrets.
-func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, workspaceID, userID, phone string) error {
+func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, tenantID, userID, phone string) error {
 	if tx == nil || strings.TrimSpace(userID) == "" {
 		return fmt.Errorf("subject authentication erasure transaction is required")
 	}
-	if _, err := authWorkspaceID(workspaceID); err != nil {
+	if _, err := authTenantID(tenantID); err != nil {
 		return err
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", workspaceID).Columns("state_hash", "payload_json", "subject_key_hash").Build()
+	statement, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenantID).Columns("state_hash", "payload_json", "subject_key_hash").Build()
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, w
 			rows.Close()
 			return err
 		}
-		raw, err := s.loginSecrets.Decrypt(ctx, workspaceID, state, envelope)
+		raw, err := s.loginSecrets.Decrypt(ctx, tenantID, state, envelope)
 		if err != nil {
 			rows.Close()
 			return fmt.Errorf("inspect subject login transaction: %w", err)
@@ -56,7 +56,7 @@ func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, w
 		return err
 	}
 	for _, challenge := range challenges {
-		statement, args, err := query.NewWorkspaceDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", workspaceID).Where(query.Equal("state_hash", challenge.state)).Build()
+		statement, args, err := query.NewTenantDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenantID).Where(query.Equal("state_hash", challenge.state)).Build()
 		if err != nil {
 			return err
 		}
@@ -66,7 +66,7 @@ func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, w
 		if challenge.subject == "" {
 			continue
 		}
-		statement, args, err = query.NewWorkspaceDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_otp_delivery_limits", workspaceID).Where(query.Equal("subject_key_hash", challenge.subject)).Build()
+		statement, args, err = query.NewTenantDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_otp_delivery_limits", tenantID).Where(query.Equal("subject_key_hash", challenge.subject)).Build()
 		if err != nil {
 			return err
 		}
@@ -74,7 +74,7 @@ func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, w
 			return err
 		}
 	}
-	statement, args, err = query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_auth_authorization_codes", workspaceID).Columns("code_hash", "session_json").Build()
+	statement, args, err = query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_authorization_codes", tenantID).Columns("code_hash", "session_json").Build()
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, w
 			rows.Close()
 			return err
 		}
-		raw, err := s.codeSecrets.Decrypt(ctx, workspaceID, code, envelope)
+		raw, err := s.codeSecrets.Decrypt(ctx, tenantID, code, envelope)
 		if err != nil {
 			rows.Close()
 			return fmt.Errorf("inspect subject authorization code: %w", err)
@@ -109,7 +109,7 @@ func (s AuthStore) EraseSubjectLoginArtifacts(ctx context.Context, tx *sql.Tx, w
 		return err
 	}
 	for _, code := range codes {
-		statement, args, err := query.NewWorkspaceDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_authorization_codes", workspaceID).Where(query.Equal("code_hash", code)).Build()
+		statement, args, err := query.NewTenantDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_authorization_codes", tenantID).Where(query.Equal("code_hash", code)).Build()
 		if err != nil {
 			return err
 		}

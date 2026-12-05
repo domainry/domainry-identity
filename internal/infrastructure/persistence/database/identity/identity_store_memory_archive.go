@@ -8,12 +8,12 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func (s *MemoryIdentityStore) ArchiveIdentityAccountWithinDataScope(_ context.Context, workspaceID, userID string, expectedVersion int64, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
-	key, err := identityWorkspaceKey(workspaceID, userID)
+func (s *MemoryIdentityStore) ArchiveIdentityAccountWithinDataScope(_ context.Context, tenantID, userID string, expectedVersion int64, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
+	key, err := identityTenantKey(tenantID, userID)
 	if err != nil {
 		return 0, false, err
 	}
-	prefix, _ := identityWorkspacePrefix(workspaceID)
+	prefix, _ := identityTenantPrefix(tenantID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	user, ok := s.users[key]

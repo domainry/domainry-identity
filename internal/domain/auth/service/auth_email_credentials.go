@@ -37,18 +37,18 @@ func emailCredentialUnavailable() error {
 	return apperror.New(apperror.KindUnavailable, "auth.credential_email_unavailable", nil, nil)
 }
 
-func (s *AuthDomainService) CheckCredentialEmail(ctx context.Context, workspace string) error {
+func (s *AuthDomainService) CheckCredentialEmail(ctx context.Context, tenant string) error {
 	if s.credentialEmail == nil || s.credentialSetupURL == "" {
 		return emailCredentialUnavailable()
 	}
-	if err := s.credentialEmail.Ready(ctx, workspace); err != nil {
+	if err := s.credentialEmail.Ready(ctx, tenant); err != nil {
 		return emailCredentialUnavailable()
 	}
 	return nil
 }
 
-func (s *AuthDomainService) SendPasswordInvitation(ctx context.Context, workspace, userID string) (credentialemail.Receipt, error) {
-	if err := s.CheckCredentialEmail(ctx, workspace); err != nil {
+func (s *AuthDomainService) SendPasswordInvitation(ctx context.Context, tenant, userID string) (credentialemail.Receipt, error) {
+	if err := s.CheckCredentialEmail(ctx, tenant); err != nil {
 		return credentialemail.Receipt{}, err
 	}
 	user, found, err := s.identity.UserByID(ctx, strings.TrimSpace(userID))
@@ -58,12 +58,12 @@ func (s *AuthDomainService) SendPasswordInvitation(ctx context.Context, workspac
 	if !found || user.Status != identitymodel.IdentityStatusActive || user.AccountType != identitymodel.IdentityAccountHuman {
 		return credentialemail.Receipt{}, forbidden("auth.user_disabled")
 	}
-	challenge, err := s.beginEmailCredential(ctx, workspace, user, user.Email, PasswordSetupPurpose)
+	challenge, err := s.beginEmailCredential(ctx, tenant, user, user.Email, PasswordSetupPurpose)
 	if err != nil {
 		return credentialemail.Receipt{}, err
 	}
 	u, _ := url.Parse(s.credentialSetupURL)
-	u.Fragment = url.Values{"token": {challenge.State}, "workspace": {workspace}}.Encode()
+	u.Fragment = url.Values{"token": {challenge.State}, "tenant": {tenant}}.Encode()
 	text := "你已受邀加入工作区。请打开以下链接设置自己的登录密码：\n\n" + u.String() + "\n\n链接仅可使用一次，30 分钟后失效。若非本人操作，请忽略此邮件。"
 	if err := s.deliverEmailCredential(ctx, challenge, "工作区邀请 · 设置登录密码", text); err != nil {
 		return credentialemail.Receipt{}, err
@@ -71,8 +71,8 @@ func (s *AuthDomainService) SendPasswordInvitation(ctx context.Context, workspac
 	return credentialemail.Receipt{Status: "sent", ExpiresAt: challenge.ExpiresAt}, nil
 }
 
-func (s *AuthDomainService) StartPasswordRecovery(ctx context.Context, workspace, email string) (credentialemail.Challenge, error) {
-	if err := s.CheckCredentialEmail(ctx, workspace); err != nil {
+func (s *AuthDomainService) StartPasswordRecovery(ctx context.Context, tenant, email string) (credentialemail.Challenge, error) {
+	if err := s.CheckCredentialEmail(ctx, tenant); err != nil {
 		return credentialemail.Challenge{}, err
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -88,7 +88,7 @@ func (s *AuthDomainService) StartPasswordRecovery(ctx context.Context, workspace
 	if !valid {
 		user = identitymodel.IdentityUser{}
 	}
-	challenge, err := s.beginEmailCredential(ctx, workspace, user, email, PasswordRecoveryPurpose)
+	challenge, err := s.beginEmailCredential(ctx, tenant, user, email, PasswordRecoveryPurpose)
 	if err != nil {
 		return credentialemail.Challenge{}, err
 	}
@@ -102,7 +102,7 @@ func (s *AuthDomainService) StartPasswordRecovery(ctx context.Context, workspace
 	return credentialemail.Challenge{State: challenge.State, ExpiresAt: challenge.ExpiresAt, RetryAt: challenge.RetryAt}, nil
 }
 
-func (s *AuthDomainService) beginEmailCredential(ctx context.Context, workspace string, user identitymodel.IdentityUser, email, purpose string) (authmodel.AuthProviderChallenge, error) {
+func (s *AuthDomainService) beginEmailCredential(ctx context.Context, tenant string, user identitymodel.IdentityUser, email, purpose string) (authmodel.AuthProviderChallenge, error) {
 	repository, ok := s.identityStore.(authrepository.AuthOTPTransactionRepository)
 	if !ok {
 		return authmodel.AuthProviderChallenge{}, emailCredentialUnavailable()
@@ -122,7 +122,7 @@ func (s *AuthDomainService) beginEmailCredential(ctx context.Context, workspace 
 	}
 	marker := ""
 	if user.UserID != "" {
-		credential, found, readErr := s.identityStore.GetIdentityCredential(ctx, workspace, user.UserID)
+		credential, found, readErr := s.identityStore.GetIdentityCredential(ctx, tenant, user.UserID)
 		if readErr != nil {
 			return authmodel.AuthProviderChallenge{}, readErr
 		}
@@ -131,8 +131,8 @@ func (s *AuthDomainService) beginEmailCredential(ctx context.Context, workspace 
 			marker = hex.EncodeToString(digest[:])
 		}
 	}
-	challenge := authmodel.AuthProviderChallenge{WorkspaceID: workspace, Provider: EmailCredentialProvider, Purpose: purpose, Type: "email_credential", Status: authmodel.AuthChallengeStatusActive, UserID: user.UserID, Email: strings.ToLower(strings.TrimSpace(email)), State: state, Code: code, Nonce: marker, CreatedAt: now.Format(time.RFC3339Nano), ExpiresAt: now.Add(lifetime).Format(time.RFC3339Nano), RetryAt: now.Add(s.otpResendCooldown).Format(time.RFC3339Nano)}
-	created, err := repository.CreateAuthOTPTransaction(ctx, challenge, s.otpDeliveryKey(workspace, EmailCredentialProvider, purpose+":"+challenge.Email), now.Add(s.otpResendCooldown), now)
+	challenge := authmodel.AuthProviderChallenge{TenantID: tenant, Provider: EmailCredentialProvider, Purpose: purpose, Type: "email_credential", Status: authmodel.AuthChallengeStatusActive, UserID: user.UserID, Email: strings.ToLower(strings.TrimSpace(email)), State: state, Code: code, Nonce: marker, CreatedAt: now.Format(time.RFC3339Nano), ExpiresAt: now.Add(lifetime).Format(time.RFC3339Nano), RetryAt: now.Add(s.otpResendCooldown).Format(time.RFC3339Nano)}
+	created, err := repository.CreateAuthOTPTransaction(ctx, challenge, s.otpDeliveryKey(tenant, EmailCredentialProvider, purpose+":"+challenge.Email), now.Add(s.otpResendCooldown), now)
 	if err != nil {
 		return authmodel.AuthProviderChallenge{}, err
 	}
@@ -144,17 +144,17 @@ func (s *AuthDomainService) beginEmailCredential(ctx context.Context, workspace 
 
 func (s *AuthDomainService) deliverEmailCredential(ctx context.Context, challenge authmodel.AuthProviderChallenge, subject, text string) error {
 	digest := sha256.Sum256([]byte(challenge.State))
-	err := s.credentialEmail.Send(ctx, credentialemail.Message{ID: "credential-email-" + hex.EncodeToString(digest[:]), WorkspaceID: challenge.WorkspaceID, To: challenge.Email, Subject: subject, Text: text, ExpiresAt: challenge.ExpiresAt})
+	err := s.credentialEmail.Send(ctx, credentialemail.Message{ID: "credential-email-" + hex.EncodeToString(digest[:]), TenantID: challenge.TenantID, To: challenge.Email, Subject: subject, Text: text, ExpiresAt: challenge.ExpiresAt})
 	if err == nil {
 		return nil
 	}
-	if statusErr := s.UpdateOTPChallengeDelivery(ctx, challenge.WorkspaceID, challenge.Provider, challenge.State, authmodel.AuthChallengeStatusFailed, "", "credential_email_delivery_failed"); statusErr != nil {
+	if statusErr := s.UpdateOTPChallengeDelivery(ctx, challenge.TenantID, challenge.Provider, challenge.State, authmodel.AuthChallengeStatusFailed, "", "credential_email_delivery_failed"); statusErr != nil {
 		return statusErr
 	}
 	return apperror.New(apperror.KindUnavailable, "auth.credential_email_delivery_failed", nil, nil)
 }
 
-func (s *AuthDomainService) CompleteEmailPassword(ctx context.Context, workspace, state, purpose, code, password string) error {
+func (s *AuthDomainService) CompleteEmailPassword(ctx context.Context, tenant, state, purpose, code, password string) error {
 	if purpose != PasswordSetupPurpose && purpose != PasswordRecoveryPurpose {
 		return forbidden("auth.credential_grant_invalid")
 	}
@@ -172,7 +172,7 @@ func (s *AuthDomainService) CompleteEmailPassword(ctx context.Context, workspace
 	if err != nil {
 		return err
 	}
-	_, accepted, err := repository.CompleteEmailCredential(ctx, workspace, state, purpose, code, string(hash), s.otpMaxAttempts, time.Now().UTC())
+	_, accepted, err := repository.CompleteEmailCredential(ctx, tenant, state, purpose, code, string(hash), s.otpMaxAttempts, time.Now().UTC())
 	if err != nil {
 		return err
 	}

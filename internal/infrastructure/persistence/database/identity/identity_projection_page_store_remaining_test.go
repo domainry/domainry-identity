@@ -31,7 +31,7 @@ func TestSearchIdentityUsersRemainingSQLFailures(t *testing.T) {
 	query := identitymodel.IdentityListQuery{PageSize: 2, Sort: []identitymodel.IdentitySortRule{{Field: "id", Direction: "asc"}}}
 	store, closeDB := scriptedSQLIdentity(&identitySQLState{})
 	if _, err := store.SearchIdentityUsers(t.Context(), "", query); err == nil {
-		t.Fatal("blank workspace accepted")
+		t.Fatal("blank tenant accepted")
 	}
 	closeDB()
 
@@ -51,7 +51,7 @@ func TestSearchIdentityUsersRemainingSQLFailures(t *testing.T) {
 		}},
 	} {
 		store, closeDB = scriptedSQLIdentity(state)
-		if _, err := store.SearchIdentityUsers(t.Context(), "workspace", query); err == nil {
+		if _, err := store.SearchIdentityUsers(t.Context(), "tenant", query); err == nil {
 			t.Fatal("user projection failure ignored")
 		}
 		closeDB()
@@ -61,7 +61,7 @@ func TestSearchIdentityUsersRemainingSQLFailures(t *testing.T) {
 		identityProjectionCountStep(3),
 		{columns: identityProjectionUserColumns(), rows: [][]driver.Value{identityProjectionUserRow()}},
 	}})
-	page, err := store.SearchIdentityUsers(t.Context(), "workspace", query)
+	page, err := store.SearchIdentityUsers(t.Context(), "tenant", query)
 	if err != nil || len(page.Items) != 1 || page.Items[0].UserID != "user" || page.HasNext || page.Total != 3 {
 		t.Fatalf("user page=%#v error=%v", page, err)
 	}
@@ -85,8 +85,8 @@ func TestIdentityProjectionQueryCompositionAndStableOrdering(t *testing.T) {
 		"status": "status", "account_type": "account_type",
 	}
 	conditions := identityProjectionPredicates(query, columns)
-	statement, args, err := store.identityProjectionPageSQL(t.Context(), "workspace", "_identity_users", []string{"id"}, identitymodel.IdentityListQuery{PageSize: 20, Sort: query.Sort}, conditions)
-	if err != nil || !strings.Contains(statement, `"workspace_id" = ?`) || !strings.Contains(statement, `ORDER BY "name" DESC, "id" ASC LIMIT ?`) {
+	statement, args, err := store.identityProjectionPageSQL(t.Context(), "tenant", "_identity_users", []string{"id"}, identitymodel.IdentityListQuery{PageSize: 20, Sort: query.Sort}, conditions)
+	if err != nil || !strings.Contains(statement, `"tenant_id" = ?`) || !strings.Contains(statement, `ORDER BY "name" DESC, "id" ASC LIMIT ?`) {
 		t.Fatalf("statement=%q args=%#v err=%v", statement, args, err)
 	}
 	if keys := sortedStringKeys(map[string]any{"z": true, "a": true, "m": true}); !reflect.DeepEqual(keys, []string{"a", "m", "z"}) {

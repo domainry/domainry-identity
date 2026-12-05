@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-func TestHTTPMiddlewareRejectsIdentityMutationsWhileWorkspaceIsFrozen(t *testing.T) {
+func TestHTTPMiddlewareRejectsIdentityMutationsWhileTenantIsFrozen(t *testing.T) {
 	support := newHTTPSupport(nil, nil)
 	support.exposures = testStandaloneExposureResolver(t)
-	support.writesFrozen = func(_ context.Context, workspaceID string) (bool, error) {
-		return workspaceID == "workspace-a", nil
+	support.writesFrozen = func(_ context.Context, tenantID string) (bool, error) {
+		return tenantID == "tenant-a", nil
 	}
 	calls := 0
 	handler := support.middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -20,7 +20,7 @@ func TestHTTPMiddlewareRejectsIdentityMutationsWhileWorkspaceIsFrozen(t *testing
 	}))
 
 	mutation := httptest.NewRequest(http.MethodPost, "/identity/users", nil)
-	mutation.Header.Set("X-Workspace-ID", "workspace-a")
+	mutation.Header.Set("X-Tenant-ID", "tenant-a")
 	blocked := httptest.NewRecorder()
 	handler.ServeHTTP(blocked, mutation)
 	if blocked.Code != http.StatusLocked || calls != 0 {
@@ -28,7 +28,7 @@ func TestHTTPMiddlewareRejectsIdentityMutationsWhileWorkspaceIsFrozen(t *testing
 	}
 
 	read := httptest.NewRequest(http.MethodGet, "/identity/users", nil)
-	read.Header.Set("X-Workspace-ID", "workspace-a")
+	read.Header.Set("X-Tenant-ID", "tenant-a")
 	allowed := httptest.NewRecorder()
 	handler.ServeHTTP(allowed, read)
 	if allowed.Code != http.StatusNoContent || calls != 1 {
@@ -36,7 +36,7 @@ func TestHTTPMiddlewareRejectsIdentityMutationsWhileWorkspaceIsFrozen(t *testing
 	}
 
 	operation := httptest.NewRequest(http.MethodPost, "/identity/portability/write-fences", nil)
-	operation.Header.Set("X-Workspace-ID", "workspace-a")
+	operation.Header.Set("X-Tenant-ID", "tenant-a")
 	ops := httptest.NewRecorder()
 	handler.ServeHTTP(ops, operation)
 	if ops.Code != http.StatusNoContent || calls != 2 {

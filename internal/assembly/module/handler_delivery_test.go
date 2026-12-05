@@ -39,24 +39,24 @@ func TestHandlerDeliveryModuleExposesOnlyTransactionBoundNarrowCapability(t *tes
 }
 
 func TestHandlerDeliveryModuleScopesWorkloadAuthorityToBoundApplication(t *testing.T) {
-	application := identitysdk.ApplicationRef{WorkspaceID: "workspace-primary", ApplicationKey: "runtime-app"}
+	application := identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime-app"}
 	adapter := moduleHandlerDelivery{binding: &moduleBinding{runtime: &identitycomposition.Core{}, application: application}}
-	authority := &identitysdk.HandlerWorkloadAuthority{WorkspaceID: application.WorkspaceID, SubjectID: "workflow:directory-sync", RoleKey: "directory_sync_service", WorkflowKey: "directory-sync", DefinitionVersionID: "definition-1", DefinitionVersion: 1, ReleaseID: "release-1", ReleaseDigest: "digest-1"}
+	authority := &identitysdk.HandlerWorkloadAuthority{TenantID: application.TenantID, SubjectID: "workflow:directory-sync", RoleKey: "directory_sync_service", WorkflowKey: "directory-sync", DefinitionVersionID: "definition-1", DefinitionVersion: 1, ReleaseID: "release-1", ReleaseDigest: "digest-1"}
 	ctx, err := adapter.authorizedContext(t.Context(), "", authority)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope, ok := identityscope.ScopeFromContext(ctx)
-	if !ok || scope.WorkspaceID != application.WorkspaceID || scope.ApplicationKey != application.ApplicationKey {
+	if !ok || scope.TenantID != application.TenantID || scope.ApplicationKey != application.ApplicationKey {
 		t.Fatalf("workload application scope=%+v found=%v", scope, ok)
 	}
 	if _, err := adapter.authorizedContext(t.Context(), "bearer", authority); err == nil {
 		t.Fatal("module accepted bearer and workload authority together")
 	}
-	crossWorkspace := *authority
-	crossWorkspace.WorkspaceID = "workspace-other"
-	if _, err := adapter.authorizedContext(t.Context(), "", &crossWorkspace); err == nil {
-		t.Fatal("module accepted cross-workspace workload authority")
+	crossTenant := *authority
+	crossTenant.TenantID = "tenant-other"
+	if _, err := adapter.authorizedContext(t.Context(), "", &crossTenant); err == nil {
+		t.Fatal("module accepted cross-tenant workload authority")
 	}
 }
 
@@ -83,30 +83,30 @@ func TestOrganizationUnitModuleExposesOnlyTransactionBoundNarrowCapability(t *te
 	}
 }
 
-func TestWorkspaceIdentityUsageModuleRequiresAuthorityAndTransactionBoundCapability(t *testing.T) {
+func TestTenantIdentityUsageModuleRequiresAuthorityAndTransactionBoundCapability(t *testing.T) {
 	binding := &moduleBinding{}
-	if _, exposed := any(binding).(identitysdk.WorkspaceIdentityUsageAggregate); exposed {
-		t.Fatal("embedded module exposed an unbound Workspace identity usage aggregate")
+	if _, exposed := any(binding).(identitysdk.TenantIdentityUsageAggregate); exposed {
+		t.Fatal("embedded module exposed an unbound Tenant identity usage aggregate")
 	}
-	binder := binding.WorkspaceIdentityUsageUnitOfWorkBinder()
-	if _, err := binder.BindWorkspaceIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: &sql.DB{}}); err == nil {
-		t.Fatal("plain database handle was accepted as a Workspace usage transaction")
+	binder := binding.TenantIdentityUsageUnitOfWorkBinder()
+	if _, err := binder.BindTenantIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: &sql.DB{}}); err == nil {
+		t.Fatal("plain database handle was accepted as a Tenant usage transaction")
 	}
-	if _, err := binder.BindWorkspaceIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: &sql.Tx{}}); err == nil {
-		t.Fatal("Workspace usage binder accepted a missing installation authority")
+	if _, err := binder.BindTenantIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: &sql.Tx{}}); err == nil {
+		t.Fatal("Tenant usage binder accepted a missing installation authority")
 	} else {
 		var sdkErr *identitysdk.Error
-		if !errors.As(err, &sdkErr) || sdkErr.Code != "identity.workspace_usage_authority_required" {
+		if !errors.As(err, &sdkErr) || sdkErr.Code != "identity.tenant_usage_authority_required" {
 			t.Fatalf("missing authority error=%v", err)
 		}
 	}
-	binding.workspaceUsage = identityapplication.NewIdentityWorkspaceUsageApplicationService(identityapplication.IdentityWorkspaceUsageDependencies{})
-	capability, err := binder.BindWorkspaceIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: &sql.Tx{}})
+	binding.tenantUsage = identityapplication.NewIdentityTenantUsageApplicationService(identityapplication.IdentityTenantUsageDependencies{})
+	capability, err := binder.BindTenantIdentityUsageUnitOfWork(identitysdk.EmbeddedTransaction{Executor: &sql.Tx{}})
 	if err != nil || capability == nil {
-		t.Fatalf("bound Workspace usage capability=%v err=%v", capability, err)
+		t.Fatalf("bound Tenant usage capability=%v err=%v", capability, err)
 	}
-	if _, leaked := any(capability).(identitysdk.WorkspaceIdentityUsageUnitOfWorkBinder); leaked {
-		t.Fatal("project capability leaked the Workspace usage transaction binder")
+	if _, leaked := any(capability).(identitysdk.TenantIdentityUsageUnitOfWorkBinder); leaked {
+		t.Fatal("project capability leaked the Tenant usage transaction binder")
 	}
 }
 
@@ -130,8 +130,8 @@ func TestDeliveryBindersAcceptDomainryORMSQLiteImmediateTransaction(t *testing.T
 	if capability, err := binding.OrganizationUnitDeliveryUnitOfWorkBinder().BindOrganizationUnitDeliveryUnitOfWork(carrier); err != nil || capability == nil {
 		t.Fatalf("bind OrganizationUnitDelivery to SQLite immediate transaction: capability=%v err=%v", capability, err)
 	}
-	binding.workspaceUsage = identityapplication.NewIdentityWorkspaceUsageApplicationService(identityapplication.IdentityWorkspaceUsageDependencies{})
-	if capability, err := binding.WorkspaceIdentityUsageUnitOfWorkBinder().BindWorkspaceIdentityUsageUnitOfWork(carrier); err != nil || capability == nil {
-		t.Fatalf("bind WorkspaceIdentityUsage to SQLite immediate transaction: capability=%v err=%v", capability, err)
+	binding.tenantUsage = identityapplication.NewIdentityTenantUsageApplicationService(identityapplication.IdentityTenantUsageDependencies{})
+	if capability, err := binding.TenantIdentityUsageUnitOfWorkBinder().BindTenantIdentityUsageUnitOfWork(carrier); err != nil || capability == nil {
+		t.Fatalf("bind TenantIdentityUsage to SQLite immediate transaction: capability=%v err=%v", capability, err)
 	}
 }

@@ -68,7 +68,7 @@ type IdentityOrganizationUnitListRequest struct {
 }
 
 type IdentityOrganizationUnitDeliveryDependencies struct {
-	WorkspaceID    string
+	TenantID       string
 	Authentication IdentityHandlerDeliveryAuthenticator
 	Applications   IdentityHandlerDeliveryApplicationRegistry
 	Identity       *IdentityApplicationService
@@ -93,7 +93,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Create(ctx context.
 	if err := validateIdentityOrganizationUnitDeliveryRequest(request); err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryResult{}, err
 	}
-	workspaceContext, claims, principal, err := s.authorize(ctx, request.AccessToken)
+	tenantContext, claims, principal, err := s.authorize(ctx, request.AccessToken)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryResult{}, err
 	}
@@ -106,12 +106,12 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Create(ctx context.
 		return identitymodel.IdentityOrganizationUnitDeliveryResult{}, err
 	}
 	var result identitymodel.IdentityOrganizationUnitDeliveryResult
-	err = s.dependencies.Transactions.WithinIdentityTransaction(workspaceContext, func(transactionContext context.Context) error {
-		parent, parentFound, lockErr := s.dependencies.Repository.LockIdentityOrganizationUnitDeliveryParent(transactionContext, principal.WorkspaceID, request.ParentOrganizationID)
+	err = s.dependencies.Transactions.WithinIdentityTransaction(tenantContext, func(transactionContext context.Context) error {
+		parent, parentFound, lockErr := s.dependencies.Repository.LockIdentityOrganizationUnitDeliveryParent(transactionContext, principal.TenantID, request.ParentOrganizationID)
 		if lockErr != nil {
 			return lockErr
 		}
-		if receipt, found, loadErr := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryReceipt(transactionContext, principal.WorkspaceID, request.IdempotencyKey); loadErr != nil {
+		if receipt, found, loadErr := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryReceipt(transactionContext, principal.TenantID, request.IdempotencyKey); loadErr != nil {
 			return loadErr
 		} else if found {
 			if receipt.RequestFingerprint != fingerprint {
@@ -146,7 +146,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Create(ctx context.
 			return organizationUnitDeliveryError(apperror.KindConflict, "backend.identity.organization_unit_version_conflict")
 		}
 		mutation := identitymodel.IdentityOrganizationUnitDeliveryMutation{
-			WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, IdempotencyKey: request.IdempotencyKey,
+			TenantID: principal.TenantID, ActorID: principal.UserID, IdempotencyKey: request.IdempotencyKey,
 			RequestFingerprint: fingerprint, Operation: identitymodel.IdentityOrganizationUnitCreate, Organization: prepared, ExpectedVersion: request.ExpectedVersion,
 			DataScope: identitycontract.IdentityPermissionDataScopeFilter(principal, permissionKey),
 		}
@@ -202,7 +202,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Mutate(ctx context.
 	default:
 		return identitymodel.IdentityOrganizationUnitDeliveryResult{}, organizationUnitDeliveryError(apperror.KindBadRequest, "backend.identity.organization_unit_operation_invalid")
 	}
-	workspaceContext, claims, principal, err := s.authorize(ctx, request.AccessToken)
+	tenantContext, claims, principal, err := s.authorize(ctx, request.AccessToken)
 	if err != nil {
 		return identitymodel.IdentityOrganizationUnitDeliveryResult{}, err
 	}
@@ -214,8 +214,8 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Mutate(ctx context.
 		return identitymodel.IdentityOrganizationUnitDeliveryResult{}, err
 	}
 	var result identitymodel.IdentityOrganizationUnitDeliveryResult
-	err = s.dependencies.Transactions.WithinIdentityTransaction(workspaceContext, func(transactionContext context.Context) error {
-		if receipt, found, loadErr := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryReceipt(transactionContext, principal.WorkspaceID, request.IdempotencyKey); loadErr != nil {
+	err = s.dependencies.Transactions.WithinIdentityTransaction(tenantContext, func(transactionContext context.Context) error {
+		if receipt, found, loadErr := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryReceipt(transactionContext, principal.TenantID, request.IdempotencyKey); loadErr != nil {
 			return loadErr
 		} else if found {
 			if receipt.RequestFingerprint != fingerprint || receipt.Result.Organization.OrganizationUnitID != request.OrganizationID || receipt.Result.Organization.NodeType != request.NodeType {
@@ -240,7 +240,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Mutate(ctx context.
 			return organizationUnitDeliveryError(apperror.KindConflict, "backend.identity.organization_unit_already_disabled")
 		}
 		currentFingerprint := identityOrganizationUnitDeliveryFingerprint(current)
-		state, stateFound, stateErr := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryState(transactionContext, principal.WorkspaceID, current.OrganizationUnitID)
+		state, stateFound, stateErr := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryState(transactionContext, principal.TenantID, current.OrganizationUnitID)
 		if stateErr != nil {
 			return stateErr
 		}
@@ -265,7 +265,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Mutate(ctx context.
 			return prepareErr
 		}
 		mutation := identitymodel.IdentityOrganizationUnitDeliveryMutation{
-			WorkspaceID: principal.WorkspaceID, ActorID: principal.UserID, IdempotencyKey: request.IdempotencyKey,
+			TenantID: principal.TenantID, ActorID: principal.UserID, IdempotencyKey: request.IdempotencyKey,
 			RequestFingerprint: fingerprint, Operation: request.Operation, Organization: prepared, RelatedOrganizations: related,
 			ExpectedVersion: request.ExpectedVersion, CurrentFingerprint: currentFingerprint,
 			DataScope: identitycontract.IdentityPermissionDataScopeFilter(principal, permissionKey),
@@ -304,7 +304,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) List(ctx context.Co
 	if err != nil {
 		return identitymodel.IdentityDeliveredOrganizationUnitPage{}, err
 	}
-	workspaceContext, _, principal, err := s.authorize(ctx, request.AccessToken)
+	tenantContext, _, principal, err := s.authorize(ctx, request.AccessToken)
 	if err != nil {
 		return identitymodel.IdentityDeliveredOrganizationUnitPage{}, err
 	}
@@ -312,7 +312,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) List(ctx context.Co
 	if !identitycontract.IdentityRoleHasPermissionKey(principal.Role, permissionKey) {
 		return identitymodel.IdentityDeliveredOrganizationUnitPage{}, organizationUnitDeliveryError(apperror.KindForbidden, "backend.identity.organization_unit_projection_denied")
 	}
-	items, err := s.dependencies.Repository.ListIdentityOrganizationUnitsPage(workspaceContext, principal.WorkspaceID, request.NodeType, identitycontract.IdentityPermissionDataScopeFilter(principal, permissionKey), afterID, pageSize+1)
+	items, err := s.dependencies.Repository.ListIdentityOrganizationUnitsPage(tenantContext, principal.TenantID, request.NodeType, identitycontract.IdentityPermissionDataScopeFilter(principal, permissionKey), afterID, pageSize+1)
 	if err != nil {
 		return identitymodel.IdentityDeliveredOrganizationUnitPage{}, err
 	}
@@ -334,7 +334,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Resolve(ctx context
 	if request.ContractVersion != IdentityOrganizationUnitDeliveryContractVersionV1 || request.AccessToken == "" || request.OrganizationID == "" || !validDeliveredOrganizationUnitType(request.NodeType) {
 		return identitymodel.IdentityDeliveredOrganizationUnit{}, organizationUnitDeliveryError(apperror.KindBadRequest, "backend.identity.organization_unit_projection_invalid")
 	}
-	workspaceContext, _, principal, err := s.authorize(ctx, request.AccessToken)
+	tenantContext, _, principal, err := s.authorize(ctx, request.AccessToken)
 	if err != nil {
 		return identitymodel.IdentityDeliveredOrganizationUnit{}, err
 	}
@@ -343,7 +343,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) Resolve(ctx context
 		return identitymodel.IdentityDeliveredOrganizationUnit{}, organizationUnitDeliveryError(apperror.KindForbidden, "backend.identity.organization_unit_projection_denied")
 	}
 	organization, found, err := s.dependencies.Repository.ResolveIdentityDeliveredOrganizationUnit(
-		workspaceContext, principal.WorkspaceID, request.OrganizationID, request.NodeType,
+		tenantContext, principal.TenantID, request.OrganizationID, request.NodeType,
 		identitycontract.IdentityPermissionDataScopeFilter(principal, permissionKey),
 	)
 	if err != nil {
@@ -378,7 +378,7 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) authorizeReplay(ctx
 	if !found || identityOrganizationUnitParentID(current.ParentID) != request.ParentOrganizationID || current.NodeType != request.NodeType || identityOrganizationUnitDeliveryFingerprint(current) != identityDeliveredOrganizationUnitFingerprint(receipted) {
 		return organizationUnitDeliveryError(apperror.KindConflict, "backend.identity.organization_unit_external_change")
 	}
-	state, found, err := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryState(ctx, principal.WorkspaceID, request.OrganizationID)
+	state, found, err := s.dependencies.Repository.GetIdentityOrganizationUnitDeliveryState(ctx, principal.TenantID, request.OrganizationID)
 	if err != nil {
 		return err
 	}
@@ -399,26 +399,26 @@ func (s *IdentityOrganizationUnitDeliveryApplicationService) authorize(ctx conte
 	if err != nil {
 		return ctx, authmodel.AuthClaims{}, identitymodel.Principal{}, err
 	}
-	workspaceID := strings.TrimSpace(s.dependencies.WorkspaceID)
+	tenantID := strings.TrimSpace(s.dependencies.TenantID)
 	registered, err := s.dependencies.Applications.Registered(ctx, claims.Audience)
 	if err != nil {
 		return ctx, authmodel.AuthClaims{}, identitymodel.Principal{}, err
 	}
-	if claims.WorkspaceID != workspaceID || s.dependencies.Applications.WorkspaceID() != workspaceID || !registered {
+	if claims.TenantID != tenantID || s.dependencies.Applications.TenantID() != tenantID || !registered {
 		return ctx, authmodel.AuthClaims{}, identitymodel.Principal{}, organizationUnitDeliveryError(apperror.KindForbidden, "identity.organization_unit_delivery_application_scope_mismatch")
 	}
-	workspaceContext := requestcontext.WithWorkspaceID(ctx, workspaceID)
-	principal, err := s.dependencies.Authentication.PrincipalFromBearer(workspaceContext, "Bearer "+accessToken, requestcontext.RequestID(ctx))
+	tenantContext := requestcontext.WithTenantID(ctx, tenantID)
+	principal, err := s.dependencies.Authentication.PrincipalFromBearer(tenantContext, "Bearer "+accessToken, requestcontext.RequestID(ctx))
 	if err != nil {
 		return ctx, authmodel.AuthClaims{}, identitymodel.Principal{}, err
 	}
-	if !principal.Known || principal.UserID != claims.Subject || principal.WorkspaceID != workspaceID {
+	if !principal.Known || principal.UserID != claims.Subject || principal.TenantID != tenantID {
 		return ctx, authmodel.AuthClaims{}, identitymodel.Principal{}, organizationUnitDeliveryError(apperror.KindForbidden, "backend.identity.organization_unit_actor_invalid")
 	}
 	if principal.AuthorizationRevision == "" || principal.AuthorizationRevision != claims.AuthorizationRevision {
 		return ctx, authmodel.AuthClaims{}, identitymodel.Principal{}, organizationUnitDeliveryError(apperror.KindConflict, "auth.authorization_stale")
 	}
-	return workspaceContext, claims, principal, nil
+	return tenantContext, claims, principal, nil
 }
 
 func normalizeIdentityOrganizationUnitDeliveryRequest(request *IdentityOrganizationUnitDeliveryRequest) {
@@ -571,11 +571,11 @@ func organizationUnitDeliveryError(kind apperror.ErrorKind, code string) error {
 	return &apperror.AppError{Kind: kind, Code: code}
 }
 
-// ForWorkspace returns an immutable host-authorized view; callers supply the
+// ForTenant returns an immutable host-authorized view; callers supply the
 // matching source-owned application registry after token verification.
-func (s *IdentityOrganizationUnitDeliveryApplicationService) ForWorkspace(workspaceID string, applications IdentityHandlerDeliveryApplicationRegistry) *IdentityOrganizationUnitDeliveryApplicationService {
+func (s *IdentityOrganizationUnitDeliveryApplicationService) ForTenant(tenantID string, applications IdentityHandlerDeliveryApplicationRegistry) *IdentityOrganizationUnitDeliveryApplicationService {
 	clone := *s
-	clone.dependencies.WorkspaceID = workspaceID
+	clone.dependencies.TenantID = tenantID
 	clone.dependencies.Applications = applications
 	return &clone
 }

@@ -45,9 +45,9 @@ func NewService(repository Repository, options Options) (*Service, error) {
 }
 
 type ExportRequest struct {
-	WorkspaceID string
-	SourceMode  string
-	DryRun      bool
+	TenantID   string
+	SourceMode string
+	DryRun     bool
 }
 
 type ExportResult struct {
@@ -55,27 +55,27 @@ type ExportResult struct {
 	Bundle    *portabilitymodel.Bundle   `json:"bundle,omitempty"`
 }
 
-func (service *Service) FreezeWrites(ctx context.Context, workspaceID, evidence, operator string) (portabilitymodel.WriteFence, error) {
-	return service.repository.FreezeWrites(ctx, strings.TrimSpace(workspaceID), strings.TrimSpace(evidence), strings.TrimSpace(operator), service.clock().UTC())
+func (service *Service) FreezeWrites(ctx context.Context, tenantID, evidence, operator string) (portabilitymodel.WriteFence, error) {
+	return service.repository.FreezeWrites(ctx, strings.TrimSpace(tenantID), strings.TrimSpace(evidence), strings.TrimSpace(operator), service.clock().UTC())
 }
 
-func (service *Service) ReleaseWriteFence(ctx context.Context, workspaceID, operator string) (portabilitymodel.WriteFence, error) {
-	return service.repository.ReleaseWriteFence(ctx, strings.TrimSpace(workspaceID), strings.TrimSpace(operator), service.clock().UTC())
+func (service *Service) ReleaseWriteFence(ctx context.Context, tenantID, operator string) (portabilitymodel.WriteFence, error) {
+	return service.repository.ReleaseWriteFence(ctx, strings.TrimSpace(tenantID), strings.TrimSpace(operator), service.clock().UTC())
 }
 
 func (service *Service) Export(ctx context.Context, request ExportRequest) (ExportResult, error) {
-	workspaceID := strings.TrimSpace(request.WorkspaceID)
-	inventory, err := service.repository.Inventory(ctx, workspaceID)
+	tenantID := strings.TrimSpace(request.TenantID)
+	inventory, err := service.repository.Inventory(ctx, tenantID)
 	if err != nil {
 		return ExportResult{}, err
 	}
 	if request.DryRun {
 		return ExportResult{Inventory: inventory}, nil
 	}
-	if err := service.repository.VerifyWriteFreeze(ctx, workspaceID); err != nil {
+	if err := service.repository.VerifyWriteFreeze(ctx, tenantID); err != nil {
 		return ExportResult{}, err
 	}
-	datasets, providers, excluded, err := service.repository.Export(ctx, workspaceID)
+	datasets, providers, excluded, err := service.repository.Export(ctx, tenantID)
 	if err != nil {
 		return ExportResult{}, err
 	}
@@ -84,7 +84,7 @@ func (service *Service) Export(ctx context.Context, request ExportRequest) (Expo
 		return ExportResult{}, err
 	}
 	bundle := portabilitymodel.Bundle{
-		WorkspaceID:          workspaceID,
+		TenantID:             tenantID,
 		SchemaVersion:        service.schemaVersion,
 		MetadataSchemaSHA256: metadataSchemaSHA256,
 		SourceMode:           strings.TrimSpace(request.SourceMode),
@@ -114,10 +114,10 @@ func (service *Service) Import(ctx context.Context, request ImportRequest) (Impo
 	if err := request.Bundle.Validate(); err != nil {
 		return ImportResult{}, err
 	}
-	if err := service.repository.VerifyProviderReadiness(ctx, request.Bundle.WorkspaceID, request.Bundle.ProviderReferences); err != nil {
+	if err := service.repository.VerifyProviderReadiness(ctx, request.Bundle.TenantID, request.Bundle.ProviderReferences); err != nil {
 		return ImportResult{}, err
 	}
-	inventory, err := service.repository.Inventory(ctx, request.Bundle.WorkspaceID)
+	inventory, err := service.repository.Inventory(ctx, request.Bundle.TenantID)
 	if err != nil {
 		return ImportResult{}, err
 	}

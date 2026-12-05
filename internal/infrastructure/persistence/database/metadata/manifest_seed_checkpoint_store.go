@@ -23,13 +23,13 @@ type manifestSeedCheckpointResult struct {
 }
 
 func (s MetadataStore) ManifestIdentitySeedSyncedVersion(ctx context.Context) (string, error) {
-	workspaceID, err := s.manifestSeedCheckpointWorkspace(ctx)
+	tenantID, err := s.manifestSeedCheckpointTenant(ctx)
 	if err != nil {
 		return "", err
 	}
 	receipt, found, err := sharedoperation.LoadSucceededByID(
-		ctx, s.database(), s.store.SQLRenderer, workspaceID,
-		manifestSeedCheckpointOwner, manifestSeedCheckpointKind, manifestSeedCheckpointID(workspaceID),
+		ctx, s.database(), s.store.SQLRenderer, tenantID,
+		manifestSeedCheckpointOwner, manifestSeedCheckpointKind, manifestSeedCheckpointID(tenantID),
 	)
 	if err != nil || !found {
 		return "", err
@@ -42,7 +42,7 @@ func (s MetadataStore) ManifestIdentitySeedSyncedVersion(ctx context.Context) (s
 }
 
 func (s MetadataStore) SetManifestIdentitySeedSyncedVersion(ctx context.Context, version string) error {
-	workspaceID, err := s.manifestSeedCheckpointWorkspace(ctx)
+	tenantID, err := s.manifestSeedCheckpointTenant(ctx)
 	if err != nil {
 		return err
 	}
@@ -50,10 +50,10 @@ func (s MetadataStore) SetManifestIdentitySeedSyncedVersion(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	id := manifestSeedCheckpointID(workspaceID)
+	id := manifestSeedCheckpointID(tenantID)
 	for attempt := 0; attempt < 3; attempt++ {
 		receipt, found, readErr := sharedoperation.LoadSucceededByID(
-			ctx, s.database(), s.store.SQLRenderer, workspaceID,
+			ctx, s.database(), s.store.SQLRenderer, tenantID,
 			manifestSeedCheckpointOwner, manifestSeedCheckpointKind, id,
 		)
 		if readErr != nil {
@@ -64,7 +64,7 @@ func (s MetadataStore) SetManifestIdentitySeedSyncedVersion(ctx context.Context,
 				return nil
 			}
 			updated, updateErr := sharedoperation.UpdateSucceededResult(
-				ctx, s.database(), s.store.SQLRenderer, workspaceID,
+				ctx, s.database(), s.store.SQLRenderer, tenantID,
 				manifestSeedCheckpointOwner, manifestSeedCheckpointKind, id,
 				receipt.ResultJSON, next, time.Now().UTC().Format(time.RFC3339Nano),
 			)
@@ -78,8 +78,8 @@ func (s MetadataStore) SetManifestIdentitySeedSyncedVersion(ctx context.Context,
 		}
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		insertErr := sharedoperation.InsertSucceeded(ctx, s.database(), s.store.SQLRenderer, sharedoperation.SucceededRecord{
-			OperationID: id, WorkspaceID: workspaceID, Owner: manifestSeedCheckpointOwner, Kind: manifestSeedCheckpointKind,
-			ActionKey: "identity.manifest_seed.sync", ResourceType: "identity_manifest", ResourceID: workspaceID,
+			OperationID: id, TenantID: tenantID, Owner: manifestSeedCheckpointOwner, Kind: manifestSeedCheckpointKind,
+			ActionKey: "identity.manifest_seed.sync", ResourceType: "identity_manifest", ResourceID: tenantID,
 			IdempotencyKey: "identity-manifest-seed-checkpoint", RequestFingerprint: "identity-manifest-seed-checkpoint-v1",
 			RequestedBy: "identity.manifest_seed", Reason: "record the applied Identity manifest seed",
 			ResultJSON: next, CompletedAt: now,
@@ -91,15 +91,15 @@ func (s MetadataStore) SetManifestIdentitySeedSyncedVersion(ctx context.Context,
 	return fmt.Errorf("Identity manifest seed checkpoint changed concurrently")
 }
 
-func (s MetadataStore) manifestSeedCheckpointWorkspace(ctx context.Context) (string, error) {
-	workspaceID := strings.TrimSpace(s.tenantWorkspaceID(ctx))
-	if workspaceID == "" {
-		return "", fmt.Errorf("Identity manifest seed checkpoint workspace is required")
+func (s MetadataStore) manifestSeedCheckpointTenant(ctx context.Context) (string, error) {
+	tenantID := strings.TrimSpace(s.tenantTenantID(ctx))
+	if tenantID == "" {
+		return "", fmt.Errorf("Identity manifest seed checkpoint tenant is required")
 	}
-	return workspaceID, nil
+	return tenantID, nil
 }
 
-func manifestSeedCheckpointID(workspaceID string) string {
-	digest := sha256.Sum256([]byte("identity-manifest-seed-checkpoint\x00" + strings.TrimSpace(workspaceID)))
+func manifestSeedCheckpointID(tenantID string) string {
+	digest := sha256.Sum256([]byte("identity-manifest-seed-checkpoint\x00" + strings.TrimSpace(tenantID)))
 	return "identity-manifest-seed-checkpoint:" + hex.EncodeToString(digest[:16])
 }

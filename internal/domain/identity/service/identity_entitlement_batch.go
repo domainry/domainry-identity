@@ -29,11 +29,11 @@ func (s *IdentityDomainService) PrepareIdentityEntitlementBatchForPermission(ctx
 		return nil, nil, internalError("identity entitlement data-scope repository unavailable", nil)
 	}
 	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
-	current, err := scopedRepository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.workspace, "", filter)
+	current, err := scopedRepository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.tenant, "", filter)
 	if err != nil {
 		return nil, nil, err
 	}
-	roles, err := s.repo.ListIdentityRoles(ctx, s.workspace)
+	roles, err := s.repo.ListIdentityRoles(ctx, s.tenant)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -66,7 +66,7 @@ func (s *IdentityDomainService) PrepareIdentityEntitlementBatchForPermission(ctx
 		target, loaded := users[item.UserID]
 		if !loaded {
 			var found bool
-			target, found, err = scopedRepository.GetIdentityUserWithinDataScope(ctx, s.workspace, item.UserID, filter)
+			target, found, err = scopedRepository.GetIdentityUserWithinDataScope(ctx, s.tenant, item.UserID, filter)
 			if err != nil {
 				return nil, nil, err
 			}

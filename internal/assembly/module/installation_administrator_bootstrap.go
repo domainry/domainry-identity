@@ -39,7 +39,7 @@ func (binding *moduleBinding) BootstrapInstallationAdministratorV1(ctx context.C
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, err
 	}
 	fingerprint := installationAdministratorFingerprint(request)
-	stored, found, err := binding.runtime.IdentityStore.GetInstallationAdministratorBootstrapReceiptWithExecutor(ctx, tx, request.WorkspaceID, request.InvocationID)
+	stored, found, err := binding.runtime.IdentityStore.GetInstallationAdministratorBootstrapReceiptWithExecutor(ctx, tx, request.TenantID, request.InvocationID)
 	if err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, fmt.Errorf("load installation administrator receipt: %w", err)
 	}
@@ -49,12 +49,12 @@ func (binding *moduleBinding) BootstrapInstallationAdministratorV1(ctx context.C
 		}
 		return installationAdministratorReceipt(stored, true), nil
 	}
-	if exists, err := binding.runtime.IdentityStore.InstallationAdministratorBootstrapReceiptExistsWithExecutor(ctx, tx, request.WorkspaceID); err != nil {
+	if exists, err := binding.runtime.IdentityStore.InstallationAdministratorBootstrapReceiptExistsWithExecutor(ctx, tx, request.TenantID); err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, fmt.Errorf("inspect installation administrator receipt: %w", err)
 	} else if exists {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, installationAdministratorError(identitysdk.ErrorClassConflict, "identity.installation_administrator_already_exists", nil)
 	}
-	companyID, occupied, err := binding.runtime.IdentityStore.InstallationAdministratorBootstrapStateWithExecutor(ctx, tx, request.WorkspaceID, request.LoginID)
+	companyID, occupied, err := binding.runtime.IdentityStore.InstallationAdministratorBootstrapStateWithExecutor(ctx, tx, request.TenantID, request.LoginID)
 	if err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, fmt.Errorf("inspect installation administrator state: %w", err)
 	}
@@ -65,7 +65,7 @@ func (binding *moduleBinding) BootstrapInstallationAdministratorV1(ctx context.C
 	if err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, err
 	}
-	password, err := workspaceInitialPassword()
+	password, err := tenantInitialPassword()
 	if err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, err
 	}
@@ -74,23 +74,23 @@ func (binding *moduleBinding) BootstrapInstallationAdministratorV1(ctx context.C
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, fmt.Errorf("hash installation administrator credential: %w", err)
 	}
 	receipt := identitypersistence.InstallationAdministratorBootstrapReceipt{
-		OperationID: identitypersistence.InstallationAdministratorBootstrapReceiptID(request.WorkspaceID, request.InvocationID),
-		WorkspaceID: request.WorkspaceID, InvocationID: request.InvocationID, RequestFingerprint: fingerprint,
+		OperationID: identitypersistence.InstallationAdministratorBootstrapReceiptID(request.TenantID, request.InvocationID),
+		TenantID:    request.TenantID, InvocationID: request.InvocationID, RequestFingerprint: fingerprint,
 		ContractVersion: request.ContractVersion, ContractHash: request.ContractHash, UserID: userID, LoginID: request.LoginID,
 	}
-	if err := binding.runtime.IdentityStore.InsertInstallationAdministratorWithExecutor(ctx, tx, request.WorkspaceID, identitymodel.IdentityUser{
+	if err := binding.runtime.IdentityStore.InsertInstallationAdministratorWithExecutor(ctx, tx, request.TenantID, identitymodel.IdentityUser{
 		UserID: userID, Name: request.Name, Email: request.LoginID, AccountType: identitymodel.IdentityAccountHuman,
 		OrgID: companyID, ReportingPath: "/" + userID, Status: identitymodel.IdentityStatusActive,
 	}, receipt); err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, err
 	}
-	if err := binding.runtime.AuthStore.UpsertIdentityCredentialWithExecutor(ctx, tx, request.WorkspaceID, identitymodel.IdentityCredential{
+	if err := binding.runtime.AuthStore.UpsertIdentityCredentialWithExecutor(ctx, tx, request.TenantID, identitymodel.IdentityCredential{
 		UserID: userID, PasswordHash: string(passwordHash), MustChangePassword: true,
 	}); err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, fmt.Errorf("create installation administrator credential: %w", err)
 	}
 	principal := identitymodel.NewSystemPrincipal("installation_administrator_bootstrap", identitymodel.NewSystemScope(identitymodel.SystemScopeInstallation, "first installation administrator issuance"), identitymodel.RoleSchema{})
-	principal.WorkspaceID, principal.RequestID = request.WorkspaceID, request.InvocationID
+	principal.TenantID, principal.RequestID = request.TenantID, request.InvocationID
 	if err := binding.runtime.Audit.AppendAudit(identitytransaction.WithExecutor(ctx, tx), auditapplication.AuditAppendRequest{
 		IdempotencyKey: request.InvocationID, Family: auditcontract.EventFamilyIdentityGovernance, Event: "identity.installation_administrator.bootstrap",
 		ObjectKey: "identity.installation_administrator", RecordID: userID, Principal: principal,
@@ -99,7 +99,7 @@ func (binding *moduleBinding) BootstrapInstallationAdministratorV1(ctx context.C
 	}); err != nil {
 		return identitymodulehost.InstallationAdministratorBootstrapReceipt{}, fmt.Errorf("audit installation administrator issuance: %w", err)
 	}
-	binding.storeWorkspaceBootstrapCredential(receipt.OperationID, request.WorkspaceID, request.LoginID, []byte(password), true)
+	binding.storeTenantBootstrapCredential(receipt.OperationID, request.TenantID, request.LoginID, []byte(password), true)
 	return installationAdministratorReceipt(receipt, false), nil
 }
 
@@ -107,31 +107,31 @@ func (binding *moduleBinding) CompleteInstallationAdministratorBootstrapV1(ctx c
 	if binding == nil || binding.runtime == nil || binding.runtime.IdentityStore == nil {
 		return installationAdministratorError(identitysdk.ErrorClassUnavailable, "identity.installation_administrator_bootstrap_unavailable", nil)
 	}
-	completion.WorkspaceID, completion.ReceiptID = strings.TrimSpace(completion.WorkspaceID), strings.TrimSpace(completion.ReceiptID)
-	if _, err := identitymodel.NewWorkspaceID(completion.WorkspaceID); err != nil || completion.ReceiptID == "" {
+	completion.TenantID, completion.ReceiptID = strings.TrimSpace(completion.TenantID), strings.TrimSpace(completion.ReceiptID)
+	if _, err := identitymodel.NewTenantID(completion.TenantID); err != nil || completion.ReceiptID == "" {
 		return installationAdministratorError(identitysdk.ErrorClassBadRequest, "identity.installation_administrator_completion_invalid", err)
 	}
 	switch completion.Outcome {
-	case identitysdk.WorkspaceIdentityBootstrapTransactionRolledBack:
-		binding.discardWorkspaceBootstrapCredential(completion.ReceiptID)
+	case identitysdk.TenantIdentityBootstrapTransactionRolledBack:
+		binding.discardTenantBootstrapCredential(completion.ReceiptID)
 		return nil
-	case identitysdk.WorkspaceIdentityBootstrapTransactionCommitted:
-		receipt, found, err := binding.runtime.IdentityStore.GetCommittedInstallationAdministratorBootstrapReceipt(ctx, completion.WorkspaceID, completion.ReceiptID)
+	case identitysdk.TenantIdentityBootstrapTransactionCommitted:
+		receipt, found, err := binding.runtime.IdentityStore.GetCommittedInstallationAdministratorBootstrapReceipt(ctx, completion.TenantID, completion.ReceiptID)
 		if err != nil {
-			binding.discardWorkspaceBootstrapCredential(completion.ReceiptID)
+			binding.discardTenantBootstrapCredential(completion.ReceiptID)
 			return err
 		}
 		if !found {
-			binding.discardWorkspaceBootstrapCredential(completion.ReceiptID)
+			binding.discardTenantBootstrapCredential(completion.ReceiptID)
 			return installationAdministratorError(identitysdk.ErrorClassConflict, "identity.installation_administrator_credential_not_committed", nil)
 		}
 		binding.bootstrapMu.Lock()
 		credential, available := binding.bootstrapCredentials[completion.ReceiptID]
-		if available && credential.workspaceID == completion.WorkspaceID && credential.loginID == receipt.LoginID {
+		if available && credential.tenantID == completion.TenantID && credential.loginID == receipt.LoginID {
 			credential.committed = true
 		}
 		binding.bootstrapMu.Unlock()
-		if !available || credential.workspaceID != completion.WorkspaceID || credential.loginID != receipt.LoginID {
+		if !available || credential.tenantID != completion.TenantID || credential.loginID != receipt.LoginID {
 			return installationAdministratorError(identitysdk.ErrorClassUnavailable, "identity.installation_administrator_credential_unavailable", nil)
 		}
 		return nil
@@ -144,21 +144,21 @@ func (binding *moduleBinding) ClaimInstallationAdministratorCredentialV1(ctx con
 	if binding == nil || binding.runtime == nil || binding.runtime.IdentityStore == nil {
 		return identitymodulehost.InstallationAdministratorOneTimeCredential{}, installationAdministratorError(identitysdk.ErrorClassUnavailable, "identity.installation_administrator_bootstrap_unavailable", nil)
 	}
-	claim.WorkspaceID, claim.ReceiptID = strings.TrimSpace(claim.WorkspaceID), strings.TrimSpace(claim.ReceiptID)
+	claim.TenantID, claim.ReceiptID = strings.TrimSpace(claim.TenantID), strings.TrimSpace(claim.ReceiptID)
 	binding.bootstrapMu.Lock()
 	defer binding.bootstrapMu.Unlock()
 	credential, available := binding.bootstrapCredentials[claim.ReceiptID]
-	if !available || credential.workspaceID != claim.WorkspaceID || !credential.committed {
+	if !available || credential.tenantID != claim.TenantID || !credential.committed {
 		return identitymodulehost.InstallationAdministratorOneTimeCredential{}, installationAdministratorError(identitysdk.ErrorClassUnavailable, "identity.installation_administrator_credential_unavailable", nil)
 	}
-	receipt, found, err := binding.runtime.IdentityStore.GetCommittedInstallationAdministratorBootstrapReceipt(ctx, claim.WorkspaceID, claim.ReceiptID)
+	receipt, found, err := binding.runtime.IdentityStore.GetCommittedInstallationAdministratorBootstrapReceipt(ctx, claim.TenantID, claim.ReceiptID)
 	if err != nil || !found {
 		return identitymodulehost.InstallationAdministratorOneTimeCredential{}, installationAdministratorError(identitysdk.ErrorClassConflict, "identity.installation_administrator_credential_not_committed", err)
 	}
 	if receipt.CredentialClaimedAt != "" {
 		return identitymodulehost.InstallationAdministratorOneTimeCredential{}, installationAdministratorError(identitysdk.ErrorClassConflict, "identity.installation_administrator_credential_already_claimed", nil)
 	}
-	claimed, err := binding.runtime.IdentityStore.MarkInstallationAdministratorCredentialClaimed(ctx, claim.WorkspaceID, claim.ReceiptID)
+	claimed, err := binding.runtime.IdentityStore.MarkInstallationAdministratorCredentialClaimed(ctx, claim.TenantID, claim.ReceiptID)
 	if err != nil || !claimed {
 		return identitymodulehost.InstallationAdministratorOneTimeCredential{}, installationAdministratorError(identitysdk.ErrorClassConflict, "identity.installation_administrator_credential_already_claimed", err)
 	}
@@ -173,12 +173,12 @@ func (binding *moduleBinding) AcknowledgeInstallationAdministratorCredentialDeli
 	if binding == nil || binding.runtime == nil || binding.runtime.IdentityStore == nil {
 		return installationAdministratorError(identitysdk.ErrorClassUnavailable, "identity.installation_administrator_bootstrap_unavailable", nil)
 	}
-	marked, err := binding.runtime.IdentityStore.MarkInstallationAdministratorCredentialDelivered(ctx, strings.TrimSpace(acknowledgment.WorkspaceID), strings.TrimSpace(acknowledgment.ReceiptID))
+	marked, err := binding.runtime.IdentityStore.MarkInstallationAdministratorCredentialDelivered(ctx, strings.TrimSpace(acknowledgment.TenantID), strings.TrimSpace(acknowledgment.ReceiptID))
 	if err != nil {
 		return err
 	}
 	if !marked {
-		receipt, found, lookupErr := binding.runtime.IdentityStore.GetCommittedInstallationAdministratorBootstrapReceipt(ctx, acknowledgment.WorkspaceID, acknowledgment.ReceiptID)
+		receipt, found, lookupErr := binding.runtime.IdentityStore.GetCommittedInstallationAdministratorBootstrapReceipt(ctx, acknowledgment.TenantID, acknowledgment.ReceiptID)
 		if lookupErr != nil || !found || receipt.CredentialDeliveredAt == "" {
 			return installationAdministratorError(identitysdk.ErrorClassBadRequest, "identity.installation_administrator_delivery_acknowledgment_invalid", lookupErr)
 		}
@@ -188,7 +188,7 @@ func (binding *moduleBinding) AcknowledgeInstallationAdministratorCredentialDeli
 
 func normalizeInstallationAdministratorRequest(request identitymodulehost.InstallationAdministratorBootstrapRequest) identitymodulehost.InstallationAdministratorBootstrapRequest {
 	request.ContractVersion, request.ContractHash = strings.TrimSpace(request.ContractVersion), strings.TrimSpace(request.ContractHash)
-	request.InvocationID, request.WorkspaceID = strings.TrimSpace(request.InvocationID), strings.TrimSpace(request.WorkspaceID)
+	request.InvocationID, request.TenantID = strings.TrimSpace(request.InvocationID), strings.TrimSpace(request.TenantID)
 	request.LoginID, request.Name = strings.ToLower(strings.TrimSpace(request.LoginID)), strings.TrimSpace(request.Name)
 	return request
 }
@@ -197,7 +197,7 @@ func validateInstallationAdministratorRequest(request identitymodulehost.Install
 	if request.ContractVersion != identitymodulehost.CurrentInstallationAdministratorBootstrapContractVersion || request.ContractHash != identitymodulehost.CurrentInstallationAdministratorBootstrapContractHash {
 		return installationAdministratorError(identitysdk.ErrorClassBadRequest, "identity.installation_administrator_contract_unsupported", nil)
 	}
-	if _, err := identitymodel.NewWorkspaceID(request.WorkspaceID); err != nil {
+	if _, err := identitymodel.NewTenantID(request.TenantID); err != nil {
 		return installationAdministratorError(identitysdk.ErrorClassBadRequest, "identity.installation_administrator_request_invalid", err)
 	}
 	if err := identitysdk.ValidateIdentifier("invocation_id", request.InvocationID); err != nil || strings.Contains(request.InvocationID, "/") || request.LoginID == "" || request.Name == "" {
@@ -207,7 +207,7 @@ func validateInstallationAdministratorRequest(request identitymodulehost.Install
 }
 
 func installationAdministratorFingerprint(request identitymodulehost.InstallationAdministratorBootstrapRequest) string {
-	canonical, _ := json.Marshal([]string{request.ContractVersion, request.ContractHash, request.InvocationID, request.WorkspaceID, request.LoginID, request.Name})
+	canonical, _ := json.Marshal([]string{request.ContractVersion, request.ContractHash, request.InvocationID, request.TenantID, request.LoginID, request.Name})
 	digest := sha256.Sum256(canonical)
 	return hex.EncodeToString(digest[:])
 }
@@ -219,7 +219,7 @@ func installationAdministratorUserID() (string, error) {
 func installationAdministratorReceipt(stored identitypersistence.InstallationAdministratorBootstrapReceipt, replayed bool) identitymodulehost.InstallationAdministratorBootstrapReceipt {
 	return identitymodulehost.InstallationAdministratorBootstrapReceipt{
 		ContractVersion: stored.ContractVersion, ContractHash: stored.ContractHash, ReceiptID: stored.OperationID,
-		InvocationID: stored.InvocationID, WorkspaceID: stored.WorkspaceID, UserID: stored.UserID,
+		InvocationID: stored.InvocationID, TenantID: stored.TenantID, UserID: stored.UserID,
 		LoginID: stored.LoginID, RoleKey: identitymodulehost.InstallationAdministratorRoleKey, Replayed: replayed,
 		CredentialClaimed: stored.CredentialClaimedAt != "", CredentialDelivered: stored.CredentialDeliveredAt != "",
 	}

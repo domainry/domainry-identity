@@ -34,12 +34,12 @@ var identityUserProjectionColumns = map[string]string{
 	"start_date": "start_date", "end_date": "end_date", "status": "status",
 }
 
-func (s Store) SearchIdentityUsers(ctx context.Context, workspaceID string, queryValue identitymodel.IdentityListQuery) (identitymodel.IdentityUserPage, error) {
-	return s.SearchIdentityUsersWithinDataScope(ctx, workspaceID, queryValue, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s Store) SearchIdentityUsers(ctx context.Context, tenantID string, queryValue identitymodel.IdentityListQuery) (identitymodel.IdentityUserPage, error) {
+	return s.SearchIdentityUsersWithinDataScope(ctx, tenantID, queryValue, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s Store) SearchIdentityUsersWithinDataScope(ctx context.Context, workspaceID string, queryValue identitymodel.IdentityListQuery, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUserPage, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s Store) SearchIdentityUsersWithinDataScope(ctx context.Context, tenantID string, queryValue identitymodel.IdentityListQuery, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUserPage, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityUserPage{}, err
 	}
@@ -48,7 +48,7 @@ func (s Store) SearchIdentityUsersWithinDataScope(ctx context.Context, workspace
 	if !scope.Unrestricted {
 		conditions = append(conditions, identityUserDataScopePredicate(scope))
 	}
-	total, err := s.identityProjectionCount(ctx, workspaceID, "_identity_users", conditions)
+	total, err := s.identityProjectionCount(ctx, tenantID, "_identity_users", conditions)
 	if err != nil {
 		return identitymodel.IdentityUserPage{}, err
 	}
@@ -56,7 +56,7 @@ func (s Store) SearchIdentityUsersWithinDataScope(ctx context.Context, workspace
 		"id", "user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale",
 		"email", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at",
 	}
-	statement, args, err := s.PageSQL(ctx, workspaceID, "_identity_users", columns, queryValue, conditions)
+	statement, args, err := s.PageSQL(ctx, tenantID, "_identity_users", columns, queryValue, conditions)
 	if err != nil {
 		return identitymodel.IdentityUserPage{}, err
 	}
@@ -145,8 +145,8 @@ func Predicates(queryValue identitymodel.IdentityListQuery, columns map[string]s
 	return identityProjectionPredicates(queryValue, columns)
 }
 
-func (s Store) identityProjectionCount(ctx context.Context, workspaceID, table string, conditions []query.Predicate) (int, error) {
-	builder := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), table, workspaceID).
+func (s Store) identityProjectionCount(ctx context.Context, tenantID, table string, conditions []query.Predicate) (int, error) {
+	builder := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), table, tenantID).
 		Projections(query.Project(query.CountAll()))
 	applyIdentityProjectionPredicates(builder, conditions)
 	queryValue, args, err := builder.Build()
@@ -158,9 +158,9 @@ func (s Store) identityProjectionCount(ctx context.Context, workspaceID, table s
 	return total, err
 }
 
-func (s Store) PageSQL(ctx context.Context, workspaceID, table string, columns []string, queryValue identitymodel.IdentityListQuery, conditions []query.Predicate) (string, []any, error) {
+func (s Store) PageSQL(ctx context.Context, tenantID, table string, columns []string, queryValue identitymodel.IdentityListQuery, conditions []query.Predicate) (string, []any, error) {
 	orders := identityProjectionKeysetOrders(queryValue.Sort)
-	builder := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), table, workspaceID).
+	builder := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), table, tenantID).
 		Columns(columns...)
 	applyIdentityProjectionPredicates(builder, conditions)
 	cursor := identitySQLProjectionCursor(queryValue)
@@ -171,14 +171,14 @@ func (s Store) PageSQL(ctx context.Context, workspaceID, table string, columns [
 	if err != nil || afterID < 1 {
 		return "", nil, fmt.Errorf("identity projection cursor %q is not a positive physical ID", queryValue.AfterID)
 	}
-	values, err := s.identityProjectionCursorValues(ctx, workspaceID, table, afterID, queryValue.Sort, conditions)
+	values, err := s.identityProjectionCursorValues(ctx, tenantID, table, afterID, queryValue.Sort, conditions)
 	if err != nil {
 		return "", nil, err
 	}
 	return builder.NextPage(afterID, cursor.FetchLimit(), values, orders...).Build()
 }
 
-func (s Store) identityProjectionCursorValues(ctx context.Context, workspaceID, table string, afterID int64, rules []identitymodel.IdentitySortRule, conditions []query.Predicate) (map[string]any, error) {
+func (s Store) identityProjectionCursorValues(ctx context.Context, tenantID, table string, afterID int64, rules []identitymodel.IdentitySortRule, conditions []query.Predicate) (map[string]any, error) {
 	columns := make([]string, 0, len(rules))
 	for _, rule := range rules {
 		if rule.Field != "id" {
@@ -190,7 +190,7 @@ func (s Store) identityProjectionCursorValues(ctx context.Context, workspaceID, 
 	}
 	predicates := append([]query.Predicate(nil), conditions...)
 	predicates = append(predicates, query.Equal("id", afterID))
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), table, workspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), table, tenantID).
 		Columns(columns...).Where(query.And(predicates...)).Limit(1).Build()
 	if err != nil {
 		return nil, err
@@ -202,7 +202,7 @@ func (s Store) identityProjectionCursorValues(ctx context.Context, workspaceID, 
 	}
 	if err := s.backend.DB().QueryRowContext(ctx, statement, args...).Scan(destinations...); err != nil {
 		if err == sql.ErrNoRows {
-			return nil, fmt.Errorf("identity projection cursor %d is not in the workspace result", afterID)
+			return nil, fmt.Errorf("identity projection cursor %d is not in the tenant result", afterID)
 		}
 		return nil, err
 	}
@@ -246,10 +246,10 @@ func sortedStringKeys(values map[string]any) []string {
 
 func SortedStringKeys(values map[string]any) []string { return sortedStringKeys(values) }
 
-func identityWorkspaceID(value string) (string, error) {
-	workspace, err := identitymodel.NewWorkspaceID(value)
+func identityTenantID(value string) (string, error) {
+	tenant, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}
-	return workspace.String(), nil
+	return tenant.String(), nil
 }

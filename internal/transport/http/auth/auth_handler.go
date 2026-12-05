@@ -68,7 +68,7 @@ type AuthHandler struct {
 	securityAuditForPrincipal func(*http.Request, identitymodel.Principal, string, string, map[string]any)
 	applicationRegistered     func(context.Context, string, string) (bool, error)
 	writesFrozen              func(context.Context, string) (bool, error)
-	federatedLoginWorkspace   func(context.Context, string, string, time.Time) (string, bool, error)
+	federatedLoginTenant      func(context.Context, string, string, time.Time) (string, bool, error)
 }
 
 type AuthDependencies struct {
@@ -92,7 +92,7 @@ type AuthDependencies struct {
 	SecurityAuditForPrincipal func(*http.Request, identitymodel.Principal, string, string, map[string]any)
 	ApplicationRegistered     func(context.Context, string, string) (bool, error)
 	WritesFrozen              func(context.Context, string) (bool, error)
-	FederatedLoginWorkspace   func(context.Context, string, string, time.Time) (string, bool, error)
+	FederatedLoginTenant      func(context.Context, string, string, time.Time) (string, bool, error)
 }
 
 func NewAuthHandler(deps AuthDependencies) *AuthHandler {
@@ -112,7 +112,7 @@ func NewAuthHandler(deps AuthDependencies) *AuthHandler {
 		writeServiceError: deps.WriteServiceError, decodeJSON: deps.DecodeJSON, actionAuthorization: actionAuthorization,
 		providerFailureAudit: deps.ProviderFailureAudit, securityAudit: deps.SecurityAudit,
 		securityAuditForPrincipal: deps.SecurityAuditForPrincipal, applicationRegistered: deps.ApplicationRegistered,
-		writesFrozen: deps.WritesFrozen, federatedLoginWorkspace: deps.FederatedLoginWorkspace,
+		writesFrozen: deps.WritesFrozen, federatedLoginTenant: deps.FederatedLoginTenant,
 		feishuEventPolicy: deps.FeishuEventPolicy, feishuOffboarding: deps.FeishuOffboarding,
 	}
 }
@@ -132,39 +132,39 @@ func bearerTokenFromRequest(r *http.Request) string {
 	return strings.TrimSpace(authorization[len("Bearer "):])
 }
 
-func (h *AuthHandler) requireWorkspace(w http.ResponseWriter, r *http.Request, value string) (string, bool) {
-	workspace, err := identitymodel.NewWorkspaceID(value)
+func (h *AuthHandler) requireTenant(w http.ResponseWriter, r *http.Request, value string) (string, bool) {
+	tenant, err := identitymodel.NewTenantID(value)
 	if err != nil {
-		h.writeError(w, r, http.StatusBadRequest, "backend.workspace_scope_required")
+		h.writeError(w, r, http.StatusBadRequest, "backend.tenant_scope_required")
 		return "", false
 	}
-	if !h.requireMutableWorkspace(w, r, workspace.String()) {
+	if !h.requireMutableTenant(w, r, tenant.String()) {
 		return "", false
 	}
-	return workspace.String(), true
+	return tenant.String(), true
 }
 
-func (h *AuthHandler) requireMutableWorkspace(w http.ResponseWriter, r *http.Request, workspaceID string) bool {
+func (h *AuthHandler) requireMutableTenant(w http.ResponseWriter, r *http.Request, tenantID string) bool {
 	if h == nil || h.writesFrozen == nil {
 		return true
 	}
-	frozen, err := h.writesFrozen(r.Context(), strings.TrimSpace(workspaceID))
+	frozen, err := h.writesFrozen(r.Context(), strings.TrimSpace(tenantID))
 	if err != nil {
 		h.writeError(w, r, http.StatusServiceUnavailable, "identity.write_fence_unavailable")
 		return false
 	}
 	if frozen {
-		h.writeError(w, r, http.StatusLocked, "identity.workspace_writes_frozen")
+		h.writeError(w, r, http.StatusLocked, "identity.tenant_writes_frozen")
 		return false
 	}
 	return true
 }
 
 func (h *AuthHandler) requireMutableFederatedLogin(w http.ResponseWriter, r *http.Request, provider, state string) (string, bool) {
-	if h == nil || h.federatedLoginWorkspace == nil {
+	if h == nil || h.federatedLoginTenant == nil {
 		return "", false
 	}
-	workspaceID, found, err := h.federatedLoginWorkspace(r.Context(), provider, state, time.Now().UTC())
+	tenantID, found, err := h.federatedLoginTenant(r.Context(), provider, state, time.Now().UTC())
 	if err != nil {
 		h.writeError(w, r, http.StatusServiceUnavailable, "identity.login_transaction_unavailable")
 		return "", false
@@ -173,8 +173,8 @@ func (h *AuthHandler) requireMutableFederatedLogin(w http.ResponseWriter, r *htt
 		h.writeError(w, r, http.StatusForbidden, "auth.provider_state_invalid")
 		return "", false
 	}
-	if !h.requireMutableWorkspace(w, r, workspaceID) {
+	if !h.requireMutableTenant(w, r, tenantID) {
 		return "", false
 	}
-	return workspaceID, true
+	return tenantID, true
 }

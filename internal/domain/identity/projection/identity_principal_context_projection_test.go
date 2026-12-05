@@ -10,7 +10,7 @@ import (
 
 func TestIdentityBuildPrincipalContextPublishesCanonicalNonSecretSelectors(t *testing.T) {
 	principal := identitymodel.Principal{
-		Known: true, WorkspaceID: " workspace ", UserID: "user-1",
+		Known: true, TenantID: " tenant ", UserID: "user-1",
 		OrgID: "sales", OrganizationPath: "/company/sales",
 		Role: identitymodel.RoleSchema{Key: "seller"}, AuthorizationRevision: "revision-1",
 		BusinessProfiles: []identitymodel.BusinessProfileReference{{
@@ -21,14 +21,14 @@ func TestIdentityBuildPrincipalContextPublishesCanonicalNonSecretSelectors(t *te
 	principal.ActiveBusinessProfile = &principal.BusinessProfiles[0]
 
 	context := IdentityBuildPrincipalContext(principal)
-	if context.ContractVersion != identitymodel.IdentityPrincipalContextContractV1 || context.WorkspaceID != "workspace" || context.OrgID != "sales" || context.OrganizationPath != "/company/sales" {
+	if context.ContractVersion != identitymodel.IdentityPrincipalContextContractV1 || context.TenantID != "tenant" || context.OrgID != "sales" || context.OrganizationPath != "/company/sales" {
 		t.Fatalf("principal context identity=%+v", context)
 	}
 	if len(context.BusinessProfiles) != 1 || !context.BusinessProfiles[0].Active || len(context.RequestContexts) != 2 {
 		t.Fatalf("principal contexts=%+v", context)
 	}
 	profile := context.RequestContexts[1]
-	if profile.SubjectKind != "business_profile" || profile.CanonicalRequestHeader["X-Workspace-ID"] != "workspace" ||
+	if profile.SubjectKind != "business_profile" || profile.CanonicalRequestHeader["X-Tenant-ID"] != "tenant" ||
 		profile.CanonicalRequestHeader["X-Business-Profile-Key"] != "member" ||
 		profile.CanonicalRequestHeader["X-Business-Profile-ID"] != "member-1" {
 		t.Fatalf("business profile selector=%+v", profile)
@@ -43,7 +43,7 @@ func TestIdentityBuildPrincipalContextPublishesCanonicalNonSecretSelectors(t *te
 }
 
 func TestIdentityBuildPrincipalContextFailsClosedForUnknownPrincipal(t *testing.T) {
-	context := IdentityBuildPrincipalContext(identitymodel.Principal{WorkspaceID: "workspace", UserID: "unknown"})
+	context := IdentityBuildPrincipalContext(identitymodel.Principal{TenantID: "tenant", UserID: "unknown"})
 	if context.Known || len(context.RequestContexts) != 0 || len(context.BusinessProfiles) != 0 {
 		t.Fatalf("unknown principal context=%+v", context)
 	}

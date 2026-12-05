@@ -27,17 +27,17 @@ func bindSharedSubjectLifecycle(t *testing.T, binding identitysdk.Binding) {
 
 func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testing.T) {
 	catalog := identitysdk.ProjectRoleCatalog{
-		SourceOwner:                          "application:runtime",
-		InitialWorkspaceAdministratorRoleKey: "member",
+		SourceOwner:                       "application:runtime",
+		InitialTenantAdministratorRoleKey: "member",
 		Roles: []identitysdk.ProjectRoleDefinition{
 			{Key: "member", Name: "Member", Audience: "any", AssignmentMode: "manual", Permissions: []identitysdk.ProjectRolePermission{{PermissionKey: "identity.users.list", DataScope: "owner"}}},
 			{Key: "member_onboarding", Name: "Onboarding", Audience: "any", AssignmentMode: "manual", Permissions: []identitysdk.ProjectRolePermission{{PermissionKey: "identity.roles.list", DataScope: "all"}}},
 		},
 	}
-	bootstrap, db := openWorkspaceIdentityBootstrapCatalog(t, catalog)
-	request := workspaceIdentityBootstrapRequest("workspace-primary", "subject-erasure")
+	bootstrap, db := openTenantIdentityBootstrapCatalog(t, catalog)
+	request := tenantIdentityBootstrapRequest("tenant-primary", "subject-erasure")
 	tx := beginBootstrapTx(t, db)
-	receipt, err := bootstrap.BootstrapWorkspaceIdentity(t.Context(), request, identitysdk.EmbeddedTransaction{Executor: tx})
+	receipt, err := bootstrap.BootstrapTenantIdentity(t.Context(), request, identitysdk.EmbeddedTransaction{Executor: tx})
 	if err != nil {
 		_ = tx.Rollback()
 		t.Fatal(err)
@@ -45,13 +45,13 @@ func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testin
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	completeWorkspaceIdentityBootstrap(t, bootstrap, receipt, identitysdk.WorkspaceIdentityBootstrapTransactionCommitted)
-	credential, err := bootstrap.ClaimWorkspaceIdentityBootstrapCredential(t.Context(), identitysdk.WorkspaceIdentityBootstrapCredentialClaim{WorkspaceID: request.WorkspaceID, ReceiptID: receipt.ReceiptID})
+	completeTenantIdentityBootstrap(t, bootstrap, receipt, identitysdk.TenantIdentityBootstrapTransactionCommitted)
+	credential, err := bootstrap.ClaimTenantIdentityBootstrapCredential(t.Context(), identitysdk.TenantIdentityBootstrapCredentialClaim{TenantID: request.TenantID, ReceiptID: receipt.ReceiptID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite"}).OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(request.WorkspaceID), ApplicationKey: "runtime"}, identitysdk.DatabaseHandle{
-		Pool: db, Driver: "sqlite", Migrations: &testEmbeddedMigrationRegistrar{}, WorkspaceResolver: testWorkspaceResolver{"workspace-primary": "workspace-primary"},
+	binding, err := testIdentityFactory(identitymodule.Options{DatabaseDriver: "sqlite"}).OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(request.TenantID), ApplicationKey: "runtime"}, identitysdk.DatabaseHandle{
+		Pool: db, Driver: "sqlite", Migrations: &testEmbeddedMigrationRegistrar{}, TenantResolver: testTenantResolver{"tenant-primary": "tenant-primary"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -61,8 +61,8 @@ func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testin
 		t.Fatal(err)
 	}
 
-	ctx := requestcontext.WithWorkspaceID(t.Context(), request.WorkspaceID)
-	session, err := binding.Authentication().LoginWithPassword(ctx, identitysdk.PasswordLoginRequest{WorkspaceID: identitysdk.WorkspaceID(request.WorkspaceID), Login: credential.LoginID, Password: credential.InitialPassword})
+	ctx := requestcontext.WithTenantID(t.Context(), request.TenantID)
+	session, err := binding.Authentication().LoginWithPassword(ctx, identitysdk.PasswordLoginRequest{TenantID: identitysdk.TenantID(request.TenantID), Login: credential.LoginID, Password: credential.InitialPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,21 +77,21 @@ func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testin
 	if !ok || subjects.SystemSubjects() == nil {
 		t.Fatal("module subject port missing")
 	}
-	erase := identitysdk.SubjectErasureRequest{WorkspaceID: request.WorkspaceID, SubjectID: request.InitialAdminUserID, RequestID: "erase-1"}
-	if _, err = subjects.SystemSubjects().PreviewSubject(ctx, erase.WorkspaceID, erase.SubjectID); err == nil || !strings.Contains(err.Error(), "unbound") {
+	erase := identitysdk.SubjectErasureRequest{TenantID: request.TenantID, SubjectID: request.InitialAdminUserID, RequestID: "erase-1"}
+	if _, err = subjects.SystemSubjects().PreviewSubject(ctx, erase.TenantID, erase.SubjectID); err == nil || !strings.Contains(err.Error(), "unbound") {
 		t.Fatalf("unbound shared Lifecycle persistence error=%v", err)
 	}
 	bindSharedSubjectLifecycle(t, binding)
-	if _, err = db.ExecContext(ctx, `INSERT INTO _subject_requests(request_id,workspace_id,request_type,kind,status,subject_id,resolved_identity,updated_at,payload_json) VALUES(?,?,'subject_request','erase','executing',?,?,?,'{}')`, erase.RequestID, erase.WorkspaceID, erase.SubjectID, erase.SubjectID, time.Now().UTC().UnixMilli()); err != nil {
+	if _, err = db.ExecContext(ctx, `INSERT INTO _subject_requests(request_id,tenant_id,request_type,kind,status,subject_id,resolved_identity,updated_at,payload_json) VALUES(?,?,'subject_request','erase','executing',?,?,?,'{}')`, erase.RequestID, erase.TenantID, erase.SubjectID, erase.SubjectID, time.Now().UTC().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.ExecContext(ctx, `INSERT INTO _subject_steps(workspace_id,request_id,owner,operation,payload_json,completed_at) VALUES(?,?,'lifecycle','erase_fence','{}',?)`, erase.WorkspaceID, erase.RequestID, time.Now().UTC().UnixMilli()); err != nil {
+	if _, err = db.ExecContext(ctx, `INSERT INTO _subject_steps(tenant_id,request_id,owner,operation,payload_json,completed_at) VALUES(?,?,'lifecycle','erase_fence','{}',?)`, erase.TenantID, erase.RequestID, time.Now().UTC().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	wrong := erase
-	wrong.WorkspaceID = "other-workspace"
+	wrong.TenantID = "other-tenant"
 	if _, err = subjects.SystemSubjects().EraseSubjectForRequest(ctx, wrong); err == nil {
-		t.Fatal("cross workspace erasure accepted")
+		t.Fatal("cross tenant erasure accepted")
 	}
 	held := erase
 	held.LegalHolds = json.RawMessage(`[{}]`)
@@ -106,7 +106,7 @@ func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testin
 	if err != nil || !reflect.DeepEqual(first, again) {
 		t.Fatalf("unstable receipt: %s %s %v", first, again, err)
 	}
-	if _, err = binding.Authentication().LoginWithPassword(ctx, identitysdk.PasswordLoginRequest{WorkspaceID: identitysdk.WorkspaceID(request.WorkspaceID), Login: credential.LoginID, Password: credential.InitialPassword}); err == nil {
+	if _, err = binding.Authentication().LoginWithPassword(ctx, identitysdk.PasswordLoginRequest{TenantID: identitysdk.TenantID(request.TenantID), Login: credential.LoginID, Password: credential.InitialPassword}); err == nil {
 		t.Fatal("erased user logged in")
 	}
 	if _, err = binding.Principals().Resolve(ctx, identitysdk.PrincipalResolutionRequest{SubjectID: identitysdk.SubjectID(request.InitialAdminUserID)}); err == nil {
@@ -123,7 +123,7 @@ func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testin
 	if _, err = fresh.Authenticate(ctx, session.AccessToken); err == nil {
 		t.Fatal("erased bearer authenticated")
 	}
-	exported, err := subjects.SystemSubjects().ExportSubject(ctx, erase.WorkspaceID, erase.SubjectID)
+	exported, err := subjects.SystemSubjects().ExportSubject(ctx, erase.TenantID, erase.SubjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,14 +131,14 @@ func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testin
 		t.Fatalf("identity data survived: %s", exported)
 	}
 	var count int
-	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM _subject_steps WHERE workspace_id=? AND request_id=? AND owner='identity' AND operation='erase'`, erase.WorkspaceID, erase.RequestID).Scan(&count); err != nil || count != 1 {
+	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM _subject_steps WHERE tenant_id=? AND request_id=? AND owner='identity' AND operation='erase'`, erase.TenantID, erase.RequestID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("shared execution step count %d: %v", count, err)
 	}
 	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_identity_subject_erasure_receipts'`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("legacy Identity erasure receipt table count %d: %v", count, err)
 	}
 	var version int64
-	if err = db.QueryRowContext(ctx, `SELECT version FROM _identity_users WHERE workspace_id=? AND user_id=?`, erase.WorkspaceID, erase.SubjectID).Scan(&version); err != nil {
+	if err = db.QueryRowContext(ctx, `SELECT version FROM _identity_users WHERE tenant_id=? AND user_id=?`, erase.TenantID, erase.SubjectID).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	next := erase
@@ -147,7 +147,7 @@ func TestSubjectErasureThroughModuleRevokesSessionsAndPreservesReceipt(t *testin
 		t.Fatal("second erasure request bypassed the shared Lifecycle fence")
 	}
 	var nextVersion int64
-	if err = db.QueryRowContext(ctx, `SELECT version FROM _identity_users WHERE workspace_id=? AND user_id=?`, erase.WorkspaceID, erase.SubjectID).Scan(&nextVersion); err != nil || nextVersion != version {
+	if err = db.QueryRowContext(ctx, `SELECT version FROM _identity_users WHERE tenant_id=? AND user_id=?`, erase.TenantID, erase.SubjectID).Scan(&nextVersion); err != nil || nextVersion != version {
 		t.Fatalf("tombstone changed on retry: %d %d %v", version, nextVersion, err)
 	}
 }

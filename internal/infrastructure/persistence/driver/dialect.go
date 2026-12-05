@@ -35,7 +35,7 @@ type EngineProfile interface {
 	ManagedDatabaseMarkerEnabled() bool
 	ColumnDefinition(string) string
 	ApplicationTablesQuery(ormdialect.Renderer, string) SchemaQuery
-	WorkspaceTablesQuery(ormdialect.Renderer, string) SchemaQuery
+	TenantTablesQuery(ormdialect.Renderer, string) SchemaQuery
 	TableExistsQuery(ormdialect.Renderer, string, string) SchemaQuery
 	MigrationLedgerTypes() MigrationLedgerTypes
 	EnsureMigrationNamespace(context.Context, SchemaDatabase, ormdialect.Renderer, string) error
@@ -71,7 +71,7 @@ type SchemaProfile interface {
 	RendererSchema(string) string
 	ColumnDefinition(string) string
 	ApplicationTablesQuery(ormdialect.Renderer, string) SchemaQuery
-	WorkspaceTablesQuery(ormdialect.Renderer, string) SchemaQuery
+	TenantTablesQuery(ormdialect.Renderer, string) SchemaQuery
 	TableExistsQuery(ormdialect.Renderer, string, string) SchemaQuery
 	CreateIndexIfMissing(context.Context, SchemaDatabase, ormdialect.Renderer, string, string, string, string, bool, ...string) error
 	NormalizeAuditCursorColumns(context.Context, SchemaDatabase, ormdialect.Renderer, string, string, string, ...string) error

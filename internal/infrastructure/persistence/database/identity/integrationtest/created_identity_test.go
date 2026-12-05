@@ -24,12 +24,12 @@ func TestCreatedReviewAndRoleRequestReturnAssignedRowIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, userID := range []string{"user-one", "user-two"} {
-		if err := store.UpsertIdentityUser(t.Context(), "workspace", identitymodel.IdentityUser{UserID: userID, Name: userID, Email: userID + "@example.test", AccountType: identitymodel.IdentityAccountHuman, Status: identitymodel.IdentityStatusActive}); err != nil {
+		if err := store.UpsertIdentityUser(t.Context(), "tenant", identitymodel.IdentityUser{UserID: userID, Name: userID, Email: userID + "@example.test", AccountType: identitymodel.IdentityAccountHuman, Status: identitymodel.IdentityStatusActive}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	input := identitymodel.IdentityAccessReview{
-		ID: 9999, ReviewID: "review-business", WorkspaceID: "workspace", CreatedBy: "reviewer", Status: identitymodel.IdentityAccessReviewOpen,
+		ID: 9999, ReviewID: "review-business", TenantID: "tenant", CreatedBy: "reviewer", Status: identitymodel.IdentityAccessReviewOpen,
 		PeriodStart: "2026-10-01T00:00:00Z", PeriodEnd: "2026-10-20T00:00:00Z", DueAt: "2026-11-01T00:00:00Z", CreatedAt: "2026-10-22T00:00:00Z", UpdatedAt: "2026-10-22T00:00:00Z",
 		Items: []identitymodel.IdentityAccessReviewItem{
 			{ID: 8888, ReviewItemID: "item-business-one", UserID: "user-one", RoleID: "role", RoleKey: "role", RiskLevel: identitymodel.IdentityRoleRiskNormal, Priority: "normal", Status: "pending", Version: 1},
@@ -52,7 +52,7 @@ func TestCreatedReviewAndRoleRequestReturnAssignedRowIDs(t *testing.T) {
 	if input.Items[0].ID != 8888 || input.Items[1].ID != 7777 {
 		t.Fatal("create mutated the caller's input")
 	}
-	request, err := store.CreateIdentityRoleRequest(t.Context(), "workspace", identitymodel.IdentityRoleRequest{ID: 6666, RoleRequestID: "request-business", UserID: "user-one", RoleIDs: []string{"role"}})
+	request, err := store.CreateIdentityRoleRequest(t.Context(), "tenant", identitymodel.IdentityRoleRequest{ID: 6666, RoleRequestID: "request-business", UserID: "user-one", RoleIDs: []string{"role"}})
 	if err != nil || request.ID <= 0 || request.ID == 6666 || request.RoleRequestID != "request-business" {
 		t.Fatalf("request=%+v err=%v", request, err)
 	}
@@ -61,7 +61,7 @@ func TestCreatedReviewAndRoleRequestReturnAssignedRowIDs(t *testing.T) {
 		t.Fatalf("stored request ID=%d returned=%d err=%v", storedRequestID, request.ID, err)
 	}
 
-	// A candidate outside the workspace must roll back both the review header
+	// A candidate outside the tenant must roll back both the review header
 	// and any earlier allowed item; no partially assigned identities escape.
 	input.ReviewID = "review-denied"
 	input.Items[0].ReviewItemID = "denied-item-one"

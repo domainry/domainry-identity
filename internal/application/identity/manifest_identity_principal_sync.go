@@ -10,8 +10,8 @@ import (
 )
 
 func syncManifestIdentityRoles(ctx context.Context, identityStore identityrepository.IdentitySeedRepository, desired []identitymodel.IdentityRole) error {
-	workspaceID := manifestIdentityWorkspaceID(ctx)
-	existing, err := identityStore.ListIdentityRoles(ctx, workspaceID)
+	tenantID := manifestIdentityTenantID(ctx)
+	existing, err := identityStore.ListIdentityRoles(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -26,7 +26,7 @@ func syncManifestIdentityRoles(ctx context.Context, identityStore identityreposi
 		if role.Status == "" {
 			role.Status = identitymodel.IdentityStatusActive
 		}
-		if err := identityStore.UpsertIdentityRole(ctx, workspaceID, role); err != nil {
+		if err := identityStore.UpsertIdentityRole(ctx, tenantID, role); err != nil {
 			return fmt.Errorf("sync identity role %s: %w", role.RoleID, err)
 		}
 	}
@@ -34,9 +34,9 @@ func syncManifestIdentityRoles(ctx context.Context, identityStore identityreposi
 }
 
 func syncManifestIdentityUsers(ctx context.Context, identityStore identityrepository.IdentitySeedRepository, desiredUsers []identitymodel.IdentityUser, desiredUserRoles []identitymodel.IdentityUserRoleAssignment) error {
-	workspaceID := manifestIdentityWorkspaceID(ctx)
-	if _, err := identitymodel.NewWorkspaceID(workspaceID); err != nil {
-		return fmt.Errorf("sync manifest identity users requires initialized workspace: %w", err)
+	tenantID := manifestIdentityTenantID(ctx)
+	if _, err := identitymodel.NewTenantID(tenantID); err != nil {
+		return fmt.Errorf("sync manifest identity users requires initialized tenant: %w", err)
 	}
 	for _, user := range desiredUsers {
 		if strings.TrimSpace(user.UserID) == "" {
@@ -45,7 +45,7 @@ func syncManifestIdentityUsers(ctx context.Context, identityStore identityreposi
 		if user.Status == "" {
 			user.Status = identitymodel.IdentityStatusActive
 		}
-		if err := identityStore.UpsertIdentityUser(ctx, workspaceID, user); err != nil {
+		if err := identityStore.UpsertIdentityUser(ctx, tenantID, user); err != nil {
 			return fmt.Errorf("sync identity user %s: %w", user.UserID, err)
 		}
 	}
@@ -53,7 +53,7 @@ func syncManifestIdentityUsers(ctx context.Context, identityStore identityreposi
 		if strings.TrimSpace(assignment.UserID) == "" || strings.TrimSpace(assignment.RoleID) == "" {
 			continue
 		}
-		if err := identityStore.AssignIdentityUserRole(ctx, workspaceID, assignment); err != nil {
+		if err := identityStore.AssignIdentityUserRole(ctx, tenantID, assignment); err != nil {
 			return fmt.Errorf("sync identity user role %s/%s: %w", assignment.UserID, assignment.RoleID, err)
 		}
 	}

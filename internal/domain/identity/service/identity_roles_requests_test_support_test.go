@@ -142,8 +142,8 @@ func (r *identityRolesRepositoryStub) GetIdentityUser(_ context.Context, _, id s
 	}
 	return identitymodel.IdentityUser{}, false, nil
 }
-func (r *identityRolesRepositoryStub) GetIdentityUserWithinDataScope(ctx context.Context, workspaceID, id string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
-	user, found, err := r.GetIdentityUser(ctx, workspaceID, id)
+func (r *identityRolesRepositoryStub) GetIdentityUserWithinDataScope(ctx context.Context, tenantID, id string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
+	user, found, err := r.GetIdentityUser(ctx, tenantID, id)
 	if err != nil || !found || !identityRolesTestUserMatchesScope(user, scope) {
 		return identitymodel.IdentityUser{}, false, err
 	}
@@ -318,10 +318,10 @@ func (r *identityRolesRepositoryStub) ApplyIdentityRoleRequestDecision(_ context
 	return nil
 }
 
-func (r *identityRolesRepositoryStub) ApplyIdentityRoleRequestDecisionWithinDataScope(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func (r *identityRolesRepositoryStub) ApplyIdentityRoleRequestDecisionWithinDataScope(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	for _, user := range r.users {
 		if user.UserID == request.UserID && identityRolesTestUserMatchesScope(user, scope) {
-			if err := r.ApplyIdentityRoleRequestDecision(ctx, workspaceID, request, assignments, expectedStatus); err != nil {
+			if err := r.ApplyIdentityRoleRequestDecision(ctx, tenantID, request, assignments, expectedStatus); err != nil {
 				return false, err
 			}
 			return true, nil
@@ -337,13 +337,13 @@ func identityRolesFixture() (*identityRolesRepositoryStub, *IdentityDomainServic
 			{RoleID: "viewer-id", Key: "viewer", Label: "Viewer", Status: identitymodel.IdentityStatusActive},
 			{RoleID: "admin-id", Key: "admin", Label: "Admin", Status: identitymodel.IdentityStatusActive},
 			{RoleID: "owner-id", Key: "owner", Label: "Owner", Status: identitymodel.IdentityStatusActive},
-			{RoleID: "workspace-admin-id", Key: "team_workspace_admin", Label: "Workspace Admin", Status: identitymodel.IdentityStatusActive},
+			{RoleID: "tenant-admin-id", Key: "team_tenant_admin", Label: "Tenant Admin", Status: identitymodel.IdentityStatusActive},
 			{RoleID: "permission-admin-id", Key: "security", Label: "Security", Status: identitymodel.IdentityStatusActive},
 			{RoleID: "disabled-id", Key: "disabled", Label: "Disabled", Status: identitymodel.IdentityStatusDisabled},
 		},
 		users: []identitymodel.IdentityUser{{UserID: "user-1", Status: identitymodel.IdentityStatusActive}, {UserID: "disabled-user", Status: identitymodel.IdentityStatusDisabled}},
 	}
-	service, err := NewIdentityDomainService(repository, nil).ForWorkspace("workspace-1")
+	service, err := NewIdentityDomainService(repository, nil).ForTenant("tenant-1")
 	if err != nil {
 		panic(err)
 	}
@@ -352,7 +352,7 @@ func identityRolesFixture() (*identityRolesRepositoryStub, *IdentityDomainServic
 		{Key: "viewer", Name: "Viewer"},
 		{Key: "admin", Name: "Admin", Permissions: identityTestRolePermissions("identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskPrivileged},
 		{Key: "owner", Name: "Owner", Permissions: identityTestRolePermissions("identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskPrivileged},
-		{Key: "team_workspace_admin", Name: "Workspace Admin", Permissions: identityTestRolePermissions("identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskPrivileged},
+		{Key: "team_tenant_admin", Name: "Tenant Admin", Permissions: identityTestRolePermissions("identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskPrivileged},
 		{Key: "security", Name: "Security", Permissions: identityTestRolePermissions("identity.roles.list"), RiskLevel: identitymodel.IdentityRoleRiskPrivileged},
 	})
 	return repository, service

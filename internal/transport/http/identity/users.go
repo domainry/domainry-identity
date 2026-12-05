@@ -36,8 +36,8 @@ func (h *IdentityHandler) searchIdentityUsers(w http.ResponseWriter, r *http.Req
 
 func (h *IdentityHandler) searchIdentityAccounts(w http.ResponseWriter, r *http.Request) {
 	if batch, ok := h.userSecurity.(IdentityUserSecurityBatch); ok {
-		page, err := h.users.SearchUserProjectionBatchWithinDataScope(r.Context(), identityListQuery(r), h.principal(r), "identity.accounts.search", func(ctx context.Context, workspaceID string, userIDs []string) (map[string]identityapplication.IdentityUserProjectionSecuritySummary, error) {
-			profiles, readErr := batch.UserProjectionSecurityProfiles(ctx, workspaceID, userIDs)
+		page, err := h.users.SearchUserProjectionBatchWithinDataScope(r.Context(), identityListQuery(r), h.principal(r), "identity.accounts.search", func(ctx context.Context, tenantID string, userIDs []string) (map[string]identityapplication.IdentityUserProjectionSecuritySummary, error) {
+			profiles, readErr := batch.UserProjectionSecurityProfiles(ctx, tenantID, userIDs)
 			if readErr != nil {
 				return nil, readErr
 			}
@@ -60,8 +60,8 @@ func (h *IdentityHandler) searchIdentityAccounts(w http.ResponseWriter, r *http.
 		h.writeJSON(w, http.StatusOK, page)
 		return
 	}
-	page, err := h.users.SearchUserProjectionWithinDataScope(r.Context(), identityListQuery(r), h.principal(r), "identity.accounts.search", func(ctx context.Context, workspaceID, userID string) (identityapplication.IdentityUserProjectionSecuritySummary, error) {
-		profile, readErr := h.userSecurity.UserSecurityProfile(ctx, workspaceID, userID)
+	page, err := h.users.SearchUserProjectionWithinDataScope(r.Context(), identityListQuery(r), h.principal(r), "identity.accounts.search", func(ctx context.Context, tenantID, userID string) (identityapplication.IdentityUserProjectionSecuritySummary, error) {
+		profile, readErr := h.userSecurity.UserSecurityProfile(ctx, tenantID, userID)
 		if readErr != nil {
 			return identityapplication.IdentityUserProjectionSecuritySummary{}, readErr
 		}
@@ -131,7 +131,7 @@ func (h *IdentityHandler) createIdentityUser(w http.ResponseWriter, r *http.Requ
 	}
 	initialPassword, err := h.userSecurity.IssueInitialPassword(
 		r.Context(),
-		h.principal(r).WorkspaceID,
+		h.principal(r).TenantID,
 		user.UserID,
 	)
 	if err != nil {

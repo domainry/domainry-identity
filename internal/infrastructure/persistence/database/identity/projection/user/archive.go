@@ -11,8 +11,8 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
-func (s *Store) ArchiveWithinDataScope(ctx context.Context, workspaceID, userID string, expectedVersion int64, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) ArchiveWithinDataScope(ctx context.Context, tenantID, userID string, expectedVersion int64, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return 0, false, err
 	}
@@ -25,7 +25,7 @@ func (s *Store) ArchiveWithinDataScope(ctx context.Context, workspaceID, userID 
 	if !scope.Unrestricted {
 		predicates = append(predicates, userDataScopePredicate(scope))
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Columns("status", "account_type", "version").Where(query.And(predicates...)).Build()
+	statement, args, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Columns("status", "account_type", "version").Where(query.And(predicates...)).Build()
 	if err != nil {
 		return 0, false, err
 	}
@@ -47,7 +47,7 @@ func (s *Store) ArchiveWithinDataScope(ctx context.Context, workspaceID, userID 
 	}
 	now := timevalue.Millis(s.now())
 	predicates = append(predicates, query.Equal("version", version), query.NotEqual("status", string(identitymodel.IdentityStatusDeleted)))
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", workspaceID).Set("status", string(identitymodel.IdentityStatusDeleted)).Set("version", version+1).Set("updated_at", now).Where(query.And(predicates...)).Build()
+	statement, args, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Set("status", string(identitymodel.IdentityStatusDeleted)).Set("version", version+1).Set("updated_at", now).Where(query.And(predicates...)).Build()
 	if err != nil {
 		return 0, false, err
 	}
@@ -63,7 +63,7 @@ func (s *Store) ArchiveWithinDataScope(ctx context.Context, workspaceID, userID 
 		return 0, false, apperror.New(apperror.KindConflict, "backend.identity.user_version_conflict", nil, nil)
 	}
 	// Retain assignment history and external bindings, revoke all effective access.
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", workspaceID).Set("status", "revoked").Set("revoked_at", now).Set("revoke_reason", "account_archived").Set("updated_at", now).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "revoked"))).Build()
+	statement, args, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_user_role_assignments", tenantID).Set("status", "revoked").Set("revoked_at", now).Set("revoke_reason", "account_archived").Set("updated_at", now).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "revoked"))).Build()
 	if err != nil {
 		return 0, false, err
 	}
@@ -71,7 +71,7 @@ func (s *Store) ArchiveWithinDataScope(ctx context.Context, workspaceID, userID 
 		return 0, false, err
 	}
 	for _, table := range []string{"_identity_credentials", "_identity_mfa_factors"} {
-		statement, args, err = query.NewWorkspaceDeleteBuilder(s.backend.SQLRenderer(), table, workspaceID).Where(query.Equal("user_id", userID)).Build()
+		statement, args, err = query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
 		if err != nil {
 			return 0, false, err
 		}
@@ -79,7 +79,7 @@ func (s *Store) ArchiveWithinDataScope(ctx context.Context, workspaceID, userID 
 			return 0, false, err
 		}
 	}
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", workspaceID).Set("revoked_at", now).Set("updated_at", now).Where(query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))).Build()
+	statement, args, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).Set("revoked_at", now).Set("updated_at", now).Where(query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))).Build()
 	if err != nil {
 		return 0, false, err
 	}

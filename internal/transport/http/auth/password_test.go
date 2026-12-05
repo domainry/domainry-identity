@@ -41,21 +41,21 @@ func (r *authPasswordRepository) CreateAuthAuthorizationCode(_ context.Context, 
 	return nil
 }
 
-func (r *authPasswordRepository) ConsumeAuthAuthorizationCode(_ context.Context, workspaceID, code, applicationKey, redirectURL, codeVerifier string, _ time.Time) (authmodel.AuthSession, bool, error) {
+func (r *authPasswordRepository) ConsumeAuthAuthorizationCode(_ context.Context, tenantID, code, applicationKey, redirectURL, codeVerifier string, _ time.Time) (authmodel.AuthSession, bool, error) {
 	stored, ok := r.authCodes[code]
-	if !ok || stored.WorkspaceID != workspaceID || stored.ApplicationKey != applicationKey || stored.RedirectURL != redirectURL {
+	if !ok || stored.TenantID != tenantID || stored.ApplicationKey != applicationKey || stored.RedirectURL != redirectURL {
 		return authmodel.AuthSession{}, false, nil
 	}
 	delete(r.authCodes, code)
 	return stored.Session, true, nil
 }
 
-func (r *authPasswordRepository) AuthorizationCodeWorkspace(_ context.Context, code, applicationKey, redirectURL string, _ time.Time) (string, bool, error) {
+func (r *authPasswordRepository) AuthorizationCodeTenant(_ context.Context, code, applicationKey, redirectURL string, _ time.Time) (string, bool, error) {
 	stored, ok := r.authCodes[code]
 	if !ok || stored.ApplicationKey != applicationKey || stored.RedirectURL != redirectURL {
 		return "", false, nil
 	}
-	return stored.WorkspaceID, true, nil
+	return stored.TenantID, true, nil
 }
 
 func (*authPasswordRepository) GetAuthApplication(context.Context, string, string) (authmodel.AuthApplicationRegistration, bool, error) {
@@ -70,10 +70,10 @@ func (*authPasswordRepository) AuthorizationRedirectRegistered(_ context.Context
 	return applicationKey == "aurora" && redirectURL == "https://aurora.example/sso/callback", nil
 }
 
-func (r *authPasswordRepository) GlobalExternalAccountWorkspace(_ context.Context, provider, subject string) (string, bool, error) {
+func (r *authPasswordRepository) GlobalExternalAccountTenant(_ context.Context, provider, subject string) (string, bool, error) {
 	for _, account := range r.accounts {
 		if strings.EqualFold(account.Provider, provider) && account.ProviderSubject == subject {
-			return "workspace-a", true, nil
+			return "tenant-a", true, nil
 		}
 	}
 	return "", false, nil
@@ -208,15 +208,15 @@ func (r *authPasswordRepository) RevokeOtherAuthSessions(_ context.Context, _ st
 	return len(changed), nil
 }
 
-func authMutationReceiptKey(workspaceID string, request authmodel.AuthMutationClaimRequest) string {
-	return workspaceID + "|" + request.Receipt.UseCase + "|" + request.Receipt.IdempotencyKey
+func authMutationReceiptKey(tenantID string, request authmodel.AuthMutationClaimRequest) string {
+	return tenantID + "|" + request.Receipt.UseCase + "|" + request.Receipt.IdempotencyKey
 }
 
-func (r *authPasswordRepository) TryBeginAuthMutation(_ context.Context, workspaceID string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
+func (r *authPasswordRepository) TryBeginAuthMutation(_ context.Context, tenantID string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
 	if r.mutationErr != nil {
 		return authmodel.AuthMutationClaimResult{}, r.mutationErr
 	}
-	key := authMutationReceiptKey(workspaceID, request)
+	key := authMutationReceiptKey(tenantID, request)
 	if receipt, found := r.receipts[key]; found {
 		decision := idempotency.DecisionReplay
 		if receipt.RequestFingerprint != request.RequestFingerprint {
@@ -270,9 +270,9 @@ func (r *authExternalIdentityRepository) UpsertIdentityUser(_ context.Context, _
 	return nil
 }
 
-func (r *authExternalIdentityRepository) UpsertIdentityUsersAtomically(ctx context.Context, workspaceID string, users []identitymodel.IdentityUser) error {
+func (r *authExternalIdentityRepository) UpsertIdentityUsersAtomically(ctx context.Context, tenantID string, users []identitymodel.IdentityUser) error {
 	for _, user := range users {
-		if err := r.UpsertIdentityUser(ctx, workspaceID, user); err != nil {
+		if err := r.UpsertIdentityUser(ctx, tenantID, user); err != nil {
 			return err
 		}
 	}
@@ -304,7 +304,7 @@ func newAuthPasswordHandler(t *testing.T) (*AuthHandler, *authExternalIdentityRe
 		{Key: "customer", Name: "Customer"},
 	}
 	domain.ReplaceRoleDefinitions(roleDefinitions)
-	scoped, err := domain.ForWorkspace("workspace-a")
+	scoped, err := domain.ForTenant("tenant-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func newAuthPasswordHandler(t *testing.T) (*AuthHandler, *authExternalIdentityRe
 		receipts:                      map[string]authmodel.AuthMutationReceipt{},
 	}
 	service := authapplication.NewAuthApplicationService(scoped, repository, "test-secret", "", time.Hour, 24*time.Hour, 5, time.Minute, time.Minute, 3, authpolicy.AuthPasswordPolicy{})
-	principal := &identitymodel.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
+	principal := &identitymodel.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
 	roleRequests := identityapplication.NewIdentityApplicationService(identityRepository, authExecutablePermissionDefinitions("records.read"))
 	roleRequests.ReplaceRoleDefinitions(roleDefinitions)
 	capture := &authExternalHandlerCapture{}
@@ -375,7 +375,7 @@ func TestPasswordSessionHandlersLoginGuestRefreshAndLogout(t *testing.T) {
 	}
 
 	loginResponse := httptest.NewRecorder()
-	handler.authLogin(loginResponse, surfaceRequest("/auth/login", `{"workspace_id":" workspace-a ","email":" user@example.com ","password":"Password1!"}`, "admin_console"))
+	handler.authLogin(loginResponse, surfaceRequest("/auth/login", `{"tenant_id":" tenant-a ","email":" user@example.com ","password":"Password1!"}`, "admin_console"))
 	var loginSession authmodel.AuthSession
 	if loginResponse.Code != http.StatusOK || json.Unmarshal(loginResponse.Body.Bytes(), &loginSession) != nil || loginSession.User.UserID != "user-1" || loginSession.RefreshToken == "" || !loginSession.MustChangePassword ||
 		!slices.Contains(loginSession.Permissions, "records.read") ||
@@ -387,7 +387,7 @@ func TestPasswordSessionHandlersLoginGuestRefreshAndLogout(t *testing.T) {
 	}
 
 	refreshResponse := httptest.NewRecorder()
-	handler.authRefresh(refreshResponse, surfaceRequest("/auth/refresh", `{"workspace_id":"workspace-a","refresh_token":"`+loginSession.RefreshToken+`"}`, "admin_console"))
+	handler.authRefresh(refreshResponse, surfaceRequest("/auth/refresh", `{"tenant_id":"tenant-a","refresh_token":"`+loginSession.RefreshToken+`"}`, "admin_console"))
 	var refreshed authmodel.AuthSession
 	if refreshResponse.Code != http.StatusOK || json.Unmarshal(refreshResponse.Body.Bytes(), &refreshed) != nil || refreshed.RefreshToken == "" || refreshed.RefreshToken == loginSession.RefreshToken || !refreshed.MustChangePassword ||
 		!slices.Contains(refreshed.Permissions, "records.read") ||
@@ -399,13 +399,13 @@ func TestPasswordSessionHandlersLoginGuestRefreshAndLogout(t *testing.T) {
 	}
 
 	logoutResponse := httptest.NewRecorder()
-	handler.authLogout(logoutResponse, httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(`{"workspace_id":"workspace-a","refresh_token":"`+refreshed.RefreshToken+`"}`)))
+	handler.authLogout(logoutResponse, httptest.NewRequest(http.MethodPost, "/auth/logout", strings.NewReader(`{"tenant_id":"tenant-a","refresh_token":"`+refreshed.RefreshToken+`"}`)))
 	if logoutResponse.Code != http.StatusOK || !strings.Contains(logoutResponse.Body.String(), `"ok":true`) || repository.refreshes[len(repository.refreshes)-1].RevokedAt == "" {
 		t.Fatalf("logout status=%d refreshes=%#v body=%s", logoutResponse.Code, repository.refreshes, logoutResponse.Body.String())
 	}
 
 	guestResponse := httptest.NewRecorder()
-	handler.authGuest(guestResponse, surfaceRequest("/auth/guest", `{"workspace_id":"workspace-a"}`, "consumer_portal"))
+	handler.authGuest(guestResponse, surfaceRequest("/auth/guest", `{"tenant_id":"tenant-a"}`, "consumer_portal"))
 	guestUserID := identities.users[len(identities.users)-1].UserID
 	if guestResponse.Code != http.StatusOK || entityid.Validate("user", guestUserID) != nil || !strings.Contains(guestResponse.Body.String(), `"user_id":"`+guestUserID+`"`) || identities.assignments[len(identities.assignments)-1].RoleID != "role-customer" {
 		t.Fatalf("guest status=%d users=%#v assignments=%#v body=%s", guestResponse.Code, identities.users, identities.assignments, guestResponse.Body.String())
@@ -414,11 +414,11 @@ func TestPasswordSessionHandlersLoginGuestRefreshAndLogout(t *testing.T) {
 
 func TestRevokeOtherSessionsHandlerIsScopedDurableAndIdempotent(t *testing.T) {
 	handler, _, repository, capture, principal := newAuthPasswordHandler(t)
-	first, err := handler.passwords.Login(t.Context(), principal.WorkspaceID, principal.UserID, "Password1!")
+	first, err := handler.passwords.Login(t.Context(), principal.TenantID, principal.UserID, "Password1!")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := handler.passwords.Login(t.Context(), principal.WorkspaceID, principal.UserID, "Password1!")
+	second, err := handler.passwords.Login(t.Context(), principal.TenantID, principal.UserID, "Password1!")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -456,8 +456,8 @@ func TestPasswordLoginAndRefreshAreIndependentOfSurfaceAudience(t *testing.T) {
 	loginResponse := httptest.NewRecorder()
 	handler.authLogin(loginResponse, request(
 		"/auth/login",
-		`{"workspace_id":"workspace-a","email":"user@example.com","password":"Password1!"}`,
-		"business_workspace",
+		`{"tenant_id":"tenant-a","email":"user@example.com","password":"Password1!"}`,
+		"business_tenant",
 	))
 	var session authmodel.AuthSession
 	if loginResponse.Code != http.StatusOK || json.Unmarshal(loginResponse.Body.Bytes(), &session) != nil || session.RefreshToken == "" {
@@ -471,7 +471,7 @@ func TestPasswordLoginAndRefreshAreIndependentOfSurfaceAudience(t *testing.T) {
 	refreshResponse := httptest.NewRecorder()
 	handler.authRefresh(refreshResponse, request(
 		"/auth/refresh",
-		`{"workspace_id":"workspace-a","refresh_token":"`+session.RefreshToken+`"}`,
+		`{"tenant_id":"tenant-a","refresh_token":"`+session.RefreshToken+`"}`,
 		"admin_console",
 	))
 	var refreshed authmodel.AuthSession
@@ -488,7 +488,7 @@ func TestPasswordLoginAcceptsMissingAndUnknownSurfaceContext(t *testing.T) {
 	for _, surface := range []string{"", "unknown_surface", "consumer_portal"} {
 		t.Run(surface, func(t *testing.T) {
 			handler, _, _, _, _ := newAuthPasswordHandler(t)
-			request := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(`{"workspace_id":"workspace-a","email":"user@example.com","password":"Password1!"}`))
+			request := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(`{"tenant_id":"tenant-a","email":"user@example.com","password":"Password1!"}`))
 			if surface != "" {
 				request.Header.Set("X-Domainry-Product-Surface", surface)
 			}
@@ -504,7 +504,7 @@ func TestPasswordLoginAcceptsMissingAndUnknownSurfaceContext(t *testing.T) {
 func TestPasswordSessionRevocationEdges(t *testing.T) {
 	handler, _, _, _, _ := newAuthPasswordHandler(t)
 	request := func() *http.Request { return httptest.NewRequest(http.MethodPost, "/auth/login", nil) }
-	session := authmodel.AuthSession{WorkspaceID: "workspace-a", User: authmodel.AuthUser{UserID: "user-1"}, RefreshToken: "refresh"}
+	session := authmodel.AuthSession{TenantID: "tenant-a", User: authmodel.AuthUser{UserID: "user-1"}, RefreshToken: "refresh"}
 	handler.revokeSession(request(), session)
 	externalOnly := *handler
 	externalOnly.passwords = nil
@@ -532,18 +532,18 @@ func TestPasswordSessionHandlersRejectInvalidInputsAndAuditLoginFailure(t *testi
 	}
 
 	for name, handle := range handlers {
-		t.Run(name+" missing workspace", func(t *testing.T) {
+		t.Run(name+" missing tenant", func(t *testing.T) {
 			capture.errorCode = ""
 			response := httptest.NewRecorder()
 			handle(response, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`)))
-			if response.Code != http.StatusBadRequest || capture.errorCode != "backend.workspace_scope_required" {
+			if response.Code != http.StatusBadRequest || capture.errorCode != "backend.tenant_scope_required" {
 				t.Fatalf("status=%d code=%q", response.Code, capture.errorCode)
 			}
 		})
 	}
 
 	failedLogin := httptest.NewRecorder()
-	handler.authLogin(failedLogin, httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(`{"workspace_id":"workspace-a","user_id":"user-1","password":"wrong"}`)))
+	handler.authLogin(failedLogin, httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(`{"tenant_id":"tenant-a","user_id":"user-1","password":"wrong"}`)))
 	if failedLogin.Code != http.StatusUnprocessableEntity || capture.serviceErr == nil || capture.securityEvent != "auth_login_failed" || capture.securityData["reason"] != "invalid_credentials" || capture.securityData["result"] != "failed" || repository.credential.FailedLoginCount != 1 {
 		t.Fatalf("failed login status=%d error=%v event=%q data=%#v credential=%#v", failedLogin.Code, capture.serviceErr, capture.securityEvent, capture.securityData, repository.credential)
 	}
@@ -554,7 +554,7 @@ func TestPasswordSessionHandlersRejectInvalidInputsAndAuditLoginFailure(t *testi
 	identities.roles = identities.roles[:1]
 	capture.serviceErr = nil
 	guestFailure := httptest.NewRecorder()
-	handler.authGuest(guestFailure, httptest.NewRequest(http.MethodPost, "/auth/guest", strings.NewReader(`{"workspace_id":"workspace-a"}`)))
+	handler.authGuest(guestFailure, httptest.NewRequest(http.MethodPost, "/auth/guest", strings.NewReader(`{"tenant_id":"tenant-a"}`)))
 	if guestFailure.Code != http.StatusUnprocessableEntity || capture.serviceErr == nil {
 		t.Fatalf("guest failure status=%d error=%v", guestFailure.Code, capture.serviceErr)
 	}
@@ -562,7 +562,7 @@ func TestPasswordSessionHandlersRejectInvalidInputsAndAuditLoginFailure(t *testi
 	repository.refreshErr = errors.New("refresh store failed")
 	capture.serviceErr = nil
 	refreshFailure := httptest.NewRecorder()
-	handler.authRefresh(refreshFailure, httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"workspace_id":"workspace-a","refresh_token":"token"}`)))
+	handler.authRefresh(refreshFailure, httptest.NewRequest(http.MethodPost, "/auth/refresh", strings.NewReader(`{"tenant_id":"tenant-a","refresh_token":"token"}`)))
 	if refreshFailure.Code != http.StatusUnprocessableEntity || capture.serviceErr == nil {
 		t.Fatalf("refresh failure status=%d error=%v", refreshFailure.Code, capture.serviceErr)
 	}
@@ -578,7 +578,7 @@ func TestPasswordMutationHandlersAuthorizationIdempotencyAndReplay(t *testing.T)
 		t.Fatalf("unauthorized status=%d code=%q", unauthorized.Code, capture.errorCode)
 	}
 
-	*principal = identitymodel.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
+	*principal = identitymodel.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
 	badJSON := httptest.NewRecorder()
 	handler.authChangePassword(badJSON, httptest.NewRequest(http.MethodPost, "/auth/password", strings.NewReader("{")))
 	if badJSON.Code != http.StatusBadRequest {
@@ -638,7 +638,7 @@ func TestResetPasswordHandlerAuthorizationValidationAndReplay(t *testing.T) {
 	if unauthorized.Code != http.StatusUnauthorized || capture.errorCode != "auth.token_required" {
 		t.Fatalf("unauthorized status=%d code=%q", unauthorized.Code, capture.errorCode)
 	}
-	*principal = identitymodel.Principal{Known: true, WorkspaceID: "workspace-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
+	*principal = identitymodel.Principal{Known: true, TenantID: "tenant-a", UserID: "user-1", Role: identitymodel.RoleSchema{Key: "viewer"}}
 	forbidden := httptest.NewRecorder()
 	handler.authResetPassword(forbidden, resetRequest("reset-1", "Password4!"))
 	if forbidden.Code != http.StatusUnprocessableEntity || apperror.CodeOf(capture.serviceErr) != "auth.permission_denied" {
@@ -668,7 +668,7 @@ func TestResetPasswordHandlerAuthorizationValidationAndReplay(t *testing.T) {
 		t.Fatalf("reset replay status=%d replay=%q body=%s", replay.Code, replay.Header().Get("Idempotency-Replayed"), replay.Body.String())
 	}
 
-	principal.WorkspaceID = ""
+	principal.TenantID = ""
 	capture.serviceErr = nil
 	invalidScope := httptest.NewRecorder()
 	handler.authResetPassword(invalidScope, resetRequest("reset-invalid-scope", "Password5!"))

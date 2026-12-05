@@ -49,8 +49,8 @@ factory := identitymodule.NewFactory(identitymodule.OptionsFromEnvironment())
 - 通过 Runtime Host 的 migration registrar 提交 Identity source-owned migration；
 - 直接使用宿主指定的 schema，不额外改写任何表名；
 - 使用 Module 自己的 Clock（测试可通过 `Options.Clock` 覆盖）；
-- 使用 `Factory.Open` 显式传入的 workspace、application key 与回调地址，
-  并拒绝跨 workspace/audience 复用同一个 Binding；
+- 使用 `Factory.Open` 显式传入的 tenant、application key 与回调地址，
+  并拒绝跨 tenant/audience 复用同一个 Binding；
 - 直接返回进程内 SDK Binding，不产生回环 HTTP 调用。
 
 `Factory.Open` 仍保留给非 Runtime 的独立嵌入场景；该入口才使用
@@ -130,11 +130,11 @@ CORS_ALLOWED_ORIGINS
 ```
 
 `IDENTITY_APPLICATION_SERVICE_CREDENTIALS` 为 Runtime 应用服务凭证映射，格式为
-`workspace/application#credential-id=token`，省略 `credential-id` 时默认为 `default`。
+`tenant/application#credential-id=token`，省略 `credential-id` 时默认为 `default`。
 多个条目以逗号分隔；同一应用可在轮换窗口配置两个不同 ID 的凭证。每个凭证只能访问
 绑定的应用作用域，不同作用域不得复用同一凭证。
 `IDENTITY_APPLICATION_PERMISSION_OWNERS` 使用
-`workspace/application=source_owner|source_owner` 格式，
+`tenant/application=source_owner|source_owner` 格式，
 显式限制该应用凭证可以 reconcile 的 Permission source owner；多个应用条目以逗号分隔。未列入该集合的
 owner 即使使用有效应用凭证也返回 `identity.permission_source_owner_forbidden`。
 `IDENTITY_APPLICATION_RATE_LIMIT_PER_MINUTE` 为每个已注册应用独立计算的分钟请求上限，
@@ -144,17 +144,17 @@ owner 即使使用有效应用凭证也返回 `identity.permission_source_owner_
 应用，格式为 `application#credential-id=token`；对应
 `IDENTITY_GLOBAL_APPLICATION_SERVICE_POLICIES` 必须以
 `application=audience:<resource-app>|grant:<resource>.<action>` 精确限制可申请的
-短期 Token。全局凭据可以为不同 Workspace 申请同一应用的 Token，但不会获得用户
-身份、角色、权限目录写入能力或任意 grant；限流按 Workspace/application 隔离。
+短期 Token。全局凭据可以为不同 Tenant 申请同一应用的 Token，但不会获得用户
+身份、角色、权限目录写入能力或任意 grant；限流按 Tenant/application 隔离。
 纯服务应用不需要伪造浏览器 Redirect URL 或注册到全局浏览器应用目录；凭据与精确
 Policy 本身就是独立的服务身份注册边界。
 
 ### SCIM 2.0
 
 Identity 的 SCIM 协议入口由 `IDENTITY_SCIM_BEARER_TOKENS` 启用，格式为
-`workspace=token`，多个 Workspace 以逗号分隔。Bearer Token 自身解析唯一的
-Workspace，客户端不需要也不能用请求头另选 Workspace；生产 Token 至少 32 个字符，
-不得与 JWT、数据加密、运维或其他 Workspace 的 SCIM Secret 复用。独立服务和内嵌
+`tenant=token`，多个 Tenant 以逗号分隔。Bearer Token 自身解析唯一的
+Tenant，客户端不需要也不能用请求头另选 Tenant；生产 Token 至少 32 个字符，
+不得与 JWT、数据加密、运维或其他 Tenant 的 SCIM Secret 复用。独立服务和内嵌
 Runtime 都使用 `/scim/v2`；内嵌模式由 Runtime 直接挂载相同的模块路由，不另外启动
 Identity HTTP 服务。
 
@@ -178,7 +178,7 @@ Identity 账号并同时撤销 Session，但保留业务主体和审计事实。
 真实轮换记录存在于 `IDENTITY_APPLICATION_SERVICE_CREDENTIALS`，例如：
 
 ```text
-workspace-primary/domainry-identity-control-plane#identity-action-usage=<source-secret>
+tenant-primary/domainry-identity-control-plane#identity-action-usage=<source-secret>
 ```
 
 Runtime 用自己已配置的 verifier credential 调用 Identity 的 token verification endpoint。Runtime

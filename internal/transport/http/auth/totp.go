@@ -12,7 +12,7 @@ func (h *AuthHandler) authTOTP(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusUnauthorized, "auth.token_required")
 		return
 	}
-	if !h.requireMutableWorkspace(w, r, principal.WorkspaceID) {
+	if !h.requireMutableTenant(w, r, principal.TenantID) {
 		return
 	}
 	var request authmodel.TOTPRequest

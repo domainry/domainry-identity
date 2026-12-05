@@ -11,7 +11,7 @@ import (
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 )
 
-func TestOrganizationUnitDeliveryResolveRendersWorkspaceParentScopeForEveryDialect(t *testing.T) {
+func TestOrganizationUnitDeliveryResolveRendersTenantParentScopeForEveryDialect(t *testing.T) {
 	tests := []struct {
 		name        string
 		renderer    ormdialect.Renderer
@@ -29,7 +29,7 @@ func TestOrganizationUnitDeliveryResolveRendersWorkspaceParentScopeForEveryDiale
 			defer cleanup()
 			store.renderer = test.renderer
 			_, found, err := store.ResolveIdentityDeliveredOrganizationUnit(
-				t.Context(), "workspace-primary", "department-sales", identitymodel.IdentityOrganizationUnitType("department"),
+				t.Context(), "tenant-primary", "department-sales", identitymodel.IdentityOrganizationUnitType("department"),
 				identitymodel.IdentityDataScopeFilter{OwnerOrgIDs: []string{"company-a"}},
 			)
 			if err != nil || found {
@@ -39,7 +39,7 @@ func TestOrganizationUnitDeliveryResolveRendersWorkspaceParentScopeForEveryDiale
 				t.Fatalf("queries=%v", state.queryStatements)
 			}
 			statement := state.queryStatements[0]
-			for _, expected := range []string{test.quotedTable, "child", "parent", "workspace_id", "node_type", "status", test.placeholder} {
+			for _, expected := range []string{test.quotedTable, "child", "parent", "tenant_id", "node_type", "status", test.placeholder} {
 				if !strings.Contains(statement, expected) {
 					t.Fatalf("%s resolve SQL omitted %q: %s", test.name, expected, statement)
 				}
@@ -61,16 +61,16 @@ func TestOrganizationUnitDeliveryParentLockRendersForEveryDialect(t *testing.T) 
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			statement, arguments, err := buildIdentityOrganizationUnitParentLock(test.renderer, "workspace-primary", "company-a")
+			statement, arguments, err := buildIdentityOrganizationUnitParentLock(test.renderer, "tenant-primary", "company-a")
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, expected := range []string{"UPDATE " + test.quotedTable, "updated_at", "workspace_id", test.placeholder} {
+			for _, expected := range []string{"UPDATE " + test.quotedTable, "updated_at", "tenant_id", test.placeholder} {
 				if !strings.Contains(statement, expected) {
 					t.Fatalf("%s parent lock SQL omitted %q: %s", test.name, expected, statement)
 				}
 			}
-			if len(arguments) != 2 || arguments[0] != "workspace-primary" || arguments[1] != "company-a" {
+			if len(arguments) != 2 || arguments[0] != "tenant-primary" || arguments[1] != "company-a" {
 				t.Fatalf("%s parent lock arguments=%#v", test.name, arguments)
 			}
 		})

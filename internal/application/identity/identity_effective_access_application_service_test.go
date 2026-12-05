@@ -20,7 +20,7 @@ func TestIdentityRoleSnapshotPropagatesCurrentResolutionFailureAndKeepsRoleIsola
 	identity := NewIdentityApplicationService(repository, executableIdentityPermissionDefinitions("order.read", "order.write"))
 	identity.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "reader", Permissions: identityTestRolePermissions("order.read")}, {Key: "writer", Permissions: identityTestRolePermissions("order.write")}})
 	service := NewIdentityEffectiveAccessApplicationService(IdentityEffectiveAccessDependencies{Identity: identity, Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{{Key: "order"}} }})
-	actor := identitymodel.Principal{Known: true, UserID: "target", WorkspaceID: "workspace-a"}
+	actor := identitymodel.Principal{Known: true, UserID: "target", TenantID: "tenant-a"}
 	snapshot, err := service.SnapshotForRole(t.Context(), "target", "reader", actor)
 	if err != nil || !snapshot.Known || len(snapshot.Permissions) != 1 || snapshot.Permissions[0].Key != "order.read" {
 		t.Fatal("selected role acquired another assigned role's grants", snapshot, err)
@@ -50,79 +50,79 @@ type effectiveAccessFaultRepository struct {
 	failAssignmentCall int
 }
 
-func (r *effectiveAccessFaultRepository) GetIdentityUser(ctx context.Context, workspaceID, userID string) (identitymodel.IdentityUser, bool, error) {
+func (r *effectiveAccessFaultRepository) GetIdentityUser(ctx context.Context, tenantID, userID string) (identitymodel.IdentityUser, bool, error) {
 	if r.fail == "user" {
 		return identitymodel.IdentityUser{}, false, r.err
 	}
-	return r.identityScopedRepository.GetIdentityUser(ctx, workspaceID, userID)
+	return r.identityScopedRepository.GetIdentityUser(ctx, tenantID, userID)
 }
 
-func (r *effectiveAccessFaultRepository) GetIdentityUserWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
+func (r *effectiveAccessFaultRepository) GetIdentityUserWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityUser, bool, error) {
 	if r.fail == "user" {
 		return identitymodel.IdentityUser{}, false, r.err
 	}
-	return r.identityScopedRepository.GetIdentityUserWithinDataScope(ctx, workspaceID, userID, scope)
+	return r.identityScopedRepository.GetIdentityUserWithinDataScope(ctx, tenantID, userID, scope)
 }
 
-func (r *effectiveAccessFaultRepository) ListIdentityUsers(ctx context.Context, workspaceID string) ([]identitymodel.IdentityUser, error) {
+func (r *effectiveAccessFaultRepository) ListIdentityUsers(ctx context.Context, tenantID string) ([]identitymodel.IdentityUser, error) {
 	r.userCalls++
 	if r.fail == "users" && (r.failUserCall == 0 || r.userCalls == r.failUserCall) {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityUsers(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityUsers(ctx, tenantID)
 }
 
-func (r *effectiveAccessFaultRepository) ListIdentityRoles(ctx context.Context, workspaceID string) ([]identitymodel.IdentityRole, error) {
+func (r *effectiveAccessFaultRepository) ListIdentityRoles(ctx context.Context, tenantID string) ([]identitymodel.IdentityRole, error) {
 	r.roleCalls++
 	if r.fail == "roles" && (r.failRoleCall == 0 || r.roleCalls == r.failRoleCall) {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityRoles(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityRoles(ctx, tenantID)
 }
 
-func (r *effectiveAccessFaultRepository) ListIdentityUserRoleAssignments(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
+func (r *effectiveAccessFaultRepository) ListIdentityUserRoleAssignments(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	r.assignmentCalls++
 	if r.fail == "assignments" && (r.failAssignmentCall == 0 || r.assignmentCalls == r.failAssignmentCall) {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, workspaceID, userID)
+	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, tenantID, userID)
 }
 
-func (r *effectiveAccessFaultRepository) ListIdentityUserRoleAssignmentsWithinDataScope(ctx context.Context, workspaceID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
+func (r *effectiveAccessFaultRepository) ListIdentityUserRoleAssignmentsWithinDataScope(ctx context.Context, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	r.assignmentCalls++
 	if r.fail == "assignments" && (r.failAssignmentCall == 0 || r.assignmentCalls == r.failAssignmentCall) {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, workspaceID, userID, scope)
+	return r.identityScopedRepository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, tenantID, userID, scope)
 }
 
-type effectiveAccessWorkspaceScope struct {
+type effectiveAccessTenantScope struct {
 	identity *IdentityApplicationService
 	err      error
 	failAt   int
 	calls    int
 }
 
-func (s *effectiveAccessWorkspaceScope) ForWorkspace(workspaceID string) (*IdentityApplicationService, error) {
+func (s *effectiveAccessTenantScope) ForTenant(tenantID string) (*IdentityApplicationService, error) {
 	s.calls++
 	if s.err != nil && (s.failAt == 0 || s.calls == s.failAt) {
 		return nil, s.err
 	}
-	return s.identity.ForWorkspace(workspaceID)
+	return s.identity.ForTenant(tenantID)
 }
 
-func (r *effectiveAccessFaultRepository) ListIdentityMenus(ctx context.Context, workspaceID string) ([]identitymodel.IdentityMenu, error) {
+func (r *effectiveAccessFaultRepository) ListIdentityMenus(ctx context.Context, tenantID string) ([]identitymodel.IdentityMenu, error) {
 	if r.fail == "menus" {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityMenus(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityMenus(ctx, tenantID)
 }
 
-func (r *effectiveAccessFaultRepository) ListIdentityRoleMenuAssignments(ctx context.Context, workspaceID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
+func (r *effectiveAccessFaultRepository) ListIdentityRoleMenuAssignments(ctx context.Context, tenantID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
 	if r.fail == "role menus" {
 		return nil, r.err
 	}
-	return r.identityScopedRepository.ListIdentityRoleMenuAssignments(ctx, workspaceID, roleID)
+	return r.identityScopedRepository.ListIdentityRoleMenuAssignments(ctx, tenantID, roleID)
 }
 
 func TestIdentityEffectiveAccessSnapshotAndExplainPublishStableGrantSources(t *testing.T) {
@@ -156,7 +156,7 @@ func TestIdentityEffectiveAccessSnapshotAndExplainPublishStableGrantSources(t *t
 	service := NewIdentityEffectiveAccessApplicationService(IdentityEffectiveAccessDependencies{
 		Identity: identity, Objects: func() []definitionmodel.ObjectSchema { return objects },
 	})
-	admin := identitymodel.Principal{Known: true, UserID: "admin", WorkspaceID: "workspace-a", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(
+	admin := identitymodel.Principal{Known: true, UserID: "admin", TenantID: "tenant-a", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(
 		"identity.users.effective_access", "identity.access.explain",
 	)}}
 	snapshot, err := service.Snapshot(t.Context(), "target", admin)
@@ -191,7 +191,7 @@ func TestIdentityEffectiveAccessExplainResolvesNamespacedPermissionAndGrantSourc
 	service := NewIdentityEffectiveAccessApplicationService(IdentityEffectiveAccessDependencies{
 		Identity: identity, Objects: func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{{Key: "order"}} },
 	})
-	admin := identitymodel.Principal{Known: true, UserID: "admin", WorkspaceID: "workspace-a", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions("identity.access.explain")}}
+	admin := identitymodel.Principal{Known: true, UserID: "admin", TenantID: "tenant-a", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions("identity.access.explain")}}
 	result, err := service.Explain(t.Context(), identitymodel.IdentityAccessExplainRequest{UserID: "target", ObjectKey: "order", Action: "read"}, admin)
 	if err != nil || !result.Allowed || len(result.Reason.Children) < 1 || len(result.Reason.Children[0].Sources) != 1 {
 		t.Fatalf("namespaced permission explain=%#v err=%v", result, err)
@@ -203,7 +203,7 @@ func TestIdentityEffectiveAccessExplainResolvesNamespacedPermissionAndGrantSourc
 
 func TestIdentityEffectiveAccessRejectsCrossUserReaderWithoutGovernancePermission(t *testing.T) {
 	service := NewIdentityEffectiveAccessApplicationService(IdentityEffectiveAccessDependencies{Identity: NewIdentityApplicationService(&identityScopedRepository{}, nil), Objects: func() []definitionmodel.ObjectSchema { return nil }})
-	actor := identitymodel.Principal{Known: true, UserID: "reader", WorkspaceID: "workspace-a"}
+	actor := identitymodel.Principal{Known: true, UserID: "reader", TenantID: "tenant-a"}
 	if _, err := service.Snapshot(t.Context(), "other", actor); err == nil {
 		t.Fatal("cross-user effective access was exposed without governance permission")
 	}
@@ -233,7 +233,7 @@ func TestIdentityEffectiveAccessGovernanceSurfacesAndPreview(t *testing.T) {
 		Actions:  func() []definitionmodel.ActionSchema { return []definitionmodel.ActionSchema{{Key: "approve"}} },
 	})
 	admin := identitymodel.Principal{
-		Known: true, UserID: "admin", WorkspaceID: "workspace",
+		Known: true, UserID: "admin", TenantID: "tenant",
 		Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(
 			"identity.access.reverse_index", "identity.access.reports", "identity.roles.impact_preview",
 		)},
@@ -280,7 +280,7 @@ func TestIdentityEffectiveAccessGovernanceSurfacesAndPreview(t *testing.T) {
 	}
 	unknown := admin
 	unknown.Known = false
-	if _, err := service.GovernanceReports(t.Context(), unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.GovernanceReports(t.Context(), unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown governance error=%v", err)
 	}
 	if _, err := service.PreviewRoleChange(t.Context(), identitymodel.IdentityRoleChangeImpactRequest{RoleKey: "operator"}, outsider); apperror.CodeOf(err) != "backend.permission.denied" {
@@ -308,7 +308,7 @@ func TestIdentityEffectiveAccessGovernanceSurfacesAndPreview(t *testing.T) {
 			t.Fatalf("snapshot nil %s dependency was accepted", name)
 		}
 	}
-	if _, err := service.Snapshot(t.Context(), "target", unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.Snapshot(t.Context(), "target", unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("unknown snapshot error=%v", err)
 	}
 }
@@ -328,7 +328,7 @@ func TestIdentityEffectiveAccessPropagatesRepositoryFailures(t *testing.T) {
 	}})
 	objects := func() []definitionmodel.ObjectSchema { return []definitionmodel.ObjectSchema{{Key: "order"}} }
 	admin := identitymodel.Principal{
-		Known: true, UserID: "admin", WorkspaceID: "workspace",
+		Known: true, UserID: "admin", TenantID: "tenant",
 		Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(
 			"identity.users.effective_access", "identity.access.explain", "identity.access.reverse_index", "identity.access.reports", "identity.roles.impact_preview",
 		)},
@@ -374,28 +374,28 @@ func TestIdentityEffectiveAccessPropagatesRepositoryFailures(t *testing.T) {
 	repository.fail = ""
 	repository.failAssignmentCall, repository.failRoleCall = 0, 0
 
-	firstScopeErr := errors.New("first workspace scope")
-	firstScope := &effectiveAccessWorkspaceScope{identity: identity, err: firstScopeErr, failAt: 1}
+	firstScopeErr := errors.New("first tenant scope")
+	firstScope := &effectiveAccessTenantScope{identity: identity, err: firstScopeErr, failAt: 1}
 	scopeService := NewIdentityEffectiveAccessApplicationService(IdentityEffectiveAccessDependencies{
 		Identity: firstScope, Objects: objects, Actions: func() []definitionmodel.ActionSchema { return nil },
 	})
 	if _, err := scopeService.ReverseIndex(t.Context(), admin); !errors.Is(err, firstScopeErr) {
-		t.Fatalf("governance workspace scope error=%v", err)
+		t.Fatalf("governance tenant scope error=%v", err)
 	}
 	firstScope.calls = 0
 	if _, err := scopeService.Snapshot(t.Context(), "target", admin); !errors.Is(err, firstScopeErr) {
-		t.Fatalf("snapshot workspace scope error=%v", err)
+		t.Fatalf("snapshot tenant scope error=%v", err)
 	}
 
-	secondScopeErr := errors.New("second workspace scope")
-	secondScope := &effectiveAccessWorkspaceScope{identity: identity, err: secondScopeErr, failAt: 2}
+	secondScopeErr := errors.New("second tenant scope")
+	secondScope := &effectiveAccessTenantScope{identity: identity, err: secondScopeErr, failAt: 2}
 	secondScopeService := NewIdentityEffectiveAccessApplicationService(IdentityEffectiveAccessDependencies{
 		Identity: secondScope, Objects: objects,
 	})
 	if _, err := secondScopeService.Explain(t.Context(), identitymodel.IdentityAccessExplainRequest{
 		UserID: "target", ObjectKey: "order", Action: "read",
 	}, admin); !errors.Is(err, secondScopeErr) {
-		t.Fatalf("explain workspace scope error=%v", err)
+		t.Fatalf("explain tenant scope error=%v", err)
 	}
 
 	repository.fail = "users"
@@ -408,7 +408,7 @@ func TestIdentityEffectiveAccessPropagatesRepositoryFailures(t *testing.T) {
 	repository.fail, repository.failUserCall = "", 0
 	unknown := admin
 	unknown.Known = false
-	if _, err := service.Explain(t.Context(), identitymodel.IdentityAccessExplainRequest{UserID: "target"}, unknown); apperror.CodeOf(err) != "backend.workspace_scope_required" {
+	if _, err := service.Explain(t.Context(), identitymodel.IdentityAccessExplainRequest{UserID: "target"}, unknown); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("explain snapshot authorization error=%v", err)
 	}
 

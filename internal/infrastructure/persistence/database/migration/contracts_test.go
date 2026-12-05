@@ -92,7 +92,7 @@ func TestRestoreAndContractPhaseRequireSafetyEvidence(t *testing.T) {
 
 func TestDrillEvidenceRequiresIdentityRecoveryChecks(t *testing.T) {
 	now := time.Now().UTC()
-	checks := map[string]bool{"checksum": true, "schema": true, "critical_tables": true, "workspace_counts": true, "subject_counts": true, "role_assignments": true, "catalog_hashes": true, "session_disposition": true, "no_secret_export": true}
+	checks := map[string]bool{"checksum": true, "schema": true, "critical_tables": true, "tenant_counts": true, "subject_counts": true, "role_assignments": true, "catalog_hashes": true, "session_disposition": true, "no_secret_export": true}
 	evidence := DrillEvidence{DrillID: "drill-1", Scenario: "bad_migration", Engine: "sqlite", BackupID: "backup-1", StartedAt: now.Add(-time.Minute), CompletedAt: now, ActualRPO: 0, ActualRTO: 60, Checks: checks, Reconciliation: IdentityRestoreReconciliationPlan()}
 	if err := evidence.Validate(); err != nil {
 		t.Fatal(err)

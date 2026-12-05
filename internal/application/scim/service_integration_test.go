@@ -24,7 +24,7 @@ func (testSessionRevoker) ForceLogoutUser(context.Context, string, string) (int,
 
 func TestSCIMUserAndGroupLifecycleUsesIdentityAndDirectoryFacts(t *testing.T) {
 	service, identityStore, repository, databaseStore := openSCIMService(t)
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	active := true
 	created, err := service.CreateUser(ctx, scimmodel.User{
 		Schemas: []string{scimmodel.SchemaUser, scimmodel.SchemaEnterpriseUser}, UserName: "ada@example.com", DisplayName: "Ada Lovelace", Active: &active,
@@ -37,7 +37,7 @@ func TestSCIMUserAndGroupLifecycleUsesIdentityAndDirectoryFacts(t *testing.T) {
 	if created.ID == "" || created.Meta.Version == "" || created.Meta.Location != "/scim/v2/Users/"+created.ID || created.EnterpriseUser == nil || created.EnterpriseUser.Department != "untrusted-directory-org" {
 		t.Fatalf("created user=%+v", created)
 	}
-	identityUser, found, err := identityStore.GetIdentityUser(ctx, "workspace-a", created.ID)
+	identityUser, found, err := identityStore.GetIdentityUser(ctx, "tenant-a", created.ID)
 	if err != nil || !found || identityUser.WorkerNo != "E-1" || identityUser.OrgID != "" {
 		t.Fatalf("identity user=%+v found=%v err=%v", identityUser, found, err)
 	}
@@ -59,7 +59,7 @@ func TestSCIMUserAndGroupLifecycleUsesIdentityAndDirectoryFacts(t *testing.T) {
 	if patched.Active == nil || *patched.Active || patched.Meta.Version == created.Meta.Version {
 		t.Fatalf("patched user=%+v", patched)
 	}
-	identityUser, found, err = identityStore.GetIdentityUser(ctx, "workspace-a", created.ID)
+	identityUser, found, err = identityStore.GetIdentityUser(ctx, "tenant-a", created.ID)
 	if err != nil || !found || identityUser.Status != identitymodel.IdentityStatusDisabled {
 		t.Fatalf("disabled identity user=%+v found=%v err=%v", identityUser, found, err)
 	}
@@ -70,12 +70,12 @@ func TestSCIMUserAndGroupLifecycleUsesIdentityAndDirectoryFacts(t *testing.T) {
 	if _, err := service.GetUser(ctx, created.ID); err == nil {
 		t.Fatal("deleted SCIM resource remains readable")
 	}
-	directoryGroup, found, err := repository.GetGroup(ctx, "workspace-a", group.ID)
+	directoryGroup, found, err := repository.GetGroup(ctx, "tenant-a", group.ID)
 	if err != nil || !found || directoryGroup.Version != 2 || len(directoryGroup.MemberIDs) != 0 {
 		t.Fatalf("directory group after user delete=%+v found=%v err=%v", directoryGroup, found, err)
 	}
 	var refreshTokens int
-	if err := databaseStore.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM _identity_auth_refresh_tokens WHERE workspace_id=? AND user_id=? AND revoked_at=0`, "workspace-a", created.ID).Scan(&refreshTokens); err != nil || refreshTokens != 0 {
+	if err := databaseStore.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM _identity_auth_refresh_tokens WHERE tenant_id=? AND user_id=? AND revoked_at=0`, "tenant-a", created.ID).Scan(&refreshTokens); err != nil || refreshTokens != 0 {
 		t.Fatalf("active refresh tokens=%d err=%v", refreshTokens, err)
 	}
 	restored, err := service.CreateUser(ctx, scimmodel.User{Schemas: []string{scimmodel.SchemaUser}, UserName: "ADA@EXAMPLE.COM", Active: &active, Emails: []scimmodel.MultiValue{{Value: "ada@example.com", Primary: true}}})
@@ -89,7 +89,7 @@ func TestSCIMUserAndGroupLifecycleUsesIdentityAndDirectoryFacts(t *testing.T) {
 
 func TestSCIMCreateRollsBackIdentityWhenDirectoryWriteFails(t *testing.T) {
 	service, identityStore, _, databaseStore := openSCIMService(t)
-	ctx := requestcontext.WithWorkspaceID(t.Context(), "workspace-a")
+	ctx := requestcontext.WithTenantID(t.Context(), "tenant-a")
 	if _, err := databaseStore.DB().ExecContext(ctx, `CREATE TRIGGER fail_scim_user_create BEFORE INSERT ON _identity_scim_users BEGIN SELECT RAISE(ABORT,'injected SCIM failure'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestSCIMCreateRollsBackIdentityWhenDirectoryWriteFails(t *testing.T) {
 	if err == nil || errors.As(err, &scimErr) {
 		t.Fatalf("create error=%v", err)
 	}
-	users, err := identityStore.ListIdentityUsers(ctx, "workspace-a")
+	users, err := identityStore.ListIdentityUsers(ctx, "tenant-a")
 	if err != nil {
 		t.Fatal(err)
 	}

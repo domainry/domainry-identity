@@ -28,7 +28,7 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", ".."))
 	cfg := config.FromEnv()
 	cfg.Environment, cfg.DatabaseDriver, cfg.DBPath = "development", "sqlite", filepath.Join(t.TempDir(), "identity.db")
-	cfg.IdentityWorkspaceID, cfg.AuthAudience = "workspace-primary", "runtime-app"
+	cfg.IdentityTenantID, cfg.AuthAudience = "tenant-primary", "runtime-app"
 	cfg.AuthJWTSecret, cfg.AuthDefaultPassword = "login-audit-signing-secret", "AdminPassword1!"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	store, err := database.OpenContext(t.Context(), cfg)
@@ -38,12 +38,12 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 	if err := store.EnsureSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	core, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{WorkspaceID: cfg.IdentityWorkspaceID}))
+	core, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{TenantID: cfg.IdentityTenantID}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.CloseContext(t.Context()) })
-	application := identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
+	application := identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
 	if _, err := core.Binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 		t.Fatal(err)
 	}
@@ -51,21 +51,21 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 	failedCtx := requestcontext.WithRequestID(t.Context(), "login-failed-request")
 	for attempt := 0; attempt < 2; attempt++ {
 		if _, err := core.Binding.Authentication().LoginWithPassword(failedCtx, identitysdk.PasswordLoginRequest{
-			WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: "WrongPassword1!",
+			TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: "WrongPassword1!",
 		}); err == nil {
 			t.Fatal("wrong password accepted")
 		}
 	}
 	successCtx := requestcontext.WithRequestID(t.Context(), "login-success-request")
 	if _, err := core.Binding.Authentication().LoginWithPassword(successCtx, identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: cfg.AuthDefaultPassword,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: cfg.AuthDefaultPassword,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	assertEvent := func(requestID, eventName string) auditcontract.Event {
 		t.Helper()
-		events, err := core.AuditBinding.Reader().List(t.Context(), cfg.IdentityWorkspaceID, auditcontract.Query{RequestID: requestID, Limit: 10})
+		events, err := core.AuditBinding.Reader().List(t.Context(), cfg.IdentityTenantID, auditcontract.Query{RequestID: requestID, Limit: 10})
 		if err != nil || len(events) != 1 {
 			t.Fatalf("request=%s events=%#v err=%v", requestID, events, err)
 		}
@@ -88,35 +88,35 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 	}
 
 	const changedPassword = "ChangedAdminPassword2!"
-	if err := core.Auth.ChangePassword(t.Context(), cfg.IdentityWorkspaceID, succeeded.ActorID, cfg.AuthDefaultPassword, changedPassword); err != nil {
+	if err := core.Auth.ChangePassword(t.Context(), cfg.IdentityTenantID, succeeded.ActorID, cfg.AuthDefaultPassword, changedPassword); err != nil {
 		t.Fatal(err)
 	}
-	enrollment, err := core.Auth.ManageTOTP(t.Context(), cfg.IdentityWorkspaceID, succeeded.ActorID, authmodel.TOTPRequest{Operation: "enroll", CurrentPassword: changedPassword})
+	enrollment, err := core.Auth.ManageTOTP(t.Context(), cfg.IdentityTenantID, succeeded.ActorID, authmodel.TOTPRequest{Operation: "enroll", CurrentPassword: changedPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
 	step := time.Now().Unix() / 30
-	if _, err := core.Auth.ManageTOTP(t.Context(), cfg.IdentityWorkspaceID, succeeded.ActorID, authmodel.TOTPRequest{Operation: "confirm", State: enrollment.State, Code: coreTestAuthenticatorCode(t, enrollment.SetupKey, step-1)}); err != nil {
+	if _, err := core.Auth.ManageTOTP(t.Context(), cfg.IdentityTenantID, succeeded.ActorID, authmodel.TOTPRequest{Operation: "confirm", State: enrollment.State, Code: coreTestAuthenticatorCode(t, enrollment.SetupKey, step-1)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.AuthStore.UpsertIdentityMFAFactor(t.Context(), cfg.IdentityWorkspaceID, identitymodel.IdentityMFAFactor{MFAFactorID: "login-policy", UserID: succeeded.ActorID, Type: "otp", Provider: "sms", Status: "active", VerifiedAt: time.Now().UTC().Format(time.RFC3339)}); err != nil {
+	if err := core.AuthStore.UpsertIdentityMFAFactor(t.Context(), cfg.IdentityTenantID, identitymodel.IdentityMFAFactor{MFAFactorID: "login-policy", UserID: succeeded.ActorID, Type: "otp", Provider: "sms", Status: "active", VerifiedAt: time.Now().UTC().Format(time.RFC3339)}); err != nil {
 		t.Fatal(err)
 	}
 	core.ProviderConfiguration.AddConfig(authmodel.AuthProviderConfig{Key: "sms", Type: "otp", Enabled: true, AllowedPurposes: []string{authmodel.AuthChallengePurposeLoginMFA}})
 	challengeCtx := requestcontext.WithRequestID(t.Context(), "login-challenge-request")
 	challenge, err := core.Binding.(identitysdk.ChallengeAuthenticationBinding).ChallengeAuthentication().LoginWithPasswordOutcome(challengeCtx, identitysdk.PasswordLoginRequest{
-		WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: changedPassword,
+		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: changedPassword,
 	})
 	if err != nil || challenge.Status != identitysdk.AuthenticationStatusChallengeRequired || challenge.Session != nil || challenge.Challenge == nil {
 		t.Fatalf("challenge=%#v err=%v", challenge, err)
 	}
-	challengeEvents, err := core.AuditBinding.Reader().List(t.Context(), cfg.IdentityWorkspaceID, auditcontract.Query{RequestID: "login-challenge-request", Limit: 10})
+	challengeEvents, err := core.AuditBinding.Reader().List(t.Context(), cfg.IdentityTenantID, auditcontract.Query{RequestID: "login-challenge-request", Limit: 10})
 	if err != nil || len(challengeEvents) != 0 {
 		t.Fatalf("challenge was audited as terminal login: events=%#v err=%v", challengeEvents, err)
 	}
 	failedOTPContext := requestcontext.WithRequestID(t.Context(), "login-otp-failed-request")
 	if _, err := core.Binding.(identitysdk.ChallengeAuthenticationBinding).ChallengeAuthentication().VerifyOTPOutcome(failedOTPContext, identitysdk.VerifyOTPRequest{
-		WorkspaceID: application.WorkspaceID, Provider: challenge.Challenge.Provider, State: challenge.Challenge.State, Code: "000000",
+		TenantID: application.TenantID, Provider: challenge.Challenge.Provider, State: challenge.Challenge.State, Code: "000000",
 	}); err == nil {
 		t.Fatal("invalid OTP accepted")
 	}
@@ -126,7 +126,7 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 	}
 	otpContext := requestcontext.WithRequestID(t.Context(), "login-otp-success-request")
 	otp, err := core.Binding.(identitysdk.ChallengeAuthenticationBinding).ChallengeAuthentication().VerifyOTPOutcome(otpContext, identitysdk.VerifyOTPRequest{
-		WorkspaceID: application.WorkspaceID, Provider: challenge.Challenge.Provider, State: challenge.Challenge.State, Code: coreTestAuthenticatorCode(t, enrollment.SetupKey, step),
+		TenantID: application.TenantID, Provider: challenge.Challenge.Provider, State: challenge.Challenge.State, Code: coreTestAuthenticatorCode(t, enrollment.SetupKey, step),
 	})
 	if err != nil || otp.Session == nil {
 		t.Fatalf("OTP outcome=%#v err=%v", otp, err)
@@ -162,7 +162,7 @@ func TestBindingRuntimeAssemblyReturnsDirectSDKBinding(t *testing.T) {
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	store, err := database.OpenContext(t.Context(), cfg)
 	if err != nil {
@@ -171,7 +171,7 @@ func TestBindingRuntimeAssemblyReturnsDirectSDKBinding(t *testing.T) {
 	if err := store.EnsureSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	assembled, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{WorkspaceID: cfg.IdentityWorkspaceID}))
+	assembled, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{TenantID: cfg.IdentityTenantID}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestAssemblySeparatesApplicationRegistrationFromPermissionReconcile(t *test
 	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", ".."))
 	cfg := config.FromEnv()
 	cfg.Environment, cfg.DatabaseDriver, cfg.DBPath = "development", "sqlite", filepath.Join(t.TempDir(), "identity.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	store, err := database.OpenContext(t.Context(), cfg)
 	if err != nil {
@@ -195,13 +195,13 @@ func TestAssemblySeparatesApplicationRegistrationFromPermissionReconcile(t *test
 	if err := store.EnsureSchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	core, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{WorkspaceID: cfg.IdentityWorkspaceID}))
+	core, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{TenantID: cfg.IdentityTenantID}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.CloseContext(t.Context()) })
 
-	application := identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: "gym"}
+	application := identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: "gym"}
 	if _, err := core.Binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application, RedirectURLs: []string{"https://gym.example.test/callback"}}); err != nil {
 		t.Fatalf("register application: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestColdStartLoadsPublishedRoleDefinitions(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "identity.db")
 	cfg := config.FromEnv()
 	cfg.Environment, cfg.DatabaseDriver, cfg.DBPath = "development", "sqlite", dbPath
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 
 	open := func() *Core {
@@ -250,7 +250,7 @@ func TestColdStartLoadsPublishedRoleDefinitions(t *testing.T) {
 		if err := store.EnsureSchema(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		core, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{WorkspaceID: cfg.IdentityWorkspaceID}))
+		core, err := New(t.Context(), cfg, store, testAssemblyOptions(Options{TenantID: cfg.IdentityTenantID}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +262,7 @@ func TestColdStartLoadsPublishedRoleDefinitions(t *testing.T) {
 	_, err := first.MetadataStore.ApplyDefinitionMutations(t.Context(), identitymodel.NewSystemScope(identitymodel.SystemScopeInstallation, "test published role"), []metadatamodel.MetadataDefinitionMutation{{
 		Operation: "create", ResourceType: "role", ResourceKey: "member",
 		Request: metadatamodel.MetadataDefinitionUpsertRequest{ExpectedSchemaHash: &empty, Payload: payload},
-	}}, nil, &metadatamodel.MetadataDefinitionPublication{WorkspaceID: cfg.IdentityWorkspaceID})
+	}}, nil, &metadatamodel.MetadataDefinitionPublication{TenantID: cfg.IdentityTenantID})
 	if err != nil {
 		t.Fatal(err)
 	}

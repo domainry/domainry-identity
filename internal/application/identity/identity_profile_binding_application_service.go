@@ -110,7 +110,7 @@ func (s *IdentityProfileBindingApplicationService) Execute(ctx context.Context, 
 		return identitymodel.IdentityProfileBindingReceipt{}, err
 	}
 	if _, err := identitymodel.CommandScopeForPrincipal(principal); err != nil {
-		return identitymodel.IdentityProfileBindingReceipt{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+		return identitymodel.IdentityProfileBindingReceipt{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	operation := identitymodel.IdentityProfileBindingOperation(strings.TrimSpace(request.Operation))
 	if !identityProfileBindingOperationAllowed(operation) {
@@ -156,7 +156,7 @@ func (s *IdentityProfileBindingApplicationService) Execute(ctx context.Context, 
 			if s.dependencies.SessionRevoker == nil {
 				return identitymodel.IdentityProfileBindingReceipt{}, profileBindingError(apperror.KindInternal, "backend.identity.profile_rebind_session_revocation_unavailable")
 			}
-			if err := s.dependencies.SessionRevoker.RevokeIdentityProfileSessions(ctx, principal.WorkspaceID, currentUserID, "identity_profile_rebind"); err != nil {
+			if err := s.dependencies.SessionRevoker.RevokeIdentityProfileSessions(ctx, principal.TenantID, currentUserID, "identity_profile_rebind"); err != nil {
 				return identitymodel.IdentityProfileBindingReceipt{}, err
 			}
 		}
@@ -176,7 +176,7 @@ func (s *IdentityProfileBindingApplicationService) replayProbe(ctx context.Conte
 		return identitymodel.IdentityProfileBindingMutation{}, false, nil
 	}
 	mutation := identitymodel.IdentityProfileBindingMutation{
-		WorkspaceID: principal.WorkspaceID, BindingKey: bindingKey, ObjectKey: objectKey, ProfileID: profileID,
+		TenantID: principal.TenantID, BindingKey: bindingKey, ObjectKey: objectKey, ProfileID: profileID,
 		IdentityField: extension.IdentityRelationField, Operation: operation,
 		IdentityUserID: profileBindingRequestedTarget(request, operation, principal.UserID), InvitationChannel: strings.TrimSpace(request.InvitationChannel),
 		ClaimProofType: strings.TrimSpace(request.ClaimProofType), Reason: strings.TrimSpace(request.Reason), ApprovalID: strings.TrimSpace(request.ApprovalID),
@@ -213,7 +213,7 @@ func (s *IdentityProfileBindingApplicationService) prepareMutation(ctx context.C
 		return identitymodel.IdentityProfileBindingMutation{}, "", err
 	}
 	if _, err := identitymodel.CommandScopeForPrincipal(principal); err != nil {
-		return identitymodel.IdentityProfileBindingMutation{}, "", &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+		return identitymodel.IdentityProfileBindingMutation{}, "", &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	operation := identitymodel.IdentityProfileBindingOperation(strings.TrimSpace(request.Operation))
 	if !identityProfileBindingOperationAllowed(operation) {
@@ -238,7 +238,7 @@ func (s *IdentityProfileBindingApplicationService) prepareMutation(ctx context.C
 		return identitymodel.IdentityProfileBindingMutation{}, "", profileBindingError(apperror.KindInternal, "backend.identity.profile_binding_unavailable")
 	}
 	mutation := identitymodel.IdentityProfileBindingMutation{
-		WorkspaceID: principal.WorkspaceID, BindingKey: request.BindingKey, ObjectKey: request.ObjectKey, ProfileID: request.ProfileID,
+		TenantID: principal.TenantID, BindingKey: request.BindingKey, ObjectKey: request.ObjectKey, ProfileID: request.ProfileID,
 		IdentityField: extension.IdentityRelationField, Operation: operation, IdentityUserID: profileBindingRequestedTarget(request, operation, principal.UserID),
 		InvitationChannel: strings.TrimSpace(request.InvitationChannel), ClaimProofType: strings.TrimSpace(request.ClaimProofType),
 		Reason: strings.TrimSpace(request.Reason), ExpectedVersion: request.ExpectedVersion, IdempotencyKey: request.IdempotencyKey, ActorID: principal.UserID, CausationID: principal.CausationID,
@@ -254,7 +254,7 @@ func (s *IdentityProfileBindingApplicationService) prepareMutation(ctx context.C
 	if s.dependencies.Records == nil {
 		return identitymodel.IdentityProfileBindingMutation{}, "", profileBindingError(apperror.KindInternal, "backend.identity.profile_binding_unavailable")
 	}
-	record, recordFound, err := s.dependencies.Records.GetIdentityProfileBindingRecord(ctx, principal.WorkspaceID, object, request.ProfileID)
+	record, recordFound, err := s.dependencies.Records.GetIdentityProfileBindingRecord(ctx, principal.TenantID, object, request.ProfileID)
 	if err != nil {
 		return identitymodel.IdentityProfileBindingMutation{}, "", err
 	}
@@ -292,12 +292,12 @@ func profileBindingRequestedTarget(request IdentityProfileBindingCommandRequest,
 
 func (s *IdentityProfileBindingApplicationService) Get(ctx context.Context, objectKey, profileID string, principal identitymodel.Principal) (identitymodel.IdentityProfileBinding, bool, error) {
 	if _, err := identitymodel.QueryScopeForPrincipal(principal); err != nil {
-		return identitymodel.IdentityProfileBinding{}, false, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+		return identitymodel.IdentityProfileBinding{}, false, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	if s.dependencies.Repository == nil {
 		return identitymodel.IdentityProfileBinding{}, false, profileBindingError(apperror.KindInternal, "backend.identity.profile_binding_unavailable")
 	}
-	binding, found, err := s.dependencies.Repository.GetIdentityProfileBinding(ctx, principal.WorkspaceID, strings.TrimSpace(objectKey), strings.TrimSpace(profileID))
+	binding, found, err := s.dependencies.Repository.GetIdentityProfileBinding(ctx, principal.TenantID, strings.TrimSpace(objectKey), strings.TrimSpace(profileID))
 	if err != nil || !found {
 		return binding, found, err
 	}
@@ -312,11 +312,11 @@ func (s *IdentityProfileBindingApplicationService) Get(ctx context.Context, obje
 // already have authorized either the profile-binding command or the composed
 // HandlerDelivery operation; it deliberately avoids requiring the separate
 // UI/read permission during one atomic command.
-func (s *IdentityProfileBindingApplicationService) CurrentBinding(ctx context.Context, workspaceID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
+func (s *IdentityProfileBindingApplicationService) CurrentBinding(ctx context.Context, tenantID, objectKey, profileID string) (identitymodel.IdentityProfileBinding, bool, error) {
 	if s == nil || s.dependencies.Repository == nil {
 		return identitymodel.IdentityProfileBinding{}, false, profileBindingError(apperror.KindInternal, "backend.identity.profile_binding_unavailable")
 	}
-	return s.dependencies.Repository.GetIdentityProfileBinding(ctx, strings.TrimSpace(workspaceID), strings.TrimSpace(objectKey), strings.TrimSpace(profileID))
+	return s.dependencies.Repository.GetIdentityProfileBinding(ctx, strings.TrimSpace(tenantID), strings.TrimSpace(objectKey), strings.TrimSpace(profileID))
 }
 
 func (s *IdentityProfileBindingApplicationService) validateProfileBindingCommand(ctx context.Context, request IdentityProfileBindingCommandRequest, operation identitymodel.IdentityProfileBindingOperation, extension identitymodel.IdentityProfileExtension, record map[string]any, principal identitymodel.Principal) (string, error) {
@@ -339,7 +339,7 @@ func (s *IdentityProfileBindingApplicationService) validateProfileBindingCommand
 		if currentUserID != "" || !extension.BindingLifecycle.AllowUnbound {
 			return "", profileBindingError(apperror.KindConflict, "backend.identity.profile_already_bound")
 		}
-		if err := s.verifyProfileClaim(ctx, extension, record, principal.WorkspaceID, principal.UserID, strings.TrimSpace(request.ClaimProofType), strings.TrimSpace(request.ClaimProofValue)); err != nil {
+		if err := s.verifyProfileClaim(ctx, extension, record, principal.TenantID, principal.UserID, strings.TrimSpace(request.ClaimProofType), strings.TrimSpace(request.ClaimProofValue)); err != nil {
 			return "", err
 		}
 		return principal.UserID, nil
@@ -364,7 +364,7 @@ func (s *IdentityProfileBindingApplicationService) validateProfileBindingCommand
 			if approvalID == "" || s.dependencies.RebindApprovals == nil {
 				return "", profileBindingError(apperror.KindForbidden, "backend.identity.profile_rebind_approval_required")
 			}
-			approved, approvalErr := s.dependencies.RebindApprovals.VerifyIdentityProfileRebindApproval(ctx, principal.WorkspaceID, approvalID, request.ObjectKey, request.ProfileID, currentUserID, targetUserID)
+			approved, approvalErr := s.dependencies.RebindApprovals.VerifyIdentityProfileRebindApproval(ctx, principal.TenantID, approvalID, request.ObjectKey, request.ProfileID, currentUserID, targetUserID)
 			if approvalErr != nil {
 				return "", approvalErr
 			}
@@ -434,7 +434,7 @@ func (s *IdentityProfileBindingApplicationService) validateTargetIdentityForDeli
 	return user.UserID, nil
 }
 
-func (s *IdentityProfileBindingApplicationService) verifyProfileClaim(ctx context.Context, extension identitymodel.IdentityProfileExtension, record map[string]any, workspaceID, userID, proofType, proofValue string) error {
+func (s *IdentityProfileBindingApplicationService) verifyProfileClaim(ctx context.Context, extension identitymodel.IdentityProfileExtension, record map[string]any, tenantID, userID, proofType, proofValue string) error {
 	var proof identitymodel.IdentityProfileClaimProof
 	for _, candidate := range extension.BindingLifecycle.ClaimProofs {
 		if strings.TrimSpace(candidate.Type) == proofType {
@@ -469,7 +469,7 @@ func (s *IdentityProfileBindingApplicationService) verifyProfileClaim(ctx contex
 		if s.dependencies.ExternalClaims == nil {
 			return profileBindingError(apperror.KindForbidden, "backend.identity.profile_claim_proof_invalid")
 		}
-		verified, verifyErr := s.dependencies.ExternalClaims.IdentityUserHasExternalSubject(ctx, workspaceID, userID, proofType, proofValue)
+		verified, verifyErr := s.dependencies.ExternalClaims.IdentityUserHasExternalSubject(ctx, tenantID, userID, proofType, proofValue)
 		if verifyErr != nil {
 			return verifyErr
 		}

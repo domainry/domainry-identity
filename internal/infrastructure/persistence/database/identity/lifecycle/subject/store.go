@@ -39,11 +39,11 @@ func (s *Store) SubjectLifecyclePersistenceBound() bool {
 	return s.store.SubjectLifecyclePersistenceBound()
 }
 
-func (s *Store) ResolveSubject(ctx context.Context, workspaceID, subjectType, subjectID string) (string, error) {
+func (s *Store) ResolveSubject(ctx context.Context, tenantID, subjectType, subjectID string) (string, error) {
 	if subjectType != "user" {
 		return "", fmt.Errorf("unsupported subject type %s", subjectType)
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_users", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
 		Columns("user_id").Where(query.Or(query.Equal("user_id", subjectID), query.Equal("email", subjectID))).Build()
 	if err != nil {
 		return "", fmt.Errorf("build identity subject resolution query: %w", err)
@@ -57,11 +57,11 @@ func (s *Store) ResolveSubject(ctx context.Context, workspaceID, subjectType, su
 	return userID, nil
 }
 
-func (s *Store) PreviewSubject(ctx context.Context, workspaceID, userID string) (json.RawMessage, error) {
+func (s *Store) PreviewSubject(ctx context.Context, tenantID, userID string) (json.RawMessage, error) {
 	counts := map[string]int64{}
 	for name, table := range map[string]string{"users": "_identity_users", "credentials": "_identity_credentials", "external_accounts": "_identity_external_accounts", "mfa_factors": "_identity_mfa_factors", "refresh_tokens": "_identity_auth_refresh_tokens", "role_assignments": "_identity_user_role_assignments", "scim_resources": "_identity_scim_users", "scim_group_memberships": "_identity_scim_group_members"} {
 		column := "user_id"
-		statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), table, workspaceID).
+		statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), table, tenantID).
 			Projections(query.Project(query.CountAll())).Where(query.Equal(column, userID)).Build()
 		if err != nil {
 			return nil, fmt.Errorf("build identity subject preview query: %w", err)
@@ -76,12 +76,12 @@ func (s *Store) PreviewSubject(ctx context.Context, workspaceID, userID string) 
 	return raw, nil
 }
 
-func (s *Store) ExportSubject(ctx context.Context, workspaceID, userID string) (json.RawMessage, error) {
+func (s *Store) ExportSubject(ctx context.Context, tenantID, userID string) (json.RawMessage, error) {
 	stringColumns := []string{"user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status"}
 	projections := coalescedIdentityProjections(stringColumns...)
 	projections = append(projections, query.Project(query.Column("version")))
 	projections = append(projections, query.Project(query.Column("created_at")), query.Project(query.Column("updated_at")))
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_users", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
 		Projections(projections...).Where(query.Equal("user_id", userID)).Build()
 	if err != nil {
 		return nil, fmt.Errorf("build identity subject export query: %w", err)
@@ -102,12 +102,12 @@ func (s *Store) ExportSubject(ctx context.Context, workspaceID, userID string) (
 		"worker_no": values[18], "worker_type": values[19], "work_status": values[20],
 		"start_date": values[21], "end_date": values[22], "status": values[23], "version": version, "created_at": createdAt, "updated_at": updatedAt,
 	}
-	preview, err := s.PreviewSubject(ctx, workspaceID, userID)
+	preview, err := s.PreviewSubject(ctx, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
 	payload["related_counts"] = json.RawMessage(preview)
-	relationships, err := s.exportSubjectRelationships(ctx, workspaceID, userID)
+	relationships, err := s.exportSubjectRelationships(ctx, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -118,20 +118,20 @@ func (s *Store) ExportSubject(ctx context.Context, workspaceID, userID string) (
 	return raw, nil
 }
 
-func (s *Store) exportSubjectRelationships(ctx context.Context, workspaceID, userID string) (map[string]any, error) {
+func (s *Store) exportSubjectRelationships(ctx context.Context, tenantID, userID string) (map[string]any, error) {
 	definitions := []struct {
 		key     string
 		columns []string
 		builder *query.SelectBuilder
 	}{
 		{"role_assignments", []string{"role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason"},
-			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_user_role_assignments", workspaceID, []string{"role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason"}).Where(query.Equal("user_id", userID)).OrderBy(query.Ascending("role_id"))},
+			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_user_role_assignments", tenantID, []string{"role_id", "binding_key", "profile_id", "source", "status", "valid_from", "valid_until", "granted_by", "grant_reason", "revoked_by", "revoked_at", "revoke_reason"}).Where(query.Equal("user_id", userID)).OrderBy(query.Ascending("role_id"))},
 		{"profile_relations", []string{"binding_key", "object_key", "profile_id", "status", "invitation_channel", "claim_proof_type"},
-			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_profile_bindings", workspaceID, []string{"binding_key", "object_key", "profile_id", "status", "invitation_channel", "claim_proof_type"}).Where(query.Equal("identity_user_id", userID)).OrderBy(query.Ascending("binding_key"), query.Ascending("object_key"), query.Ascending("profile_id"))},
+			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_profile_bindings", tenantID, []string{"binding_key", "object_key", "profile_id", "status", "invitation_channel", "claim_proof_type"}).Where(query.Equal("identity_user_id", userID)).OrderBy(query.Ascending("binding_key"), query.Ascending("object_key"), query.Ascending("profile_id"))},
 		{"scim_resources", []string{"external_id", "user_name", "department"},
-			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_scim_users", workspaceID, []string{"external_id", "user_name", "department"}).Where(query.Equal("user_id", userID)).OrderBy(query.Ascending("id"))},
+			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_scim_users", tenantID, []string{"external_id", "user_name", "department"}).Where(query.Equal("user_id", userID)).OrderBy(query.Ascending("id"))},
 		{"scim_group_memberships", []string{"group_id"},
-			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_scim_group_members", workspaceID, []string{"group_id"}).Where(query.Equal("user_id", userID)).OrderBy(query.Ascending("group_id"))},
+			identityRelationshipSelect(s.store.SQLRenderer(), "_identity_scim_group_members", tenantID, []string{"group_id"}).Where(query.Equal("user_id", userID)).OrderBy(query.Ascending("group_id"))},
 	}
 	result := make(map[string]any, len(definitions))
 	for _, definition := range definitions {
@@ -170,12 +170,12 @@ func (s *Store) exportSubjectRelationships(ctx context.Context, workspaceID, use
 	return result, nil
 }
 
-func (s *Store) ExportRelationships(ctx context.Context, workspaceID, userID string) (map[string]any, error) {
-	return s.exportSubjectRelationships(ctx, workspaceID, userID)
+func (s *Store) ExportRelationships(ctx context.Context, tenantID, userID string) (map[string]any, error) {
+	return s.exportSubjectRelationships(ctx, tenantID, userID)
 }
 
-func identityRelationshipSelect(renderer ormdialect.Renderer, table, workspaceID string, columns []string) *query.SelectBuilder {
-	return query.NewWorkspaceSelectBuilder(renderer, table, workspaceID).Projections(coalescedIdentityProjections(columns...)...)
+func identityRelationshipSelect(renderer ormdialect.Renderer, table, tenantID string, columns []string) *query.SelectBuilder {
+	return query.NewTenantSelectBuilder(renderer, table, tenantID).Projections(coalescedIdentityProjections(columns...)...)
 }
 
 func coalescedIdentityProjections(columns ...string) []query.Projection {

@@ -7,7 +7,7 @@ type AuthClaims struct {
 	Audience string `json:"aud"`
 	Subject  string `json:"sub"`
 
-	WorkspaceID           string             `json:"workspace_id"`
+	TenantID              string             `json:"tenant_id"`
 	SessionID             string             `json:"sid"`
 	AuthorizationRevision string             `json:"authz_revision"`
 	AuthenticationTime    int64              `json:"auth_time,omitempty"`
@@ -48,7 +48,7 @@ type AuthRole struct {
 }
 
 type AuthProviderChallenge struct {
-	WorkspaceID           string   `json:"workspace_id"`
+	TenantID              string   `json:"tenant_id"`
 	ApplicationKey        string   `json:"application_key,omitempty"`
 	Provider              string   `json:"provider"`
 	Type                  string   `json:"type,omitempty"`
@@ -75,11 +75,11 @@ type AuthProviderChallenge struct {
 }
 
 type AuthActionAssuranceReceipt struct {
-	Token       string   `json:"token"`
-	WorkspaceID string   `json:"workspace_id"`
-	UserID      string   `json:"user_id"`
-	Methods     []string `json:"methods"`
-	ExpiresAt   string   `json:"expires_at"`
+	Token     string   `json:"token"`
+	TenantID  string   `json:"tenant_id"`
+	UserID    string   `json:"user_id"`
+	Methods   []string `json:"methods"`
+	ExpiresAt string   `json:"expires_at"`
 }
 
 const (
@@ -96,7 +96,7 @@ const (
 
 type AuthAuthorizationCode struct {
 	Code                string      `json:"-"`
-	WorkspaceID         string      `json:"workspace_id"`
+	TenantID            string      `json:"tenant_id"`
 	ApplicationKey      string      `json:"application_key"`
 	Session             AuthSession `json:"session"`
 	RedirectURL         string      `json:"redirect_url"`

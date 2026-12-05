@@ -67,18 +67,18 @@ type AuthLoginTransactionRepository interface {
 	ConsumeAuthLoginTransaction(context.Context, string, string, string, time.Time) (authmodel.AuthProviderChallenge, bool, error)
 }
 
-// AuthExternalAccountWorkspaceRepository resolves a verified provider subject
-// to the one Workspace that owns its linked Identity user. Authentication must
+// AuthExternalAccountTenantRepository resolves a verified provider subject
+// to the one Tenant that owns its linked Identity user. Authentication must
 // fail closed when no link exists or persisted data is ambiguous.
-type AuthExternalAccountWorkspaceRepository interface {
-	GlobalExternalAccountWorkspace(context.Context, string, string) (string, bool, error)
+type AuthExternalAccountTenantRepository interface {
+	GlobalExternalAccountTenant(context.Context, string, string) (string, bool, error)
 }
 
-// AuthLoginWorkspaceRepository resolves a globally unique login name to the
-// one Workspace that owns its pre-provisioned Identity user. Federated login
+// AuthLoginTenantRepository resolves a globally unique login name to the
+// one Tenant that owns its pre-provisioned Identity user. Federated login
 // uses this only after a trusted provider has returned a verified identity.
-type AuthLoginWorkspaceRepository interface {
-	GlobalLoginWorkspace(context.Context, string) (string, bool, error)
+type AuthLoginTenantRepository interface {
+	GlobalLoginTenant(context.Context, string) (string, bool, error)
 }
 
 // AuthOTPTransactionRepository owns both delivery throttling and verification
@@ -107,10 +107,10 @@ type AuthAuthorizationCodeRepository interface {
 	ConsumeAuthAuthorizationCode(context.Context, string, string, string, string, string, time.Time) (authmodel.AuthSession, bool, error)
 }
 
-// AuthAuthorizationCodeWorkspaceRepository restores server-owned Workspace
+// AuthAuthorizationCodeTenantRepository restores server-owned Tenant
 // scope from an opaque authorization code before its atomic scoped consume.
-type AuthAuthorizationCodeWorkspaceRepository interface {
-	AuthorizationCodeWorkspace(context.Context, string, string, string, time.Time) (string, bool, error)
+type AuthAuthorizationCodeTenantRepository interface {
+	AuthorizationCodeTenant(context.Context, string, string, string, time.Time) (string, bool, error)
 }
 
 type AuthApplicationRepository interface {
@@ -138,7 +138,7 @@ type AuthUserProjectionSecurityRepository interface {
 // These target-user authorization boundaries keep each security capability
 // independently adaptable. Implementations resolve persisted Identity users
 // inside the supplied scope; mutations perform their candidate lookup and
-// final workspace-scoped DML in one transaction and repeat the same scope on
+// final tenant-scoped DML in one transaction and repeat the same scope on
 // the final write.
 type AuthUserDataScopeRepository interface {
 	IdentityUserExistsWithinDataScope(context.Context, string, string, identitymodel.IdentityDataScopeFilter) (bool, error)

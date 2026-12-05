@@ -31,14 +31,14 @@ func TestRetireRemovedPlatformIdentityMenusDeletesLegacyTree(t *testing.T) {
 		{MenuID: "legacy_child", SourceOwner: IdentityBuiltinAuthorizationOwner, Key: "legacy_child", Label: "Legacy child", ParentID: "org_permissions", Status: identitymodel.IdentityStatusActive},
 		{MenuID: "org_roles", SourceOwner: IdentityBuiltinAuthorizationOwner, Key: "org_roles", Label: "Roles", Status: identitymodel.IdentityStatusActive},
 	} {
-		if err := identityStore.UpsertIdentityMenu(t.Context(), "workspace-primary", menu); err != nil {
+		if err := identityStore.UpsertIdentityMenu(t.Context(), "tenant-primary", menu); err != nil {
 			t.Fatalf("seed menu %s: %v", menu.MenuID, err)
 		}
 	}
-	if err := retireRemovedPlatformIdentityMenus(requestcontext.WithWorkspaceID(t.Context(), "workspace-primary"), identityStore); err != nil {
+	if err := retireRemovedPlatformIdentityMenus(requestcontext.WithTenantID(t.Context(), "tenant-primary"), identityStore); err != nil {
 		t.Fatalf("retire removed platform menu: %v", err)
 	}
-	menus, err := identityStore.ListIdentityMenus(t.Context(), "workspace-primary")
+	menus, err := identityStore.ListIdentityMenus(t.Context(), "tenant-primary")
 	if err != nil {
 		t.Fatalf("list menus: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestRetireRemovedPlatformIdentityMenusDeletesLegacyTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload identity store: %v", err)
 	}
-	menus, err = reloaded.ListIdentityMenus(t.Context(), "workspace-primary")
+	menus, err = reloaded.ListIdentityMenus(t.Context(), "tenant-primary")
 	if err != nil {
 		t.Fatalf("list reloaded menus: %v", err)
 	}

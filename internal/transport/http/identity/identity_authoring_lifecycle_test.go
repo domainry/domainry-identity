@@ -24,13 +24,13 @@ func (r *identityAuthoringAuditRepository) InsertAuditEvent(_ context.Context, _
 	return nil
 }
 
-func (r *identityAuthoringAuditRepository) ListAuditEvents(_ context.Context, workspaceID string, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
+func (r *identityAuthoringAuditRepository) ListAuditEvents(_ context.Context, tenantID string, query auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
 	items := make([]auditmodel.AuditEvent, 0, len(r.events))
 	for _, event := range r.events {
-		if event.WorkspaceID == workspaceID && event.ObjectKey == query.ObjectKey && event.RecordID == query.RecordID {
+		if event.TenantID == tenantID && event.ObjectKey == query.ObjectKey && event.RecordID == query.RecordID {
 			items = append(items, event)
 		}
 	}
@@ -57,7 +57,7 @@ func TestIdentityAuthoringLifecycleCoversLookupMissesAndFailures(t *testing.T) {
 			}
 			handler, response := newIdentityHTTPHandler(repository)
 			request := httptest.NewRequest(http.MethodGet, "/identity/missing", nil)
-			request = request.WithContext(requestcontext.WithWorkspaceID(request.Context(), "workspace-1"))
+			request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 			request.SetPathValue(test.pathKey, "missing")
 			test.call(handler, httptest.NewRecorder(), request)
 			if response.status != http.StatusNotFound {
@@ -67,7 +67,7 @@ func TestIdentityAuthoringLifecycleCoversLookupMissesAndFailures(t *testing.T) {
 		t.Run(test.name+" failure", func(t *testing.T) {
 			handler, response := newIdentityHTTPHandler(&identityHTTPRepository{err: errIdentityHTTPTest})
 			request := httptest.NewRequest(http.MethodGet, "/identity/failure", nil)
-			request = request.WithContext(requestcontext.WithWorkspaceID(request.Context(), "workspace-1"))
+			request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 			request.SetPathValue(test.pathKey, "missing")
 			test.call(handler, httptest.NewRecorder(), request)
 			if response.status != http.StatusInternalServerError {
@@ -79,7 +79,7 @@ func TestIdentityAuthoringLifecycleCoversLookupMissesAndFailures(t *testing.T) {
 	handler, response := newIdentityHTTPHandler(&identityHTTPRepository{})
 	handler.audit = auditapplication.NewAuditApplicationService(&identityAuthoringAuditRepository{err: errors.New("audit unavailable")})
 	handler.principal = func(*http.Request) identitymodel.Principal {
-		return identitymodel.Principal{Known: true, WorkspaceID: "workspace-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "audit.governance.read")}}
+		return identitymodel.Principal{Known: true, TenantID: "tenant-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "audit.governance.read")}}
 	}
 	request := httptest.NewRequest(http.MethodGet, "/identity/roles/manager/versions", nil)
 	request.SetPathValue("roleID", "manager")
@@ -116,7 +116,7 @@ func TestIdentityAuthoringLifecycleReadsResourcesAndAuditRevisions(t *testing.T)
 	} {
 		response.status, response.value, response.err = 0, nil, nil
 		request := httptest.NewRequest(http.MethodGet, "/identity/resource/"+item.id, nil)
-		request = request.WithContext(requestcontext.WithWorkspaceID(request.Context(), "workspace-1"))
+		request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 		request.SetPathValue(item.pathKey, item.id)
 		recorder := httptest.NewRecorder()
 		item.call(recorder, request)
@@ -129,12 +129,12 @@ func TestIdentityAuthoringLifecycleReadsResourcesAndAuditRevisions(t *testing.T)
 	}
 
 	handler.audit = auditapplication.NewAuditApplicationService(&identityAuthoringAuditRepository{events: []auditmodel.AuditEvent{
-		{AuditEventID: "revision-1", WorkspaceID: "workspace-1", Event: "identity_role_updated", ObjectKey: "identity_role", RecordID: "manager"},
-		{AuditEventID: "ignored-event", WorkspaceID: "workspace-1", Event: "identity_role_permissions_updated", ObjectKey: "identity_role", RecordID: "manager"},
-		{AuditEventID: "ignored-resource", WorkspaceID: "workspace-1", Event: "identity_role_updated", ObjectKey: "identity_role", RecordID: "other"},
+		{AuditEventID: "revision-1", TenantID: "tenant-1", Event: "identity_role_updated", ObjectKey: "identity_role", RecordID: "manager"},
+		{AuditEventID: "ignored-event", TenantID: "tenant-1", Event: "identity_role_permissions_updated", ObjectKey: "identity_role", RecordID: "manager"},
+		{AuditEventID: "ignored-resource", TenantID: "tenant-1", Event: "identity_role_updated", ObjectKey: "identity_role", RecordID: "other"},
 	}})
 	handler.principal = func(*http.Request) identitymodel.Principal {
-		return identitymodel.Principal{Known: true, UserID: "reviewer-1", WorkspaceID: "workspace-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "audit.governance.read")}}
+		return identitymodel.Principal{Known: true, UserID: "reviewer-1", TenantID: "tenant-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "audit.governance.read")}}
 	}
 	request := httptest.NewRequest(http.MethodGet, "/identity/roles/manager/versions", nil)
 	request.SetPathValue("roleID", "manager")
@@ -158,18 +158,18 @@ func TestIdentityAuthoringVersionsEnforceExactTargetDataScope(t *testing.T) {
 	}}
 	handler, response := newIdentityHTTPHandler(repository)
 	handler.audit = auditapplication.NewAuditApplicationService(&identityAuthoringAuditRepository{events: []auditmodel.AuditEvent{
-		{AuditEventID: "self-version", WorkspaceID: "workspace-1", Event: "identity_user_updated", ObjectKey: "identity_user", RecordID: "reviewer-1"},
-		{AuditEventID: "foreign-version", WorkspaceID: "workspace-1", Event: "identity_user_updated", ObjectKey: "identity_user", RecordID: "other-user"},
+		{AuditEventID: "self-version", TenantID: "tenant-1", Event: "identity_user_updated", ObjectKey: "identity_user", RecordID: "reviewer-1"},
+		{AuditEventID: "foreign-version", TenantID: "tenant-1", Event: "identity_user_updated", ObjectKey: "identity_user", RecordID: "other-user"},
 	}})
 	handler.principal = func(*http.Request) identitymodel.Principal {
-		return identitymodel.Principal{Known: true, UserID: "reviewer-1", WorkspaceID: "workspace-1", Role: identitymodel.RoleSchema{Permissions: []identitymodel.RolePermission{
+		return identitymodel.Principal{Known: true, UserID: "reviewer-1", TenantID: "tenant-1", Role: identitymodel.RoleSchema{Permissions: []identitymodel.RolePermission{
 			{PermissionKey: "audit.governance.read", DataScope: identitymodel.IdentityDataScopeAll},
 			{PermissionKey: "identity.users.versions", DataScope: identitymodel.IdentityDataScopeOwner},
 		}}}
 	}
 	versions := handler.identityAuthoringVersions("identity.user", "identity_user", "userID", "identity_user_updated")
 	request := httptest.NewRequest(http.MethodGet, "/identity/users/reviewer-1/versions", nil)
-	request = request.WithContext(requestcontext.WithWorkspaceID(request.Context(), "workspace-1"))
+	request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 	request.SetPathValue("userID", "reviewer-1")
 	versions(httptest.NewRecorder(), request)
 	if response.status != http.StatusOK {
@@ -178,7 +178,7 @@ func TestIdentityAuthoringVersionsEnforceExactTargetDataScope(t *testing.T) {
 
 	response.status, response.value, response.err = 0, nil, nil
 	request = httptest.NewRequest(http.MethodGet, "/identity/users/other-user/versions", nil)
-	request = request.WithContext(requestcontext.WithWorkspaceID(request.Context(), "workspace-1"))
+	request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 	request.SetPathValue("userID", "other-user")
 	versions(httptest.NewRecorder(), request)
 	if response.status != http.StatusNotFound {

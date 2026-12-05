@@ -12,7 +12,7 @@ Module 接入必须把每个可执行入口声明成 source-owned `ActionDefinit
 - 一个可执行入口对应一个稳定 Action key；HTTP URL 只是 binding，不是权限身份。
 - 角色授权 Action 只拥有并校验一个与 Action key、owner 完全相同的 Permission。
 - 不存在 Permission reuse、all/any 权限列表、alias、wildcard grant 或动态 permission resolver。
-- 不存在 workspace-wide 管理员 Permission；管理员角色也必须显式列出每个 module Action 的同 key Permission。
+- 不存在 tenant-wide 管理员 Permission；管理员角色也必须显式列出每个 module Action 的同 key Permission。
 - 非角色策略必须显式声明；没有 Permission 不等于公开。
 - module 只维护一份 Action manifest；route、host gate、OpenAPI、Identity reconcile 和配置投影都从它产生。
 - Action、URL、页面和治理声明不落 Identity DB；Identity 只持久化 current PermissionDefinition 状态。
@@ -131,7 +131,7 @@ build and validate candidate ActionRegistry
   -> group same-key PermissionDefinitions by canonical owner
   -> register target application
   -> reconcile one complete snapshot per owner
-  -> validate receipt workspace/owner/previous hash/new hash/count
+  -> validate receipt tenant/owner/previous hash/new hash/count
   -> atomically publish frozen Registry
   -> mount adapters and report ready
 ```
@@ -204,7 +204,7 @@ module application service 将同一个 Action key 拆成 SDK 的 object/action 
 - [ ] Action manifest、实际 handler、Adapter routes 和 OpenAPI 集合完全一致。
 - [ ] 每个角色授权 Action 只拥有同 key、同 owner Permission；不存在 reuse/all/any/wildcard。
 - [ ] host generic registry 无 module-specific hardcode。
-- [ ] owner 完整 snapshot 能在 fresh workspace 批量初始化 `_identity_permissions`。
+- [ ] owner 完整 snapshot 能在 fresh tenant 批量初始化 `_identity_permissions`。
 - [ ] reconcile request hash 和 receipt 均验证；错误 receipt 在 mount 前 fail closed。
 - [ ] 重复启动幂等，changed snapshot 使用最后确认 hash，响应丢失重试不会重复或乱序覆盖。
 - [ ] 新 Permission 不自动授权；unknown/disabled/retired Permission fail closed。

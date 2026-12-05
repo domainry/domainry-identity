@@ -21,7 +21,7 @@ func (s *IdentityDomainService) ResolveProjectionDisplayNames(ctx context.Contex
 			return nil, nil, internalError("identity user display-name projection repository unavailable", nil)
 		}
 		var err error
-		users, err = repository.ListIdentityUsersWithinDataScope(ctx, s.workspace, identitymodel.IdentityDataScopeFilter{OwnerUserIDs: userIDs})
+		users, err = repository.ListIdentityUsersWithinDataScope(ctx, s.tenant, identitymodel.IdentityDataScopeFilter{OwnerUserIDs: userIDs})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -33,7 +33,7 @@ func (s *IdentityDomainService) ResolveProjectionDisplayNames(ctx context.Contex
 			return nil, nil, internalError("identity organization display-name projection repository unavailable", nil)
 		}
 		var err error
-		organizationUnits, err = repository.ListIdentityOrganizationUnitsWithinDataScope(ctx, s.workspace, identitymodel.IdentityDataScopeFilter{OwnerOrgIDs: organizationUnitIDs})
+		organizationUnits, err = repository.ListIdentityOrganizationUnitsWithinDataScope(ctx, s.tenant, identitymodel.IdentityDataScopeFilter{OwnerOrgIDs: organizationUnitIDs})
 		if err != nil {
 			return nil, nil, err
 		}

@@ -17,8 +17,8 @@ import (
 func TestIdentityGovernanceValidationAggregatesCrossReferenceIssuesWithoutPersistence(t *testing.T) {
 	objects := identityValidationObjects()
 	store := identitypersistence.NewMemoryIdentityStore()
-	identity, _ := identitybusiness.NewIdentityDomainService(store, []identitymodel.IdentityPermissionDefinition{currentPermission("order.read", "order", "read")}).ForWorkspace("workspace-a")
-	seedIdentityProjectionRole(t, store, "workspace-a", identitymodel.IdentityRole{RoleID: "sales", Key: "sales", Label: "Sales", Status: identitymodel.IdentityStatusActive})
+	identity, _ := identitybusiness.NewIdentityDomainService(store, []identitymodel.IdentityPermissionDefinition{currentPermission("order.read", "order", "read")}).ForTenant("tenant-a")
+	seedIdentityProjectionRole(t, store, "tenant-a", identitymodel.IdentityRole{RoleID: "sales", Key: "sales", Label: "Sales", Status: identitymodel.IdentityStatusActive})
 	if err := identity.UpsertMenu(t.Context(), identitymodel.IdentityMenu{MenuID: "orders", SourceOwner: "application:test", Key: "orders", Label: "Orders", Status: identitymodel.IdentityStatusActive}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +59,8 @@ func TestIdentityGovernanceValidationAggregatesCrossReferenceIssuesWithoutPersis
 func TestIdentityGovernanceValidatorAcceptsExistingBusinessReferences(t *testing.T) {
 	objects := identityValidationObjects()
 	store := identitypersistence.NewMemoryIdentityStore()
-	identity, _ := identitybusiness.NewIdentityDomainService(store, []identitymodel.IdentityPermissionDefinition{currentPermission("order.read", "order", "read")}).ForWorkspace("workspace-a")
-	seedIdentityProjectionRole(t, store, "workspace-a", identitymodel.IdentityRole{RoleID: "sales", Key: "sales", Label: "Sales", Status: identitymodel.IdentityStatusActive})
+	identity, _ := identitybusiness.NewIdentityDomainService(store, []identitymodel.IdentityPermissionDefinition{currentPermission("order.read", "order", "read")}).ForTenant("tenant-a")
+	seedIdentityProjectionRole(t, store, "tenant-a", identitymodel.IdentityRole{RoleID: "sales", Key: "sales", Label: "Sales", Status: identitymodel.IdentityStatusActive})
 	if err := identity.UpsertMenu(t.Context(), identitymodel.IdentityMenu{MenuID: "orders", SourceOwner: "application:test", Key: "orders", Label: "Orders", Status: identitymodel.IdentityStatusActive}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,14 +83,14 @@ func currentPermission(key, resource, action string) identitymodel.IdentityPermi
 func TestIdentityGovernanceValidationAggregatesUserOrganizationUnitAndRoleAssignmentIssues(t *testing.T) {
 	objects := map[string]definitionmodel.ObjectSchema{"identity_probe": {Key: "identity_probe", Name: "Identity Probe", Fields: []definitionmodel.FieldSchema{{Key: "name", Name: "Name", Type: "text"}}}}
 	store := identitypersistence.NewMemoryIdentityStore()
-	identity, _ := identitybusiness.NewIdentityDomainService(store, nil).ForWorkspace("workspace-a")
+	identity, _ := identitybusiness.NewIdentityDomainService(store, nil).ForTenant("tenant-a")
 	if err := identity.UpsertOrganizationUnit(t.Context(), identitymodel.IdentityOrganizationUnit{OrganizationUnitID: "sales", Code: "sales", NodeType: identitymodel.IdentityOrganizationUnitType("department"), Name: "Sales"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := identity.UpsertUser(t.Context(), identitymodel.IdentityUser{UserID: "manager", Name: "Manager", Email: "manager@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	seedIdentityProjectionRole(t, store, "workspace-a", identitymodel.IdentityRole{RoleID: "sales-role", Key: "sales-role", Label: "Sales"})
+	seedIdentityProjectionRole(t, store, "tenant-a", identitymodel.IdentityRole{RoleID: "sales-role", Key: "sales-role", Label: "Sales"})
 	missingParent, invalidExpiry := "missing", "tomorrow"
 	result, err := identityapplication.NewIdentityGovernanceApplicationService(identity.Repository(), identity.PermissionDefinitions(), func() map[string]definitionmodel.ObjectSchema { return objects }).Validate(t.Context(), identitycontract.IdentityGovernanceValidationRequest{
 		User:             &identitymodel.IdentityUser{UserID: "candidate", Email: "not-an-email", Status: "invented"},
@@ -118,7 +118,7 @@ func TestIdentityGovernanceValidationAggregatesUserOrganizationUnitAndRoleAssign
 }
 
 func identityGovernancePrincipal() identitymodel.Principal {
-	return identitymodel.Principal{Known: true, WorkspaceID: "workspace-a"}
+	return identitymodel.Principal{Known: true, TenantID: "tenant-a"}
 }
 
 func identityValidationObjects() map[string]definitionmodel.ObjectSchema {

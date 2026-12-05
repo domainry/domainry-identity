@@ -18,7 +18,7 @@ func TestIdentityApplicationsSchemaRendersThroughDomainryORM(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, required := range []string{"_identity_applications", "workspace_id", "application_key", "redirect_urls_json", "status", "UNIQUE"} {
+			for _, required := range []string{"_identity_applications", "tenant_id", "application_key", "redirect_urls_json", "status", "UNIQUE"} {
 				if !strings.Contains(statement, required) {
 					t.Fatalf("statement %q is missing %q", statement, required)
 				}

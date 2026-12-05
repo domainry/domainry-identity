@@ -25,7 +25,7 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", ".."))
 	cfg := config.FromEnv()
 	cfg.Environment, cfg.DatabaseDriver, cfg.DBPath = "development", "sqlite", filepath.Join(t.TempDir(), "identity-organization-unit-delivery.db")
-	cfg.IdentityWorkspaceID, cfg.AuthAudience = "workspace-primary", "runtime-app"
+	cfg.IdentityTenantID, cfg.AuthAudience = "tenant-primary", "runtime-app"
 	cfg.AuthJWTSecret, cfg.AuthDefaultPassword = "organization-unit-signing-secret", "AdminPassword1!"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	manifest, err := loadManifest(cfg.ManifestPath)
@@ -63,7 +63,7 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 			_ = store.Close()
 			t.Fatal(err)
 		}
-		core, err := NewWithManifest(t.Context(), cfg, store, manifest, testAssemblyOptions(Options{WorkspaceID: cfg.IdentityWorkspaceID}))
+		core, err := NewWithManifest(t.Context(), cfg, store, manifest, testAssemblyOptions(Options{TenantID: cfg.IdentityTenantID}))
 		if err != nil {
 			_ = store.Close()
 			t.Fatal(err)
@@ -72,16 +72,16 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 		return core, store
 	}
 	core, store := open()
-	companyAID := identityOrganizationUnitIDByCode(t, store.DB(), cfg.IdentityWorkspaceID, "COMPANY-A")
-	companyBID := identityOrganizationUnitIDByCode(t, store.DB(), cfg.IdentityWorkspaceID, "COMPANY-B")
-	companyDisabledID := identityOrganizationUnitIDByCode(t, store.DB(), cfg.IdentityWorkspaceID, "COMPANY-DISABLED")
-	application := identitysdk.ApplicationRef{WorkspaceID: identitysdk.WorkspaceID(cfg.IdentityWorkspaceID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
+	companyAID := identityOrganizationUnitIDByCode(t, store.DB(), cfg.IdentityTenantID, "COMPANY-A")
+	companyBID := identityOrganizationUnitIDByCode(t, store.DB(), cfg.IdentityTenantID, "COMPANY-B")
+	companyDisabledID := identityOrganizationUnitIDByCode(t, store.DB(), cfg.IdentityTenantID, "COMPANY-DISABLED")
+	application := identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
 	if _, err := core.Binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 		t.Fatal(err)
 	}
 	login := func(email string) identitysdk.AuthSession {
 		session, err := core.Binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{
-			WorkspaceID: application.WorkspaceID, ApplicationKey: application.ApplicationKey, Login: email, Password: cfg.AuthDefaultPassword,
+			TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: email, Password: cfg.AuthDefaultPassword,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -102,7 +102,7 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 	if err != nil || created.Replayed || created.Organization.Version != 1 || created.Organization.NodeType != organizationunit.NodeType("department") || created.Organization.Path != "/"+companyAID+"/department-sales" || created.Organization.ParentOrganizationID != companyAID {
 		t.Fatalf("created=%+v err=%v", created, err)
 	}
-	persisted, found, err := core.Identity.FindOrganizationUnit(requestcontext.WithWorkspaceID(t.Context(), cfg.IdentityWorkspaceID), "department-sales")
+	persisted, found, err := core.Identity.FindOrganizationUnit(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), "department-sales")
 	if err != nil || !found || persisted.NodeType != identitymodel.IdentityOrganizationUnitType("department") || persisted.ParentID == nil || *persisted.ParentID != companyAID {
 		t.Fatalf("persisted department=%+v found=%v err=%v", persisted, found, err)
 	}
@@ -214,7 +214,7 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := parentMutation.ExecContext(t.Context(), `UPDATE _identity_organization_units SET status = ? WHERE workspace_id = ? AND organization_unit_id = ?`, "disabled", cfg.IdentityWorkspaceID, companyBID); err != nil {
+	if _, err := parentMutation.ExecContext(t.Context(), `UPDATE _identity_organization_units SET status = ? WHERE tenant_id = ? AND organization_unit_id = ?`, "disabled", cfg.IdentityTenantID, companyBID); err != nil {
 		_ = parentMutation.Rollback()
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 	parentResult := make(chan lockedParentResult, 1)
 	go func() {
 		parent, found, lockErr := core.IdentityStore.LockIdentityOrganizationUnitDeliveryParent(
-			identitytransaction.WithExecutor(t.Context(), parentReader), cfg.IdentityWorkspaceID, companyBID,
+			identitytransaction.WithExecutor(t.Context(), parentReader), cfg.IdentityTenantID, companyBID,
 		)
 		parentResult <- lockedParentResult{parent: parent, found: found, err: lockErr}
 	}()
@@ -315,7 +315,7 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 	if err := tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-	assertOrganizationUnitDeliveryRowCounts(t, store.DB(), cfg.IdentityWorkspaceID, "department-rollback", rolledBack.IdempotencyKey, 0)
+	assertOrganizationUnitDeliveryRowCounts(t, store.DB(), cfg.IdentityTenantID, "department-rollback", rolledBack.IdempotencyKey, 0)
 
 	if err := core.CloseContext(t.Context()); err != nil {
 		t.Fatal(err)
@@ -327,7 +327,7 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 		t.Fatalf("restart replay=%+v err=%v", restartReplay, err)
 	}
 	parentID := companyAID
-	if err := core.Identity.UpsertOrganizationUnit(requestcontext.WithWorkspaceID(t.Context(), cfg.IdentityWorkspaceID), identitymodel.IdentityOrganizationUnit{
+	if err := core.Identity.UpsertOrganizationUnit(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), identitymodel.IdentityOrganizationUnit{
 		OrganizationUnitID: "department-sales", Code: "DEPARTMENT-SALES", Name: "Externally changed", NodeType: identitymodel.IdentityOrganizationUnitType("department"),
 		ParentID: &parentID, SortOrder: 10, Status: identitymodel.IdentityStatusActive,
 	}); err != nil {
@@ -336,13 +336,13 @@ func TestOrganizationUnitDeliveryCreatesRealDepartmentWithAtomicScopedReplay(t *
 	if _, err := delivery.CreateOrganizationUnit(t.Context(), create); apperror.CodeOf(err) != "backend.identity.organization_unit_external_change" {
 		t.Fatalf("external change replay error=%v", err)
 	}
-	assertOrganizationUnitDeliveryRowCounts(t, store.DB(), cfg.IdentityWorkspaceID, "department-sales", create.IdempotencyKey, 1)
+	assertOrganizationUnitDeliveryRowCounts(t, store.DB(), cfg.IdentityTenantID, "department-sales", create.IdempotencyKey, 1)
 	if err := core.CloseContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func assertOrganizationUnitDeliveryRowCounts(t *testing.T, db *sql.DB, workspaceID, organizationID, idempotencyKey string, want int) {
+func assertOrganizationUnitDeliveryRowCounts(t *testing.T, db *sql.DB, tenantID, organizationID, idempotencyKey string, want int) {
 	t.Helper()
 	checks := []struct {
 		table, column, value string
@@ -353,7 +353,7 @@ func assertOrganizationUnitDeliveryRowCounts(t *testing.T, db *sql.DB, workspace
 	}
 	for _, check := range checks {
 		var count int
-		if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+check.table+" WHERE workspace_id = ? AND "+check.column+" = ?", workspaceID, check.value).Scan(&count); err != nil {
+		if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+check.table+" WHERE tenant_id = ? AND "+check.column+" = ?", tenantID, check.value).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != want {
@@ -362,10 +362,10 @@ func assertOrganizationUnitDeliveryRowCounts(t *testing.T, db *sql.DB, workspace
 	}
 }
 
-func identityOrganizationUnitIDByCode(t *testing.T, db *sql.DB, workspaceID, code string) string {
+func identityOrganizationUnitIDByCode(t *testing.T, db *sql.DB, tenantID, code string) string {
 	t.Helper()
 	var organizationUnitID string
-	if err := db.QueryRowContext(t.Context(), `SELECT organization_unit_id FROM _identity_organization_units WHERE workspace_id = ? AND code = ?`, workspaceID, code).Scan(&organizationUnitID); err != nil {
+	if err := db.QueryRowContext(t.Context(), `SELECT organization_unit_id FROM _identity_organization_units WHERE tenant_id = ? AND code = ?`, tenantID, code).Scan(&organizationUnitID); err != nil {
 		t.Fatal(err)
 	}
 	return organizationUnitID

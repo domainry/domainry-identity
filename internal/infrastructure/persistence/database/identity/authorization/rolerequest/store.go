@@ -42,8 +42,8 @@ func New(backend Backend, now func() string, writer AssignmentWriter, scopedWrit
 	return store
 }
 
-func (s *Store) Create(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest) (identitymodel.IdentityRoleRequest, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) Create(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest) (identitymodel.IdentityRoleRequest, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return identitymodel.IdentityRoleRequest{}, err
 	}
@@ -59,7 +59,7 @@ func (s *Store) Create(ctx context.Context, workspaceID string, request identity
 		request.Status = "pending"
 	}
 	roleIDs, _ := json.Marshal(unique(request.RoleIDs))
-	statement, arguments, err := query.NewWorkspaceInsertBuilder(s.backend.SQLRenderer(), "_identity_role_requests", workspaceID).Columns("role_request_id", "user_id", "requested_by", "provider", "provider_subject", "role_ids_json", "status", "reason", "created_at", "updated_at", "reviewed_by", "reviewed_at", "review_note").Values(request.RoleRequestID, request.UserID, nullable(request.RequestedBy), nullable(request.Provider), nullable(request.ProviderSubject), string(roleIDs), request.Status, nullable(request.Reason), timevalue.Millis(request.CreatedAt), timevalue.Millis(request.UpdatedAt), nullable(request.ReviewedBy), timevalue.Millis(request.ReviewedAt), nullable(request.ReviewNote)).Build()
+	statement, arguments, err := query.NewTenantInsertBuilder(s.backend.SQLRenderer(), "_identity_role_requests", tenantID).Columns("role_request_id", "user_id", "requested_by", "provider", "provider_subject", "role_ids_json", "status", "reason", "created_at", "updated_at", "reviewed_by", "reviewed_at", "review_note").Values(request.RoleRequestID, request.UserID, nullable(request.RequestedBy), nullable(request.Provider), nullable(request.ProviderSubject), string(roleIDs), request.Status, nullable(request.Reason), timevalue.Millis(request.CreatedAt), timevalue.Millis(request.UpdatedAt), nullable(request.ReviewedBy), timevalue.Millis(request.ReviewedAt), nullable(request.ReviewNote)).Build()
 	if err != nil {
 		return identitymodel.IdentityRoleRequest{}, fmt.Errorf("build identity role request insert: %w", err)
 	}
@@ -71,7 +71,7 @@ func (s *Store) Create(ctx context.Context, workspaceID string, request identity
 	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
 		return identitymodel.IdentityRoleRequest{}, err
 	}
-	statement, arguments, err = query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_role_requests", workspaceID).
+	statement, arguments, err = query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_role_requests", tenantID).
 		Columns("id").Where(query.Equal("role_request_id", request.RoleRequestID)).Build()
 	if err != nil {
 		return identitymodel.IdentityRoleRequest{}, err
@@ -88,12 +88,12 @@ func (s *Store) Create(ctx context.Context, workspaceID string, request identity
 	return request, nil
 }
 
-func (s *Store) List(ctx context.Context, workspaceID, status, userID string) ([]identitymodel.IdentityRoleRequest, error) {
-	return s.ListWithinDataScope(ctx, workspaceID, status, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+func (s *Store) List(ctx context.Context, tenantID, status, userID string) ([]identitymodel.IdentityRoleRequest, error) {
+	return s.ListWithinDataScope(ctx, tenantID, status, userID, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func (s *Store) ListWithinDataScope(ctx context.Context, workspaceID, status, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityRoleRequest, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) ListWithinDataScope(ctx context.Context, tenantID, status, userID string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityRoleRequest, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -105,9 +105,9 @@ func (s *Store) ListWithinDataScope(ctx context.Context, workspaceID, status, us
 		predicates = append(predicates, query.Equal("user_id", userID))
 	}
 	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_role_requests", "user_id"), scope))
+		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_role_requests", "user_id"), scope))
 	}
-	builder := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_role_requests", workspaceID).Columns("id", "role_request_id", "user_id", "requested_by", "provider", "provider_subject", "role_ids_json", "status", "reason", "created_at", "updated_at", "reviewed_by", "reviewed_at", "review_note").OrderBy(query.Descending("created_at"), query.Ascending("id"))
+	builder := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_role_requests", tenantID).Columns("id", "role_request_id", "user_id", "requested_by", "provider", "provider_subject", "role_ids_json", "status", "reason", "created_at", "updated_at", "reviewed_by", "reviewed_at", "review_note").OrderBy(query.Descending("created_at"), query.Ascending("id"))
 	if len(predicates) > 0 {
 		builder.Where(query.And(predicates...))
 	}
@@ -138,8 +138,8 @@ func (s *Store) ListWithinDataScope(ctx context.Context, workspaceID, status, us
 	return out, rows.Err()
 }
 
-func (s *Store) Update(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest) error {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) Update(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest) error {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func (s *Store) Update(ctx context.Context, workspaceID string, request identity
 	if request.UpdatedAt == "" {
 		request.UpdatedAt = s.now()
 	}
-	statement, arguments, err := s.update(workspaceID, request).Build()
+	statement, arguments, err := s.update(tenantID, request).Build()
 	if err != nil {
 		return fmt.Errorf("build identity role request update: %w", err)
 	}
@@ -157,8 +157,8 @@ func (s *Store) Update(ctx context.Context, workspaceID string, request identity
 	return err
 }
 
-func (s *Store) ApplyDecision(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string) error {
-	updated, err := s.applyDecision(ctx, workspaceID, request, assignments, expectedStatus, identitymodel.IdentityDataScopeFilter{Unrestricted: true}, false)
+func (s *Store) ApplyDecision(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string) error {
+	updated, err := s.applyDecision(ctx, tenantID, request, assignments, expectedStatus, identitymodel.IdentityDataScopeFilter{Unrestricted: true}, false)
 	if err != nil {
 		return err
 	}
@@ -168,12 +168,12 @@ func (s *Store) ApplyDecision(ctx context.Context, workspaceID string, request i
 	return nil
 }
 
-func (s *Store) ApplyDecisionWithinDataScope(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-	return s.applyDecision(ctx, workspaceID, request, assignments, expectedStatus, scope, true)
+func (s *Store) ApplyDecisionWithinDataScope(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	return s.applyDecision(ctx, tenantID, request, assignments, expectedStatus, scope, true)
 }
 
-func (s *Store) applyDecision(ctx context.Context, workspaceID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter, enforceScope bool) (bool, error) {
-	workspaceID, err := workspace(workspaceID)
+func (s *Store) applyDecision(ctx context.Context, tenantID string, request identitymodel.IdentityRoleRequest, assignments []identitymodel.IdentityUserRoleAssignment, expectedStatus string, scope identitymodel.IdentityDataScopeFilter, enforceScope bool) (bool, error) {
+	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err
 	}
@@ -184,9 +184,9 @@ func (s *Store) applyDecision(ctx context.Context, workspaceID string, request i
 	defer tx.Rollback()
 	candidatePredicates := []query.Predicate{query.Equal("role_request_id", request.RoleRequestID)}
 	if !scope.Unrestricted {
-		candidatePredicates = append(candidatePredicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_role_requests", "user_id"), scope))
+		candidatePredicates = append(candidatePredicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_role_requests", "user_id"), scope))
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.backend.SQLRenderer(), "_identity_role_requests", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), "_identity_role_requests", tenantID).
 		Columns("status").Where(query.And(candidatePredicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped identity role request decision candidate: %w", err)
@@ -205,19 +205,19 @@ func (s *Store) applyDecision(ctx context.Context, workspaceID string, request i
 			return false, fmt.Errorf("scoped identity role assignment writer is unavailable")
 		}
 		if enforceScope {
-			allowed, writeErr := s.writeScopedAssignment(ctx, tx, workspaceID, assignment, scope)
+			allowed, writeErr := s.writeScopedAssignment(ctx, tx, tenantID, assignment, scope)
 			if writeErr != nil || !allowed {
 				return false, writeErr
 			}
-		} else if err := s.writeAssignment(ctx, tx, workspaceID, assignment); err != nil {
+		} else if err := s.writeAssignment(ctx, tx, tenantID, assignment); err != nil {
 			return false, err
 		}
 	}
 	updatePredicates := []query.Predicate{query.Equal("role_request_id", request.RoleRequestID), query.Equal("status", expectedStatus)}
 	if !scope.Unrestricted {
-		updatePredicates = append(updatePredicates, identitydatascope.UserExists(workspaceID, query.TableColumn("_identity_role_requests", "user_id"), scope))
+		updatePredicates = append(updatePredicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_role_requests", "user_id"), scope))
 	}
-	statement, arguments, err = s.update(workspaceID, request).Where(query.And(updatePredicates...)).Build()
+	statement, arguments, err = s.update(tenantID, request).Where(query.And(updatePredicates...)).Build()
 	if err != nil {
 		return false, fmt.Errorf("build identity role request decision: %w", err)
 	}
@@ -238,12 +238,12 @@ func (s *Store) applyDecision(ctx context.Context, workspaceID string, request i
 	return true, nil
 }
 
-func (s *Store) update(workspaceID string, request identitymodel.IdentityRoleRequest) *query.UpdateBuilder {
+func (s *Store) update(tenantID string, request identitymodel.IdentityRoleRequest) *query.UpdateBuilder {
 	roleIDs, _ := json.Marshal(unique(request.RoleIDs))
-	return query.NewWorkspaceUpdateBuilder(s.backend.SQLRenderer(), "_identity_role_requests", workspaceID).Set("role_ids_json", string(roleIDs)).Set("status", request.Status).Set("reason", nullable(request.Reason)).Set("updated_at", timevalue.Millis(request.UpdatedAt)).Set("reviewed_by", nullable(request.ReviewedBy)).Set("reviewed_at", timevalue.Millis(request.ReviewedAt)).Set("review_note", nullable(request.ReviewNote)).Where(query.Equal("role_request_id", request.RoleRequestID))
+	return query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_role_requests", tenantID).Set("role_ids_json", string(roleIDs)).Set("status", request.Status).Set("reason", nullable(request.Reason)).Set("updated_at", timevalue.Millis(request.UpdatedAt)).Set("reviewed_by", nullable(request.ReviewedBy)).Set("reviewed_at", timevalue.Millis(request.ReviewedAt)).Set("review_note", nullable(request.ReviewNote)).Where(query.Equal("role_request_id", request.RoleRequestID))
 }
-func workspace(value string) (string, error) {
-	id, err := identitymodel.NewWorkspaceID(value)
+func tenant(value string) (string, error) {
+	id, err := identitymodel.NewTenantID(value)
 	if err != nil {
 		return "", err
 	}

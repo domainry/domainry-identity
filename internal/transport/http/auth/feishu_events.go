@@ -32,7 +32,7 @@ func (h *AuthHandler) feishuEvent(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, http.StatusOK, map[string]int{"code": 0})
 		return
 	}
-	if !h.requireMutableWorkspace(w, r, h.feishuEventPolicy.WorkspaceID) {
+	if !h.requireMutableTenant(w, r, h.feishuEventPolicy.TenantID) {
 		return
 	}
 	userID, err := h.feishuOffboarding.Archive(r.Context(), event.Event.Object.UnionID)
@@ -41,7 +41,7 @@ func (h *AuthHandler) feishuEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if userID != "" && h.securityAuditForPrincipal != nil {
-		h.securityAuditForPrincipal(r, identitymodel.Principal{WorkspaceID: h.feishuEventPolicy.WorkspaceID, UserID: "feishu-offboarding"}, "identity_user_offboarded", "Archived departed Feishu account; business history retained", map[string]any{"user_id": userID, "provider_event_id": event.Header.EventID})
+		h.securityAuditForPrincipal(r, identitymodel.Principal{TenantID: h.feishuEventPolicy.TenantID, UserID: "feishu-offboarding"}, "identity_user_offboarded", "Archived departed Feishu account; business history retained", map[string]any{"user_id": userID, "provider_event_id": event.Header.EventID})
 	}
 	h.writeJSON(w, http.StatusOK, map[string]int{"code": 0})
 }

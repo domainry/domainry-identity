@@ -20,28 +20,28 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
-func (s *AuthDomainService) BeginProviderLogin(ctx context.Context, workspaceID, provider string, authURL string, clientID string, redirectURL string, scope string) (authprojection.AuthProviderStartResponse, error) {
-	return s.BeginProviderLoginForApplication(ctx, workspaceID, provider, authURL, clientID, redirectURL, scope, "", "")
+func (s *AuthDomainService) BeginProviderLogin(ctx context.Context, tenantID, provider string, authURL string, clientID string, redirectURL string, scope string) (authprojection.AuthProviderStartResponse, error) {
+	return s.BeginProviderLoginForApplication(ctx, tenantID, provider, authURL, clientID, redirectURL, scope, "", "")
 }
 
-func (s *AuthDomainService) BeginProviderLoginForApplication(ctx context.Context, workspaceID, provider string, authURL string, clientID string, redirectURL string, scope string, applicationKey string, returnURL string) (authprojection.AuthProviderStartResponse, error) {
-	return s.beginProviderAuthorizationForApplication(ctx, workspaceID, provider, authURL, clientID, redirectURL, scope, applicationKey, returnURL, authmodel.AuthChallengePurposeLogin, "")
+func (s *AuthDomainService) BeginProviderLoginForApplication(ctx context.Context, tenantID, provider string, authURL string, clientID string, redirectURL string, scope string, applicationKey string, returnURL string) (authprojection.AuthProviderStartResponse, error) {
+	return s.beginProviderAuthorizationForApplication(ctx, tenantID, provider, authURL, clientID, redirectURL, scope, applicationKey, returnURL, authmodel.AuthChallengePurposeLogin, "")
 }
 
-func (s *AuthDomainService) BeginProviderLinkForApplication(ctx context.Context, workspaceID, userID, provider string, authURL string, clientID string, redirectURL string, scope string, applicationKey string, returnURL string) (authprojection.AuthProviderStartResponse, error) {
-	return s.beginProviderAuthorizationForApplication(ctx, workspaceID, provider, authURL, clientID, redirectURL, scope, applicationKey, returnURL, authmodel.AuthChallengePurposeLink, userID)
+func (s *AuthDomainService) BeginProviderLinkForApplication(ctx context.Context, tenantID, userID, provider string, authURL string, clientID string, redirectURL string, scope string, applicationKey string, returnURL string) (authprojection.AuthProviderStartResponse, error) {
+	return s.beginProviderAuthorizationForApplication(ctx, tenantID, provider, authURL, clientID, redirectURL, scope, applicationKey, returnURL, authmodel.AuthChallengePurposeLink, userID)
 }
 
-func (s *AuthDomainService) beginProviderAuthorizationForApplication(ctx context.Context, workspaceID, provider string, authURL string, clientID string, redirectURL string, scope string, applicationKey string, returnURL string, purpose string, userID string) (authprojection.AuthProviderStartResponse, error) {
+func (s *AuthDomainService) beginProviderAuthorizationForApplication(ctx context.Context, tenantID, provider string, authURL string, clientID string, redirectURL string, scope string, applicationKey string, returnURL string, purpose string, userID string) (authprojection.AuthProviderStartResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
 	provider = normalizeProvider(provider)
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
-	workspaceID = workspace.String()
+	tenantID = tenant.String()
 	if provider == "" || provider == "local" {
 		return authprojection.AuthProviderStartResponse{}, badRequest("auth.provider_invalid")
 	}
@@ -67,7 +67,7 @@ func (s *AuthDomainService) beginProviderAuthorizationForApplication(ctx context
 	now := time.Now().UTC()
 	expiresAt := now.Add(10 * time.Minute)
 	challenge := authmodel.AuthProviderChallenge{
-		WorkspaceID:    workspaceID,
+		TenantID:       tenantID,
 		ApplicationKey: strings.TrimSpace(applicationKey),
 		Provider:       provider,
 		Purpose:        strings.TrimSpace(purpose),
@@ -98,20 +98,20 @@ func (s *AuthDomainService) beginProviderAuthorizationForApplication(ctx context
 	}, nil
 }
 
-func (s *AuthDomainService) BeginSAMLLogin(ctx context.Context, workspaceID, provider string, ssoURL string, entityID string, acsURL string) (authprojection.AuthProviderStartResponse, error) {
-	return s.BeginSAMLLoginForApplication(ctx, workspaceID, provider, ssoURL, entityID, acsURL, "", "")
+func (s *AuthDomainService) BeginSAMLLogin(ctx context.Context, tenantID, provider string, ssoURL string, entityID string, acsURL string) (authprojection.AuthProviderStartResponse, error) {
+	return s.BeginSAMLLoginForApplication(ctx, tenantID, provider, ssoURL, entityID, acsURL, "", "")
 }
 
-func (s *AuthDomainService) BeginSAMLLoginForApplication(ctx context.Context, workspaceID, provider string, ssoURL string, entityID string, acsURL string, applicationKey string, returnURL string) (authprojection.AuthProviderStartResponse, error) {
+func (s *AuthDomainService) BeginSAMLLoginForApplication(ctx context.Context, tenantID, provider string, ssoURL string, entityID string, acsURL string, applicationKey string, returnURL string) (authprojection.AuthProviderStartResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
 	provider = normalizeProvider(provider)
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
-	workspaceID = workspace.String()
+	tenantID = tenant.String()
 	if provider == "" || provider == "local" {
 		return authprojection.AuthProviderStartResponse{}, badRequest("auth.provider_invalid")
 	}
@@ -126,7 +126,7 @@ func (s *AuthDomainService) BeginSAMLLoginForApplication(ctx context.Context, wo
 	now := time.Now().UTC()
 	expiresAt := now.Add(10 * time.Minute)
 	challenge := authmodel.AuthProviderChallenge{
-		WorkspaceID:    workspaceID,
+		TenantID:       tenantID,
 		ApplicationKey: strings.TrimSpace(applicationKey),
 		Provider:       provider,
 		RedirectURL:    strings.TrimSpace(acsURL),
@@ -153,32 +153,32 @@ func (s *AuthDomainService) BeginSAMLLoginForApplication(ctx context.Context, wo
 	}, nil
 }
 
-func (s *AuthDomainService) BeginOTPLogin(ctx context.Context, workspaceID, provider string, phone string) (authprojection.AuthProviderStartResponse, error) {
-	return s.BeginOTPLoginForApplication(ctx, workspaceID, provider, phone, "")
+func (s *AuthDomainService) BeginOTPLogin(ctx context.Context, tenantID, provider string, phone string) (authprojection.AuthProviderStartResponse, error) {
+	return s.BeginOTPLoginForApplication(ctx, tenantID, provider, phone, "")
 }
 
-func (s *AuthDomainService) BeginOTPLoginForApplication(ctx context.Context, workspaceID, provider string, phone string, applicationKey string) (authprojection.AuthProviderStartResponse, error) {
-	result, err := s.BeginOTPChallenge(ctx, workspaceID, provider, phone, applicationKey, authmodel.AuthChallengePurposeLogin, "", nil)
+func (s *AuthDomainService) BeginOTPLoginForApplication(ctx context.Context, tenantID, provider string, phone string, applicationKey string) (authprojection.AuthProviderStartResponse, error) {
+	result, err := s.BeginOTPChallenge(ctx, tenantID, provider, phone, applicationKey, authmodel.AuthChallengePurposeLogin, "", nil)
 	if err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
-	if err := s.UpdateOTPChallengeDelivery(ctx, workspaceID, provider, result.State, authmodel.AuthChallengeStatusActive, "local", ""); err != nil {
+	if err := s.UpdateOTPChallengeDelivery(ctx, tenantID, provider, result.State, authmodel.AuthChallengeStatusActive, "local", ""); err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
 	result.Status = authmodel.AuthChallengeStatusActive
 	return result, nil
 }
 
-func (s *AuthDomainService) BeginOTPChallenge(ctx context.Context, workspaceID, provider, phone, applicationKey, purpose, userID string, authenticationMethods []string) (authprojection.AuthProviderStartResponse, error) {
+func (s *AuthDomainService) BeginOTPChallenge(ctx context.Context, tenantID, provider, phone, applicationKey, purpose, userID string, authenticationMethods []string) (authprojection.AuthProviderStartResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
 	provider = normalizeProvider(provider)
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
-	workspaceID = workspace.String()
+	tenantID = tenant.String()
 	phone, err = normalizeE164Phone(phone)
 	if provider == "" || err != nil {
 		return authprojection.AuthProviderStartResponse{}, badRequest("auth.otp_phone_required")
@@ -196,7 +196,7 @@ func (s *AuthDomainService) BeginOTPChallenge(ctx context.Context, workspaceID, 
 	if !persistent {
 		s.challengeMu.Lock()
 		for _, challenge := range s.challenges {
-			if challenge.WorkspaceID != workspaceID || challenge.Provider != provider || challenge.Phone != phone || tokenExpired(challenge.ExpiresAt) {
+			if challenge.TenantID != tenantID || challenge.Provider != provider || challenge.Phone != phone || tokenExpired(challenge.ExpiresAt) {
 				continue
 			}
 			if createdAt, err := time.Parse(time.RFC3339, challenge.CreatedAt); err == nil && now.Sub(createdAt) < s.otpResendCooldown {
@@ -221,7 +221,7 @@ func (s *AuthDomainService) BeginOTPChallenge(ctx context.Context, workspaceID, 
 	}
 	expiresAt := now.Add(10 * time.Minute)
 	challenge := authmodel.AuthProviderChallenge{
-		WorkspaceID:           workspaceID,
+		TenantID:              tenantID,
 		ApplicationKey:        strings.TrimSpace(applicationKey),
 		Provider:              provider,
 		Type:                  "otp",
@@ -238,7 +238,7 @@ func (s *AuthDomainService) BeginOTPChallenge(ctx context.Context, workspaceID, 
 		CreatedAt:             now.Format(time.RFC3339),
 	}
 	if persistent {
-		created, err := otpTransactions.CreateAuthOTPTransaction(ctx, challenge, s.otpDeliveryKey(workspaceID, provider, phone), now.Add(s.otpResendCooldown), now)
+		created, err := otpTransactions.CreateAuthOTPTransaction(ctx, challenge, s.otpDeliveryKey(tenantID, provider, phone), now.Add(s.otpResendCooldown), now)
 		if err != nil {
 			return authprojection.AuthProviderStartResponse{}, err
 		}
@@ -255,18 +255,18 @@ func (s *AuthDomainService) BeginOTPChallenge(ctx context.Context, workspaceID, 
 	}, nil
 }
 
-func (s *AuthDomainService) UpdateOTPChallengeDelivery(ctx context.Context, workspaceID, provider, state, status, deliveryRef, deliveryError string) error {
+func (s *AuthDomainService) UpdateOTPChallengeDelivery(ctx context.Context, tenantID, provider, state, status, deliveryRef, deliveryError string) error {
 	status = strings.TrimSpace(status)
 	if status != authmodel.AuthChallengeStatusActive && status != authmodel.AuthChallengeStatusFailed {
 		return badRequest("auth.otp_delivery_status_invalid")
 	}
 	if transactions, ok := s.identityStore.(authrepository.AuthOTPTransactionRepository); ok {
-		return transactions.UpdateAuthOTPTransactionStatus(ctx, workspaceID, provider, state, status, deliveryRef, deliveryError, time.Now().UTC())
+		return transactions.UpdateAuthOTPTransactionStatus(ctx, tenantID, provider, state, status, deliveryRef, deliveryError, time.Now().UTC())
 	}
 	s.challengeMu.Lock()
 	defer s.challengeMu.Unlock()
 	challenge, ok := s.challenges[strings.TrimSpace(state)]
-	if !ok || challenge.WorkspaceID != strings.TrimSpace(workspaceID) || challenge.Provider != normalizeProvider(provider) {
+	if !ok || challenge.TenantID != strings.TrimSpace(tenantID) || challenge.Provider != normalizeProvider(provider) {
 		return forbidden("auth.provider_state_invalid")
 	}
 	challenge.Status, challenge.DeliveryRef, challenge.DeliveryError = status, strings.TrimSpace(deliveryRef), strings.TrimSpace(deliveryError)
@@ -278,9 +278,9 @@ func (s *AuthDomainService) UpdateOTPChallengeDelivery(ctx context.Context, work
 	return nil
 }
 
-func (s *AuthDomainService) otpDeliveryKey(workspaceID, provider, phone string) string {
+func (s *AuthDomainService) otpDeliveryKey(tenantID, provider, phone string) string {
 	digest := hmac.New(sha256.New, s.secret)
-	_, _ = digest.Write([]byte(strings.TrimSpace(workspaceID)))
+	_, _ = digest.Write([]byte(strings.TrimSpace(tenantID)))
 	_, _ = digest.Write([]byte{0})
 	_, _ = digest.Write([]byte(normalizeProvider(provider)))
 	_, _ = digest.Write([]byte{0})
@@ -288,7 +288,7 @@ func (s *AuthDomainService) otpDeliveryKey(workspaceID, provider, phone string) 
 	return base64.RawURLEncoding.EncodeToString(digest.Sum(nil))
 }
 
-func (s *AuthDomainService) ConsumeProviderChallenge(ctx context.Context, workspaceID, provider string, state string) (authmodel.AuthProviderChallenge, error) {
+func (s *AuthDomainService) ConsumeProviderChallenge(ctx context.Context, tenantID, provider string, state string) (authmodel.AuthProviderChallenge, error) {
 	if err := ctx.Err(); err != nil {
 		return authmodel.AuthProviderChallenge{}, err
 	}
@@ -298,14 +298,14 @@ func (s *AuthDomainService) ConsumeProviderChallenge(ctx context.Context, worksp
 		return authmodel.AuthProviderChallenge{}, forbidden("auth.provider_state_invalid")
 	}
 	if transactions, ok := s.identityStore.(authrepository.AuthLoginTransactionRepository); ok {
-		challenge, consumed, err := transactions.ConsumeAuthLoginTransaction(ctx, workspaceID, provider, state, time.Now().UTC())
+		challenge, consumed, err := transactions.ConsumeAuthLoginTransaction(ctx, tenantID, provider, state, time.Now().UTC())
 		if err != nil {
 			return authmodel.AuthProviderChallenge{}, err
 		}
 		if !consumed {
 			return authmodel.AuthProviderChallenge{}, forbidden("auth.provider_state_invalid")
 		}
-		if _, err := identitymodel.NewWorkspaceID(challenge.WorkspaceID); err != nil {
+		if _, err := identitymodel.NewTenantID(challenge.TenantID); err != nil {
 			return authmodel.AuthProviderChallenge{}, forbidden("auth.provider_state_invalid")
 		}
 		return challenge, nil
@@ -317,7 +317,7 @@ func (s *AuthDomainService) ConsumeProviderChallenge(ctx context.Context, worksp
 		delete(s.challenges, state)
 		return authmodel.AuthProviderChallenge{}, forbidden("auth.provider_state_invalid")
 	}
-	if _, err := identitymodel.NewWorkspaceID(challenge.WorkspaceID); err != nil {
+	if _, err := identitymodel.NewTenantID(challenge.TenantID); err != nil {
 		delete(s.challenges, state)
 		return authmodel.AuthProviderChallenge{}, forbidden("auth.provider_state_invalid")
 	}
@@ -325,27 +325,27 @@ func (s *AuthDomainService) ConsumeProviderChallenge(ctx context.Context, worksp
 	return challenge, nil
 }
 
-func (s *AuthDomainService) ConsumeOTPChallenge(ctx context.Context, workspaceID, provider string, state string, code string) (authmodel.AuthExternalIdentityAssertion, error) {
-	assertion, _, err := s.consumeOTPChallenge(ctx, workspaceID, provider, state, code, []string{authmodel.AuthChallengePurposeLogin}, "")
+func (s *AuthDomainService) ConsumeOTPChallenge(ctx context.Context, tenantID, provider string, state string, code string) (authmodel.AuthExternalIdentityAssertion, error) {
+	assertion, _, err := s.consumeOTPChallenge(ctx, tenantID, provider, state, code, []string{authmodel.AuthChallengePurposeLogin}, "")
 	return assertion, err
 }
 
-func (s *AuthDomainService) consumeOTPChallenge(ctx context.Context, workspaceID, provider string, state string, code string, allowedPurposes []string, expectedUserID string) (authmodel.AuthExternalIdentityAssertion, authmodel.AuthProviderChallenge, error) {
+func (s *AuthDomainService) consumeOTPChallenge(ctx context.Context, tenantID, provider string, state string, code string, allowedPurposes []string, expectedUserID string) (authmodel.AuthExternalIdentityAssertion, authmodel.AuthProviderChallenge, error) {
 	if err := ctx.Err(); err != nil {
 		return authmodel.AuthExternalIdentityAssertion{}, authmodel.AuthProviderChallenge{}, err
 	}
 	provider = normalizeProvider(provider)
-	workspace, err := identitymodel.NewWorkspaceID(workspaceID)
+	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return authmodel.AuthExternalIdentityAssertion{}, authmodel.AuthProviderChallenge{}, err
 	}
-	workspaceID = workspace.String()
+	tenantID = tenant.String()
 	state = strings.TrimSpace(state)
 	if provider == "" || state == "" {
 		return authmodel.AuthExternalIdentityAssertion{}, authmodel.AuthProviderChallenge{}, forbidden("auth.provider_state_invalid")
 	}
 	if transactions, ok := s.identityStore.(authrepository.AuthOTPTransactionRepository); ok {
-		challenge, valid, err := transactions.ConsumeAuthOTPTransaction(ctx, workspaceID, provider, state, code, allowedPurposes, expectedUserID, s.otpMaxAttempts, time.Now().UTC())
+		challenge, valid, err := transactions.ConsumeAuthOTPTransaction(ctx, tenantID, provider, state, code, allowedPurposes, expectedUserID, s.otpMaxAttempts, time.Now().UTC())
 		if err != nil {
 			return authmodel.AuthExternalIdentityAssertion{}, authmodel.AuthProviderChallenge{}, err
 		}
@@ -360,7 +360,7 @@ func (s *AuthDomainService) consumeOTPChallenge(ctx context.Context, workspaceID
 	}
 	s.challengeMu.Lock()
 	challenge, ok := s.challenges[state]
-	if !ok || challenge.WorkspaceID != workspaceID || challenge.Provider != provider {
+	if !ok || challenge.TenantID != tenantID || challenge.Provider != provider {
 		s.challengeMu.Unlock()
 		return authmodel.AuthExternalIdentityAssertion{}, authmodel.AuthProviderChallenge{}, forbidden("auth.provider_state_invalid")
 	}

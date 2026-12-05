@@ -11,7 +11,7 @@ import (
 
 func (h *AuthHandler) authLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		WorkspaceID    string `json:"workspace_id"`
+		TenantID       string `json:"tenant_id"`
 		ApplicationKey string `json:"application_key"`
 		Login          string `json:"login"`
 		UserID         string `json:"user_id"`
@@ -21,7 +21,7 @@ func (h *AuthHandler) authLogin(w http.ResponseWriter, r *http.Request) {
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID, ok := h.requireWorkspace(w, r, req.WorkspaceID)
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
@@ -32,7 +32,7 @@ func (h *AuthHandler) authLogin(w http.ResponseWriter, r *http.Request) {
 			h.writeError(w, r, http.StatusBadRequest, "identity.application_scope_invalid")
 			return
 		}
-		registered, err := h.applicationRegistered(r.Context(), workspaceID, applicationKey)
+		registered, err := h.applicationRegistered(r.Context(), tenantID, applicationKey)
 		if err != nil {
 			h.writeServiceError(w, r, err)
 			return
@@ -42,9 +42,9 @@ func (h *AuthHandler) authLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	flowContext := requestcontext.WithWorkspaceID(r.Context(), workspaceID)
+	flowContext := requestcontext.WithTenantID(r.Context(), tenantID)
 	if challengeAware, ok := h.providerFlows.(authChallengeAwareProviderFlow); ok {
-		outcome, err := challengeAware.LoginWithPasswordOutcome(flowContext, workspaceID, login, req.Password, applicationKey)
+		outcome, err := challengeAware.LoginWithPasswordOutcome(flowContext, tenantID, login, req.Password, applicationKey)
 		if err != nil {
 			h.writeServiceError(w, r, err)
 			return
@@ -52,7 +52,7 @@ func (h *AuthHandler) authLogin(w http.ResponseWriter, r *http.Request) {
 		h.writeJSON(w, http.StatusOK, outcome)
 		return
 	}
-	result, err := h.passwords.LoginForApplication(flowContext, workspaceID, login, req.Password, applicationKey)
+	result, err := h.passwords.LoginForApplication(flowContext, tenantID, login, req.Password, applicationKey)
 	if err != nil {
 		if h.securityAudit != nil {
 			h.securityAudit(r, "auth_login_failed", "Password login failed", map[string]any{"reason": "invalid_credentials", "error_code": "auth.invalid_credentials", "result": "failed", "authentication_method": "password"})
@@ -65,19 +65,19 @@ func (h *AuthHandler) authLogin(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) authGuest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		WorkspaceID string `json:"workspace_id"`
-		Role        string `json:"role"`
+		TenantID string `json:"tenant_id"`
+		Role     string `json:"role"`
 	}
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID, ok := h.requireWorkspace(w, r, req.WorkspaceID)
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
 	// req.Role is retained for wire compatibility only. The domain service owns
 	// the sole guest role policy and ignores anonymous role selection.
-	result, err := h.passwords.GuestSession(requestcontext.WithWorkspaceID(r.Context(), workspaceID), workspaceID, req.Role)
+	result, err := h.passwords.GuestSession(requestcontext.WithTenantID(r.Context(), tenantID), tenantID, req.Role)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -87,14 +87,14 @@ func (h *AuthHandler) authGuest(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) authRefresh(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		WorkspaceID    string `json:"workspace_id"`
+		TenantID       string `json:"tenant_id"`
 		ApplicationKey string `json:"application_key"`
 		RefreshToken   string `json:"refresh_token"`
 	}
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID, ok := h.requireWorkspace(w, r, req.WorkspaceID)
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
@@ -104,7 +104,7 @@ func (h *AuthHandler) authRefresh(w http.ResponseWriter, r *http.Request) {
 			h.writeError(w, r, http.StatusBadRequest, "identity.application_scope_invalid")
 			return
 		}
-		registered, registerErr := h.applicationRegistered(r.Context(), workspaceID, applicationKey)
+		registered, registerErr := h.applicationRegistered(r.Context(), tenantID, applicationKey)
 		if registerErr != nil {
 			h.writeServiceError(w, r, registerErr)
 			return
@@ -114,7 +114,7 @@ func (h *AuthHandler) authRefresh(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	result, err := h.passwords.RefreshForApplication(requestcontext.WithWorkspaceID(r.Context(), workspaceID), workspaceID, req.RefreshToken, applicationKey)
+	result, err := h.passwords.RefreshForApplication(requestcontext.WithTenantID(r.Context(), tenantID), tenantID, req.RefreshToken, applicationKey)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -124,14 +124,14 @@ func (h *AuthHandler) authRefresh(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) authLogout(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		WorkspaceID    string `json:"workspace_id"`
+		TenantID       string `json:"tenant_id"`
 		ApplicationKey string `json:"application_key"`
 		RefreshToken   string `json:"refresh_token"`
 	}
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	workspaceID, ok := h.requireWorkspace(w, r, req.WorkspaceID)
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
@@ -140,7 +140,7 @@ func (h *AuthHandler) authLogout(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, http.StatusBadRequest, "identity.application_scope_invalid")
 		return
 	}
-	if err := h.passwords.LogoutForApplication(requestcontext.WithWorkspaceID(r.Context(), workspaceID), workspaceID, req.RefreshToken, applicationKey); err != nil {
+	if err := h.passwords.LogoutForApplication(requestcontext.WithTenantID(r.Context(), tenantID), tenantID, req.RefreshToken, applicationKey); err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
@@ -149,11 +149,11 @@ func (h *AuthHandler) authLogout(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) revokeSession(r *http.Request, session authmodel.AuthSession) {
 	if h.passwords != nil {
-		h.passwords.Logout(r.Context(), session.WorkspaceID, session.RefreshToken)
+		h.passwords.Logout(r.Context(), session.TenantID, session.RefreshToken)
 		return
 	}
 	if h.externalAccounts != nil {
-		h.externalAccounts.Logout(r.Context(), session.WorkspaceID, session.RefreshToken)
+		h.externalAccounts.Logout(r.Context(), session.TenantID, session.RefreshToken)
 	}
 }
 

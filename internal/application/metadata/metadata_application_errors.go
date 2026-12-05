@@ -14,22 +14,22 @@ func metadataInstallationScope(purpose string) identitymodel.SystemScope {
 }
 
 func metadataAuthorizeQuery(principal identitymodel.Principal) error {
-	if _, err := identitymodel.NewWorkspaceQueryScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := identitymodel.NewTenantQueryScope(principal.TenantID); !principal.Known || err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }
 
 func metadataAuthorizeCommand(principal identitymodel.Principal) error {
-	if _, err := identitymodel.NewWorkspaceCommandScope(principal.WorkspaceID); !principal.Known || err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+	if _, err := identitymodel.NewTenantCommandScope(principal.TenantID); !principal.Known || err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }
 
-func metadataAuthorizeWorkspaceQuery(workspaceID string) error {
-	if _, err := identitymodel.NewWorkspaceQueryScope(workspaceID); err != nil {
-		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.workspace_scope_required", Err: err}
+func metadataAuthorizeTenantQuery(tenantID string) error {
+	if _, err := identitymodel.NewTenantQueryScope(tenantID); err != nil {
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
 	return nil
 }

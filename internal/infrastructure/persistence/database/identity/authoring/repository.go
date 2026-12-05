@@ -46,7 +46,7 @@ func (r *Repository) Claim(ctx context.Context, candidate identityauthoring.Rece
 	relatedIDsJSON, _ := json.Marshal([]string{strings.TrimSpace(candidate.TargetID)})
 	insertErr := operationreceipt.InsertStarted(ctx, r.store.DB(), r.store.SQLRenderer(), operationreceipt.Started{
 		Leased: operationreceipt.Leased{
-			OperationID: candidate.OperationID, WorkspaceID: candidate.WorkspaceID, ActionKey: candidate.UseCase,
+			OperationID: candidate.OperationID, TenantID: candidate.TenantID, ActionKey: candidate.UseCase,
 			ResourceType: candidate.ResourceType, ResourceID: candidate.TargetID, IdempotencyKey: candidate.IdempotencyKey,
 			RequestFingerprint: candidate.RequestFingerprint, RequestedBy: candidate.ActorID,
 			ResultJSON: candidate.Result, LeaseOwner: candidate.LeaseOwner, LeaseExpiresAt: formatAuthoringTime(candidate.LeaseExpiresAt),
@@ -57,7 +57,7 @@ func (r *Repository) Claim(ctx context.Context, candidate identityauthoring.Rece
 	if insertErr == nil {
 		return identityauthoring.Claim{Decision: idempotency.DecisionAcquired, Receipt: candidate}, nil
 	}
-	current, found, err := r.findByKey(ctx, candidate.WorkspaceID, candidate.IdempotencyKey)
+	current, found, err := r.findByKey(ctx, candidate.TenantID, candidate.IdempotencyKey)
 	if err != nil {
 		return identityauthoring.Claim{}, err
 	}
@@ -77,7 +77,7 @@ func (r *Repository) Claim(ctx context.Context, candidate identityauthoring.Rece
 	candidate.FencingToken = current.FencingToken + 1
 	candidate.LeaseExpiresAt = candidate.UpdatedAt.Add(leaseTTL)
 	reclaimed, err := operationreceipt.ReclaimStarted(ctx, r.store.DB(), r.store.SQLRenderer(), operationreceipt.Reclaim{
-		WorkspaceID: candidate.WorkspaceID, OperationID: candidate.OperationID, RequestFingerprint: candidate.RequestFingerprint,
+		TenantID: candidate.TenantID, OperationID: candidate.OperationID, RequestFingerprint: candidate.RequestFingerprint,
 		LeaseOwner: candidate.LeaseOwner, LeaseExpiresAt: formatAuthoringTime(candidate.LeaseExpiresAt),
 		ExpectedToken: current.FencingToken, ExpiredAt: formatAuthoringTime(candidate.UpdatedAt), UpdatedAt: formatAuthoringTime(candidate.UpdatedAt),
 	})
@@ -87,7 +87,7 @@ func (r *Repository) Claim(ctx context.Context, candidate identityauthoring.Rece
 	if reclaimed {
 		return identityauthoring.Claim{Decision: idempotency.DecisionAcquired, Receipt: candidate}, nil
 	}
-	current, found, err = r.findByKey(ctx, candidate.WorkspaceID, candidate.IdempotencyKey)
+	current, found, err = r.findByKey(ctx, candidate.TenantID, candidate.IdempotencyKey)
 	if err != nil {
 		return identityauthoring.Claim{}, err
 	}
@@ -114,7 +114,7 @@ func (r *Repository) Complete(ctx context.Context, completion identityauthoring.
 		errorCode = result.ErrorCode
 	}
 	completed, err := operationreceipt.CompleteLeased(ctx, r.store.DB(), r.store.SQLRenderer(), operationreceipt.Completion{
-		WorkspaceID: completion.WorkspaceID, OperationID: completion.OperationID, LeaseOwner: completion.LeaseOwner,
+		TenantID: completion.TenantID, OperationID: completion.OperationID, LeaseOwner: completion.LeaseOwner,
 		FencingToken: completion.FencingToken, Status: status, ResultJSON: completion.Result,
 		ErrorCode: errorCode, CompletedAt: formatAuthoringTime(completion.CompletedAt),
 	})
@@ -124,11 +124,11 @@ func (r *Repository) Complete(ctx context.Context, completion identityauthoring.
 	if !completed {
 		return identityauthoring.Receipt{}, identityauthoring.ErrLeaseLost
 	}
-	return r.findByID(ctx, completion.WorkspaceID, completion.OperationID)
+	return r.findByID(ctx, completion.TenantID, completion.OperationID)
 }
 
-func (r *Repository) findByKey(ctx context.Context, workspaceID, key string) (identityauthoring.Receipt, bool, error) {
-	operation, found, err := operationreceipt.LoadLeasedByKey(ctx, r.store.DB(), r.store.SQLRenderer(), workspaceID, authoringOperationOwner, authoringOperationKind, key)
+func (r *Repository) findByKey(ctx context.Context, tenantID, key string) (identityauthoring.Receipt, bool, error) {
+	operation, found, err := operationreceipt.LoadLeasedByKey(ctx, r.store.DB(), r.store.SQLRenderer(), tenantID, authoringOperationOwner, authoringOperationKind, key)
 	if err != nil || !found {
 		return identityauthoring.Receipt{}, found, err
 	}
@@ -136,8 +136,8 @@ func (r *Repository) findByKey(ctx context.Context, workspaceID, key string) (id
 	return receipt, err == nil, err
 }
 
-func (r *Repository) findByID(ctx context.Context, workspaceID, id string) (identityauthoring.Receipt, error) {
-	operation, found, err := operationreceipt.LoadLeasedByID(ctx, r.store.DB(), r.store.SQLRenderer(), workspaceID, authoringOperationOwner, authoringOperationKind, id)
+func (r *Repository) findByID(ctx context.Context, tenantID, id string) (identityauthoring.Receipt, error) {
+	operation, found, err := operationreceipt.LoadLeasedByID(ctx, r.store.DB(), r.store.SQLRenderer(), tenantID, authoringOperationOwner, authoringOperationKind, id)
 	if err != nil || !found {
 		if err == nil {
 			err = sql.ErrNoRows
@@ -153,7 +153,7 @@ func identityAuthoringReceipt(operation operationreceipt.Leased) (identityauthor
 		return identityauthoring.Receipt{}, err
 	}
 	value := identityauthoring.Receipt{
-		OperationID: operation.OperationID, WorkspaceID: operation.WorkspaceID, UseCase: operation.ActionKey,
+		OperationID: operation.OperationID, TenantID: operation.TenantID, UseCase: operation.ActionKey,
 		ResourceType: operation.ResourceType, TargetID: operation.ResourceID, ActorID: operation.RequestedBy,
 		IdempotencyKey: operation.IdempotencyKey, RequestFingerprint: operation.RequestFingerprint, Status: status,
 		Result: operation.ResultJSON, LeaseOwner: operation.LeaseOwner, FencingToken: operation.FencingToken,

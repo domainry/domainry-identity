@@ -79,7 +79,7 @@ func newIdentityAccessTestHandler(access IdentityEffectiveAccess, reviews Identi
 		EffectiveAccess: access,
 		AccessReviews:   reviews,
 		Principal: func(*http.Request) identitymodel.Principal {
-			return identitymodel.Principal{Known: true, WorkspaceID: "workspace", UserID: "admin"}
+			return identitymodel.Principal{Known: true, TenantID: "tenant", UserID: "admin"}
 		},
 		WriteJSON: func(w http.ResponseWriter, status int, value any) {
 			w.WriteHeader(status)

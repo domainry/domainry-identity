@@ -53,7 +53,7 @@ func TestStandaloneRouteInventoryBaseline(t *testing.T) {
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity-route-inventory.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	server, err := New(t.Context(), cfg, testServerAssemblyOptions())
 	if err != nil {
@@ -63,7 +63,7 @@ func TestStandaloneRouteInventoryBaseline(t *testing.T) {
 	routes := server.RouteInventory()
 	sum := sha256.Sum256([]byte(strings.Join(routes, "\n")))
 	const wantCount = 192
-	const wantSHA256 = "d065ebda387abd171ae20408ff7fa810537762dc2e8b6168768776ef91c1001b"
+	const wantSHA256 = "ecd94187ba9f390e96ab9167916946df4388f153e37b9c736b8ae3cabc071264"
 	if len(routes) != wantCount || hex.EncodeToString(sum[:]) != wantSHA256 {
 		t.Fatalf("standalone route inventory count=%d sha256=%s routes=%#v", len(routes), hex.EncodeToString(sum[:]), routes)
 	}
@@ -79,7 +79,7 @@ func TestStandaloneRouteInventoryAndFrozenActionRegistryAreBidirectionallyComple
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity-route-action-coverage.db")
-	cfg.IdentityWorkspaceID = "workspace-primary"
+	cfg.IdentityTenantID = "tenant-primary"
 	cfg.ManifestPath = filepath.Join(projectRoot, "domainry.template.json")
 	server, err := New(t.Context(), cfg, testServerAssemblyOptions())
 	if err != nil {
@@ -269,7 +269,7 @@ func TestHTTPControlsApplyIndependentRateLimitsAndTimeout(t *testing.T) {
 		PublicRequestTimeout: time.Minute, ManagementRequestTimeout: time.Minute, OperationsRequestTimeout: time.Second,
 		PublicRateLimitPerMinute: 1, ManagementRateLimitPerMinute: 1, OperationsRateLimitPerMinute: 1,
 	})
-	support.initializedWorkspaceID = "workspace-primary"
+	support.initializedTenantID = "tenant-primary"
 	support.exposures = testStandaloneExposureResolver(t)
 	now := time.Date(2026, time.August, 27, 12, 0, 0, 0, time.UTC)
 	support.controls.clock = func() time.Time { return now }

@@ -153,7 +153,7 @@ func TestPermissionDefinitionAndSnapshotHashesAreCanonical(t *testing.T) {
 	}
 }
 
-func TestWorkspacePermissionDefinitionsReadSharedRepositoryAcrossReplicas(t *testing.T) {
+func TestTenantPermissionDefinitionsReadSharedRepositoryAcrossReplicas(t *testing.T) {
 	repository := &permissionCatalogRepositoryStub{records: []identitymodel.IdentityPermissionDefinitionRecord{
 		permissionCatalogTestDefinition("business.customer.read", "business.customer", "read", "Read customer", "Business", "test", "application:test"),
 	}}
@@ -162,11 +162,11 @@ func TestWorkspacePermissionDefinitionsReadSharedRepositoryAcrossReplicas(t *tes
 		repository.records[index].Enabled = true
 	}
 	registry := identityTestAuthorizationRegistryWithDirectPermission(t)
-	first, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace")
+	first, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace")
+	second, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,12 +185,12 @@ func TestWorkspacePermissionDefinitionsReadSharedRepositoryAcrossReplicas(t *tes
 	if _, found := second.PermissionDefinitions()[remote.PermissionKey]; found {
 		t.Fatal("second replica route-gate cache unexpectedly observed another replica's reconcile")
 	}
-	shared, err := second.WorkspacePermissionDefinitions(t.Context(), "workspace")
+	shared, err := second.TenantPermissionDefinitions(t.Context(), "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if definition, found := shared[remote.PermissionKey]; !found || !definition.Enabled || definition.DefinitionStatus != identitymodel.IdentityPermissionDefinitionActive {
-		t.Fatalf("workspace authorization did not read committed shared definition: found=%v definition=%+v", found, definition)
+		t.Fatalf("tenant authorization did not read committed shared definition: found=%v definition=%+v", found, definition)
 	}
 }
 
@@ -221,7 +221,7 @@ func TestRolePermissionSelectionsRequireCurrentSelectableDefinitions(t *testing.
 func TestDirectRolePermissionSelectionUsesCurrentRepositoryState(t *testing.T) {
 	registry := identityTestAuthorizationRegistryWithDirectPermission(t)
 	repository := &permissionCatalogRepositoryStub{}
-	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace-primary")
+	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant-primary")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestPermissionReconcileEmitsStableReceiptLogWithGeneratedTraceID(t *testing
 		t.Fatal(err)
 	}
 	repository := &permissionCatalogRepositoryStub{}
-	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace-primary")
+	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant-primary")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestPermissionReconcileEmitsStableReceiptLogWithGeneratedTraceID(t *testing
 		t.Fatalf("reconcile log entries=%v", observed.All())
 	}
 	fields := entries[0].ContextMap()
-	if fields["workspace_id"] != nil || fields["source_owner"] != IdentityBuiltinAuthorizationOwner || fields["snapshot_hash"] != receipt.SnapshotHash || fields["inserted"] != int64(99) {
+	if fields["tenant_id"] != nil || fields["source_owner"] != IdentityBuiltinAuthorizationOwner || fields["snapshot_hash"] != receipt.SnapshotHash || fields["inserted"] != int64(99) {
 		t.Fatalf("reconcile log fields=%v", fields)
 	}
 	traceID, _ := fields["trace_id"].(string)
@@ -282,7 +282,7 @@ func TestPermissionCatalogReconcilesExternalOwnerAndEnablementChangesSharedSnaps
 		t.Fatal(err)
 	}
 	repository := &permissionCatalogRepositoryStub{}
-	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace")
+	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestPermissionCatalogMarksLocalRegistryUsageAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := &permissionCatalogRepositoryStub{}
-	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace")
+	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestPermissionCatalogQueriesExternalActionUsageWithoutPersistingIt(t *testi
 		t.Fatal(err)
 	}
 	repository := &permissionCatalogRepositoryStub{}
-	service, err := NewIdentityPermissionCatalogApplicationService(repository, identityRegistry, "workspace")
+	service, err := NewIdentityPermissionCatalogApplicationService(repository, identityRegistry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestPermissionCatalogQueriesExternalActionUsageWithoutPersistingIt(t *testi
 	if err := service.ValidateDirectPermissionSelections(t.Context(), []string{"customer.read"}); apperror.CodeOf(err) != "backend.identity.permission_not_directly_grantable" {
 		t.Fatalf("bundled permission direct-selection error=%v", err)
 	}
-	stored, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "workspace", "customer.read")
+	stored, found, err := repository.GetIdentityPermissionDefinition(t.Context(), "tenant", "customer.read")
 	if err != nil || !found || stored.PermissionKey != "customer.read" {
 		t.Fatalf("stored definition=%#v found=%t err=%v", stored, found, err)
 	}
@@ -409,7 +409,7 @@ func TestPermissionCatalogQueriesExternalActionUsageWithoutPersistingIt(t *testi
 func TestRoleAuthoringPermissionCatalogReturnsOnlyCurrentDirectChoices(t *testing.T) {
 	registry := identityTestAuthorizationRegistryWithDirectPermission(t)
 	repository := &permissionCatalogRepositoryStub{}
-	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace")
+	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +458,7 @@ func TestPermissionCatalogProtectsOnlyPermissionRecoveryActionFromAdministrative
 		t.Fatal(err)
 	}
 	repository := &permissionCatalogRepositoryStub{}
-	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "workspace")
+	service, err := NewIdentityPermissionCatalogApplicationService(repository, registry, "tenant")
 	if err != nil {
 		t.Fatal(err)
 	}

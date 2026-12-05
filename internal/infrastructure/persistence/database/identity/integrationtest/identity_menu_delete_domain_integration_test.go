@@ -12,12 +12,12 @@ import (
 
 func TestIdentityServiceRemoveMenuDeletesDescendantsAndRoleAssignments(t *testing.T) {
 	store := identitypersistence.NewMemoryIdentityStore()
-	identity, _ := identitybusiness.NewIdentityDomainService(store, nil).ForWorkspace("workspace-primary")
+	identity, _ := identitybusiness.NewIdentityDomainService(store, nil).ForTenant("tenant-primary")
 	identity.ReplaceRoleDefinitions([]identitymodel.RoleSchema{
 		{Key: "admin", Name: "Admin", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.menus.delete")},
 	})
 	for _, role := range []identitymodel.IdentityRole{{RoleID: "admin", Key: "admin", Label: "Admin"}} {
-		seedIdentityProjectionRole(t, store, "workspace-primary", role)
+		seedIdentityProjectionRole(t, store, "tenant-primary", role)
 	}
 	for _, menu := range []identitymodel.IdentityMenu{
 		{MenuID: "parent", SourceOwner: "application:test", Key: "parent-key", Label: "Parent"},

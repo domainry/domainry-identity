@@ -12,13 +12,13 @@ import (
 type identityAccessReviewQueryer = accessreviewpersistence.Queryer
 
 func (s *SQLIdentityStore) accessReviewStore() *accessreviewpersistence.Store {
-	return accessreviewpersistence.New(s, nowString, s.writeIdentityUserRoleAssignmentTx, func(ctx context.Context, tx *sql.Tx, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
-		return roleassignmentpersistence.New(s, nowString).UpsertWithExecutorWithinDataScope(ctx, tx, workspaceID, assignment, scope)
+	return accessreviewpersistence.New(s, nowString, s.writeIdentityUserRoleAssignmentTx, func(ctx context.Context, tx *sql.Tx, tenantID string, assignment identitymodel.IdentityUserRoleAssignment, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+		return roleassignmentpersistence.New(s, nowString).UpsertWithExecutorWithinDataScope(ctx, tx, tenantID, assignment, scope)
 	})
 }
 
-func (s *SQLIdentityStore) writeIdentityUserRoleAssignmentTx(ctx context.Context, tx *sql.Tx, workspaceID string, assignment identitymodel.IdentityUserRoleAssignment) error {
-	return s.writeIdentityUserRoleAssignment(ctx, tx, workspaceID, assignment)
+func (s *SQLIdentityStore) writeIdentityUserRoleAssignmentTx(ctx context.Context, tx *sql.Tx, tenantID string, assignment identitymodel.IdentityUserRoleAssignment) error {
+	return s.writeIdentityUserRoleAssignment(ctx, tx, tenantID, assignment)
 }
 
 func (s *SQLIdentityStore) CreateIdentityAccessReview(ctx context.Context, review identitymodel.IdentityAccessReview) error {
@@ -29,28 +29,28 @@ func (s *SQLIdentityStore) CreateIdentityAccessReviewWithinDataScope(ctx context
 	return s.accessReviewStore().CreateIdentityAccessReviewWithinDataScope(ctx, review, scope)
 }
 
-func (s *SQLIdentityStore) ListIdentityAccessReviews(ctx context.Context, workspaceID, status string) ([]identitymodel.IdentityAccessReview, error) {
-	return s.accessReviewStore().ListIdentityAccessReviews(ctx, workspaceID, status)
+func (s *SQLIdentityStore) ListIdentityAccessReviews(ctx context.Context, tenantID, status string) ([]identitymodel.IdentityAccessReview, error) {
+	return s.accessReviewStore().ListIdentityAccessReviews(ctx, tenantID, status)
 }
 
-func (s *SQLIdentityStore) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, workspaceID, status string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReview, error) {
-	return s.accessReviewStore().ListIdentityAccessReviewsWithinDataScope(ctx, workspaceID, status, scope)
+func (s *SQLIdentityStore) ListIdentityAccessReviewsWithinDataScope(ctx context.Context, tenantID, status string, scope identitymodel.IdentityDataScopeFilter) ([]identitymodel.IdentityAccessReview, error) {
+	return s.accessReviewStore().ListIdentityAccessReviewsWithinDataScope(ctx, tenantID, status, scope)
 }
 
-func (s *SQLIdentityStore) GetIdentityAccessReviewItem(ctx context.Context, workspaceID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	return s.accessReviewStore().GetIdentityAccessReviewItem(ctx, workspaceID, itemID)
+func (s *SQLIdentityStore) GetIdentityAccessReviewItem(ctx context.Context, tenantID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	return s.accessReviewStore().GetIdentityAccessReviewItem(ctx, tenantID, itemID)
 }
 
-func (s *SQLIdentityStore) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, workspaceID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	return s.accessReviewStore().GetIdentityAccessReviewItemWithinDataScope(ctx, workspaceID, itemID, scope)
+func (s *SQLIdentityStore) GetIdentityAccessReviewItemWithinDataScope(ctx context.Context, tenantID, itemID string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	return s.accessReviewStore().GetIdentityAccessReviewItemWithinDataScope(ctx, tenantID, itemID, scope)
 }
 
-func (s *SQLIdentityStore) GetIdentityAccessReviewDecisionReceipt(ctx context.Context, workspaceID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	return s.accessReviewStore().GetIdentityAccessReviewDecisionReceipt(ctx, workspaceID, itemID, idempotencyKey)
+func (s *SQLIdentityStore) GetIdentityAccessReviewDecisionReceipt(ctx context.Context, tenantID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+	return s.accessReviewStore().GetIdentityAccessReviewDecisionReceipt(ctx, tenantID, itemID, idempotencyKey)
 }
 
-func (s *SQLIdentityStore) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, workspaceID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	return s.accessReviewStore().GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx, workspaceID, itemID, idempotencyKey, scope)
+func (s *SQLIdentityStore) GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx context.Context, tenantID, itemID, idempotencyKey string, scope identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+	return s.accessReviewStore().GetIdentityAccessReviewDecisionReceiptWithinDataScope(ctx, tenantID, itemID, idempotencyKey, scope)
 }
 
 func (s *SQLIdentityStore) ApplyIdentityAccessReviewDecision(ctx context.Context, mutation identitymodel.IdentityAccessReviewDecisionMutation) (identitymodel.IdentityAccessReviewDecisionReceipt, error) {
@@ -61,22 +61,22 @@ func (s *SQLIdentityStore) ApplyIdentityAccessReviewDecisionWithinDataScope(ctx 
 	return s.accessReviewStore().ApplyIdentityAccessReviewDecisionWithinDataScope(ctx, mutation, scope)
 }
 
-func (s *SQLIdentityStore) listIdentityAccessReviewItems(ctx context.Context, workspaceID, reviewID string) ([]identitymodel.IdentityAccessReviewItem, error) {
-	return s.accessReviewStore().ListItems(ctx, workspaceID, reviewID)
+func (s *SQLIdentityStore) listIdentityAccessReviewItems(ctx context.Context, tenantID, reviewID string) ([]identitymodel.IdentityAccessReviewItem, error) {
+	return s.accessReviewStore().ListItems(ctx, tenantID, reviewID)
 }
 
-func (s *SQLIdentityStore) loadIdentityAccessReviewItem(ctx context.Context, queryer identityAccessReviewQueryer, workspaceID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
-	return s.accessReviewStore().LoadItem(ctx, queryer, workspaceID, itemID)
+func (s *SQLIdentityStore) loadIdentityAccessReviewItem(ctx context.Context, queryer identityAccessReviewQueryer, tenantID, itemID string) (identitymodel.IdentityAccessReviewItem, bool, error) {
+	return s.accessReviewStore().LoadItem(ctx, queryer, tenantID, itemID)
 }
 
-func (s *SQLIdentityStore) loadIdentityAccessReviewReceipt(ctx context.Context, queryer identityAccessReviewQueryer, workspaceID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
-	return s.accessReviewStore().LoadReceipt(ctx, queryer, workspaceID, itemID, idempotencyKey)
+func (s *SQLIdentityStore) loadIdentityAccessReviewReceipt(ctx context.Context, queryer identityAccessReviewQueryer, tenantID, itemID, idempotencyKey string) (identitymodel.IdentityAccessReviewDecisionReceipt, bool, error) {
+	return s.accessReviewStore().LoadReceipt(ctx, queryer, tenantID, itemID, idempotencyKey)
 }
 
-func (s *SQLIdentityStore) loadIdentityAccessReviewAssignment(ctx context.Context, queryer identityAccessReviewQueryer, workspaceID, userID, roleID string) (identitymodel.IdentityUserRoleAssignment, bool, error) {
-	return s.accessReviewStore().LoadAssignment(ctx, queryer, workspaceID, userID, roleID)
+func (s *SQLIdentityStore) loadIdentityAccessReviewAssignment(ctx context.Context, queryer identityAccessReviewQueryer, tenantID, userID, roleID string) (identitymodel.IdentityUserRoleAssignment, bool, error) {
+	return s.accessReviewStore().LoadAssignment(ctx, queryer, tenantID, userID, roleID)
 }
 
-func (s *SQLIdentityStore) loadIdentityAccessReviewRole(ctx context.Context, queryer identityAccessReviewQueryer, workspaceID, roleID string) (identitymodel.IdentityRole, bool, error) {
-	return s.accessReviewStore().LoadRole(ctx, queryer, workspaceID, roleID)
+func (s *SQLIdentityStore) loadIdentityAccessReviewRole(ctx context.Context, queryer identityAccessReviewQueryer, tenantID, roleID string) (identitymodel.IdentityRole, bool, error) {
+	return s.accessReviewStore().LoadRole(ctx, queryer, tenantID, roleID)
 }

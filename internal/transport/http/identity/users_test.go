@@ -282,7 +282,7 @@ func TestUpdateIdentityUserUsesCurrentResourceForOwnerControlledAuthoring(t *tes
 	handler, response := newIdentityHTTPHandler(repository)
 	handler.principal = func(*http.Request) identitymodel.Principal {
 		return identitymodel.Principal{
-			Known: true, WorkspaceID: "workspace-1", UserID: "builder",
+			Known: true, TenantID: "tenant-1", UserID: "builder",
 			Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.users.update")},
 		}
 	}
@@ -321,7 +321,7 @@ func TestDeleteIdentityUserWithoutProfileReferences(t *testing.T) {
 			}
 			handler, response := newIdentityHTTPHandler(repository)
 			handler.principal = func(*http.Request) identitymodel.Principal {
-				return identitymodel.Principal{Known: true, WorkspaceID: "workspace-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.users.delete")}}
+				return identitymodel.Principal{Known: true, TenantID: "tenant-1", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.users.delete")}}
 			}
 			w, request := identityRoleRequest(http.MethodDelete, "/identity/users/user-1", "", map[string]string{"userID": " user-1 "})
 			handler.deleteIdentityUser(w, request)

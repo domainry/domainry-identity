@@ -7,9 +7,9 @@ The embedded form joins the Runtime Action transaction; it never calls back to
 Runtime over HTTP and generated project code never receives a database handle or
 transaction executor.
 
-Workspace is the only tenant boundary. This contract has no TenantID input,
+Tenant is the only tenant boundary. This contract has no TenantID input,
 mapping, parent-tenant aggregate, or tenant shadow. A project role named
-`tenant_admin` remains only a role key inside one Workspace.
+`tenant_admin` remains only a role key inside one Tenant.
 
 ## Stable consumer surface
 
@@ -63,7 +63,7 @@ Conversely, those lower-level permissions do not authorize HandlerDelivery.
 Identity still applies role audience/assignment eligibility, conflict rules,
 privileged self-grant denial, and the caller's `GrantableRoleKeys` ceiling.
 
-The caller cannot submit Workspace ID, actor ID, actor role, hierarchy, data
+The caller cannot submit Tenant ID, actor ID, actor role, hierarchy, data
 scope, or authorization facts. Identity derives them from the verified bearer,
 the registered application audience, and persisted Identity state. A stale
 authorization revision is rejected.
@@ -99,7 +99,7 @@ session revocation, audit event, and the owner `identity` / kind
 The capability fails closed until the host installs and explicitly binds shared
 Operations persistence.
 
-The idempotency key is scoped by Workspace. Identity fingerprints the canonical
+The idempotency key is scoped by Tenant. Identity fingerprints the canonical
 payload together with the server-derived actor and application audience. An
 exact replay returns the persisted result with `Replayed=true`; reusing the key
 with a different payload returns `backend.idempotency_key_reused`. Durable

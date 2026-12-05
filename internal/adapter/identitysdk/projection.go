@@ -17,25 +17,25 @@ import (
 type sdkProjection struct{ binding *sdkBinding }
 
 func (adapter sdkProjection) FindUser(ctx context.Context, request identitysdk.UserLookup) (identitysdk.User, bool, error) {
-	identity, workspaceContext, err := adapter.scoped(ctx)
+	identity, tenantContext, err := adapter.scoped(ctx)
 	if err != nil {
 		return identitysdk.User{}, false, err
 	}
-	user, found, err := identity.FindUser(workspaceContext, string(request.UserID))
+	user, found, err := identity.FindUser(tenantContext, string(request.UserID))
 	return sdkProjectionUser(user), found, sdkBoundaryError(err)
 }
 
 func (adapter sdkProjection) FindOrganizationUnit(ctx context.Context, request identitysdk.OrganizationUnitLookup) (identitysdk.OrganizationUnit, bool, error) {
-	identity, workspaceContext, err := adapter.scoped(ctx)
+	identity, tenantContext, err := adapter.scoped(ctx)
 	if err != nil {
 		return identitysdk.OrganizationUnit{}, false, err
 	}
-	organizationUnit, found, err := identity.FindOrganizationUnit(workspaceContext, strings.TrimSpace(request.OrgID))
+	organizationUnit, found, err := identity.FindOrganizationUnit(tenantContext, strings.TrimSpace(request.OrgID))
 	return sdkProjectionOrganizationUnit(organizationUnit), found, sdkBoundaryError(err)
 }
 
 func (adapter sdkProjection) ResolveDisplayNames(ctx context.Context, request identitysdk.DisplayNameQuery) (identitysdk.DisplayNameResult, error) {
-	identity, workspaceContext, err := adapter.scoped(ctx)
+	identity, tenantContext, err := adapter.scoped(ctx)
 	if err != nil {
 		return identitysdk.DisplayNameResult{}, err
 	}
@@ -45,7 +45,7 @@ func (adapter sdkProjection) ResolveDisplayNames(ctx context.Context, request id
 		return identitysdk.DisplayNameResult{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.display_name_query_too_large"}
 	}
 	result := identitysdk.DisplayNameResult{Users: []identitysdk.DisplayName{}, OrganizationUnits: []identitysdk.DisplayName{}}
-	users, organizationUnits, err := identity.ResolveProjectionDisplayNames(workspaceContext, sdkDisplayNameIDs(userIDs), sdkDisplayNameIDs(organizationUnitIDs))
+	users, organizationUnits, err := identity.ResolveProjectionDisplayNames(tenantContext, sdkDisplayNameIDs(userIDs), sdkDisplayNameIDs(organizationUnitIDs))
 	if err != nil {
 		return identitysdk.DisplayNameResult{}, sdkBoundaryError(err)
 	}
@@ -93,11 +93,11 @@ func sdkDisplayName(id, name string) identitysdk.DisplayName {
 }
 
 func (adapter sdkProjection) ListUsers(ctx context.Context, request identitysdk.ProjectionQuery) ([]identitysdk.User, error) {
-	identity, workspaceContext, err := adapter.scoped(ctx)
+	identity, tenantContext, err := adapter.scoped(ctx)
 	if err != nil {
 		return nil, err
 	}
-	values, err := identity.ListProjectionUsers(workspaceContext)
+	values, err := identity.ListProjectionUsers(tenantContext)
 	if err != nil {
 		return nil, sdkBoundaryError(err)
 	}
@@ -109,11 +109,11 @@ func (adapter sdkProjection) ListUsers(ctx context.Context, request identitysdk.
 }
 
 func (adapter sdkProjection) ListRoles(ctx context.Context, request identitysdk.ProjectionQuery) ([]identitysdk.Role, error) {
-	identity, workspaceContext, err := adapter.scoped(ctx)
+	identity, tenantContext, err := adapter.scoped(ctx)
 	if err != nil {
 		return nil, err
 	}
-	values, err := identity.ListProjectionRoles(workspaceContext)
+	values, err := identity.ListProjectionRoles(tenantContext)
 	if err != nil {
 		return nil, sdkBoundaryError(err)
 	}
@@ -125,11 +125,11 @@ func (adapter sdkProjection) ListRoles(ctx context.Context, request identitysdk.
 }
 
 func (adapter sdkProjection) ListUserRoleAssignments(ctx context.Context, request identitysdk.UserRoleAssignmentQuery) ([]identitysdk.UserRoleAssignment, error) {
-	identity, workspaceContext, err := adapter.scoped(ctx)
+	identity, tenantContext, err := adapter.scoped(ctx)
 	if err != nil {
 		return nil, err
 	}
-	values, err := identity.ListProjectionUserRoleAssignments(workspaceContext, string(request.UserID))
+	values, err := identity.ListProjectionUserRoleAssignments(tenantContext, string(request.UserID))
 	if err != nil {
 		return nil, sdkBoundaryError(err)
 	}
@@ -148,17 +148,17 @@ func (adapter sdkProjection) scoped(ctx context.Context) (*identityapplication.I
 	if !ok {
 		return nil, ctx, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_required"}
 	}
-	application := identitysdk.ApplicationRef{WorkspaceID: scope.WorkspaceID, ApplicationKey: scope.ApplicationKey}
+	application := identitysdk.ApplicationRef{TenantID: scope.TenantID, ApplicationKey: scope.ApplicationKey}
 	if found, err := adapter.binding.applicationRegistered(ctx, application); err != nil {
 		return nil, ctx, sdkBoundaryError(err)
 	} else if !found {
 		return nil, ctx, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 	}
-	identity, err := adapter.binding.identity.ForWorkspace(string(scope.WorkspaceID))
+	identity, err := adapter.binding.identity.ForTenant(string(scope.TenantID))
 	if err != nil {
 		return nil, ctx, sdkBoundaryError(err)
 	}
-	return identity, requestcontext.WithWorkspaceID(ctx, string(scope.WorkspaceID)), nil
+	return identity, requestcontext.WithTenantID(ctx, string(scope.TenantID)), nil
 }
 
 func sdkProjectionUser(value identitymodel.IdentityUser) identitysdk.User {

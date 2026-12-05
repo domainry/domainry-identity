@@ -54,10 +54,10 @@ func (s *IdentityApplicationService) SearchUserProjection(ctx context.Context, q
 	if security == nil {
 		return IdentityUserProjectionPage{}, apperror.New(apperror.KindUnavailable, "backend.identity.user_projection_security_unavailable", nil, nil)
 	}
-	return s.searchUserProjection(ctx, query, identitymodel.Principal{}, "", func(ctx context.Context, workspaceID string, userIDs []string) (map[string]IdentityUserProjectionSecuritySummary, error) {
+	return s.searchUserProjection(ctx, query, identitymodel.Principal{}, "", func(ctx context.Context, tenantID string, userIDs []string) (map[string]IdentityUserProjectionSecuritySummary, error) {
 		summaries := make(map[string]IdentityUserProjectionSecuritySummary, len(userIDs))
 		for _, userID := range userIDs {
-			summary, err := security(ctx, workspaceID, userID)
+			summary, err := security(ctx, tenantID, userID)
 			if err != nil {
 				return nil, err
 			}
@@ -71,10 +71,10 @@ func (s *IdentityApplicationService) SearchUserProjectionWithinDataScope(ctx con
 	if security == nil {
 		return IdentityUserProjectionPage{}, apperror.New(apperror.KindUnavailable, "backend.identity.user_projection_security_unavailable", nil, nil)
 	}
-	return s.searchUserProjection(ctx, query, actor, permissionKey, func(ctx context.Context, workspaceID string, userIDs []string) (map[string]IdentityUserProjectionSecuritySummary, error) {
+	return s.searchUserProjection(ctx, query, actor, permissionKey, func(ctx context.Context, tenantID string, userIDs []string) (map[string]IdentityUserProjectionSecuritySummary, error) {
 		summaries := make(map[string]IdentityUserProjectionSecuritySummary, len(userIDs))
 		for _, userID := range userIDs {
-			summary, err := security(ctx, workspaceID, userID)
+			summary, err := security(ctx, tenantID, userID)
 			if err != nil {
 				return nil, err
 			}
@@ -118,17 +118,17 @@ func (s *IdentityApplicationService) searchUserProjection(ctx context.Context, q
 	}
 	var facts identitymodel.IdentityUserProjectionFacts
 	if repository, ok := scoped.Repository().(identityrepository.IdentityUserProjectionFactsRepository); ok {
-		facts, err = repository.ListIdentityUserProjectionFacts(ctx, scoped.WorkspaceID(), userIDs)
+		facts, err = repository.ListIdentityUserProjectionFacts(ctx, scoped.TenantID(), userIDs)
 		if err != nil {
 			return IdentityUserProjectionPage{}, err
 		}
 	} else {
-		facts.RoleAssignments, err = scoped.Repository().ListIdentityUserRoleAssignments(ctx, scoped.WorkspaceID(), "")
+		facts.RoleAssignments, err = scoped.Repository().ListIdentityUserRoleAssignments(ctx, scoped.TenantID(), "")
 		if err != nil {
 			return IdentityUserProjectionPage{}, err
 		}
 		for _, userID := range userIDs {
-			bindings, listErr := scoped.Repository().ListIdentityProfileBindingsByUser(ctx, scoped.WorkspaceID(), userID)
+			bindings, listErr := scoped.Repository().ListIdentityProfileBindingsByUser(ctx, scoped.TenantID(), userID)
 			if listErr != nil {
 				return IdentityUserProjectionPage{}, listErr
 			}
@@ -140,7 +140,7 @@ func (s *IdentityApplicationService) searchUserProjection(ctx context.Context, q
 			}
 		}
 	}
-	roles, err := scoped.Repository().ListIdentityRoles(ctx, scoped.WorkspaceID())
+	roles, err := scoped.Repository().ListIdentityRoles(ctx, scoped.TenantID())
 	if err != nil {
 		return IdentityUserProjectionPage{}, err
 	}
@@ -156,7 +156,7 @@ func (s *IdentityApplicationService) searchUserProjection(ctx context.Context, q
 	for _, binding := range facts.ProfileBindings {
 		bindingsByUser[binding.IdentityUserID] = append(bindingsByUser[binding.IdentityUserID], binding)
 	}
-	securitySummaries, err := security(ctx, scoped.WorkspaceID(), userIDs)
+	securitySummaries, err := security(ctx, scoped.TenantID(), userIDs)
 	if err != nil {
 		return IdentityUserProjectionPage{}, err
 	}

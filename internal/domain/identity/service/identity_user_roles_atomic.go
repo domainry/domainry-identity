@@ -31,7 +31,7 @@ func (s *IdentityDomainService) UpsertUserWithRoles(
 	if !ok {
 		return internalError("scoped atomic identity user role reconcile unavailable", nil)
 	}
-	updated, err := repository.UpsertIdentityUserWithRoleAssignmentsWithinDataScopeAtomically(ctx, s.workspace, user, prepared, identitycontract.IdentityPermissionDataScopeFilter(actor, identitycontract.IdentityUserRoleAssignmentsAccountUpdatePermission))
+	updated, err := repository.UpsertIdentityUserWithRoleAssignmentsWithinDataScopeAtomically(ctx, s.tenant, user, prepared, identitycontract.IdentityPermissionDataScopeFilter(actor, identitycontract.IdentityUserRoleAssignmentsAccountUpdatePermission))
 	if err != nil {
 		return err
 	}

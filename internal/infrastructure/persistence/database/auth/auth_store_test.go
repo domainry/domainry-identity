@@ -51,12 +51,12 @@ func TestAuthSessionStateRevocationConcurrencyAndRestartPersistence(t *testing.T
 		{UserID: "user", SessionID: "session-expired", TokenHash: "expired", ExpiresAt: now.Add(-time.Minute).Format(time.RFC3339)},
 	}
 	for _, token := range tokens {
-		if err := repository.CreateAuthRefreshToken(t.Context(), "workspace-a", token); err != nil {
+		if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-a", token); err != nil {
 			store.Close()
 			t.Fatal(err)
 		}
 	}
-	if state, err := repository.AuthSessionState(t.Context(), "workspace-a", "user", "session-current", now); err != nil || state != authrepository.AuthSessionStateActive {
+	if state, err := repository.AuthSessionState(t.Context(), "tenant-a", "user", "session-current", now); err != nil || state != authrepository.AuthSessionStateActive {
 		store.Close()
 		t.Fatalf("current state=%q err=%v", state, err)
 	}
@@ -67,7 +67,7 @@ func TestAuthSessionStateRevocationConcurrencyAndRestartPersistence(t *testing.T
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			count, err := repository.RevokeOtherAuthSessions(t.Context(), "workspace-a", "user", "session-current", now.Format(time.RFC3339))
+			count, err := repository.RevokeOtherAuthSessions(t.Context(), "tenant-a", "user", "session-current", now.Format(time.RFC3339))
 			counts <- count
 			errs <- err
 		}()
@@ -89,27 +89,27 @@ func TestAuthSessionStateRevocationConcurrencyAndRestartPersistence(t *testing.T
 		store.Close()
 		t.Fatalf("logical sessions revoked=%d, want 1", total)
 	}
-	if state, _ := repository.AuthSessionState(t.Context(), "workspace-a", "user", "session-current", now); state != authrepository.AuthSessionStateActive {
+	if state, _ := repository.AuthSessionState(t.Context(), "tenant-a", "user", "session-current", now); state != authrepository.AuthSessionStateActive {
 		store.Close()
 		t.Fatalf("current session state=%q", state)
 	}
-	if state, _ := repository.AuthSessionState(t.Context(), "workspace-a", "user", "session-other", now); state != authrepository.AuthSessionStateRevoked {
+	if state, _ := repository.AuthSessionState(t.Context(), "tenant-a", "user", "session-other", now); state != authrepository.AuthSessionStateRevoked {
 		store.Close()
 		t.Fatalf("other session state=%q", state)
 	}
 	store.Close()
 	store, repository = open()
 	defer store.Close()
-	if state, _ := repository.AuthSessionState(t.Context(), "workspace-a", "user", "session-other", now); state != authrepository.AuthSessionStateRevoked {
+	if state, _ := repository.AuthSessionState(t.Context(), "tenant-a", "user", "session-other", now); state != authrepository.AuthSessionStateRevoked {
 		t.Fatalf("restarted revoked state=%q", state)
 	}
-	if state, _ := repository.AuthSessionState(t.Context(), "workspace-a", "other-user", "session-foreign", now); state != authrepository.AuthSessionStateActive {
+	if state, _ := repository.AuthSessionState(t.Context(), "tenant-a", "other-user", "session-foreign", now); state != authrepository.AuthSessionStateActive {
 		t.Fatalf("cross-user session state=%q", state)
 	}
-	if count, err := repository.RevokeAuthRefreshTokensForUser(t.Context(), "workspace-a", "user", now.Format(time.RFC3339)); err != nil || count != 1 {
+	if count, err := repository.RevokeAuthRefreshTokensForUser(t.Context(), "tenant-a", "user", now.Format(time.RFC3339)); err != nil || count != 1 {
 		t.Fatalf("force logout count=%d err=%v", count, err)
 	}
-	if state, _ := repository.AuthSessionState(t.Context(), "workspace-a", "user", "session-current", now); state != authrepository.AuthSessionStateRevoked {
+	if state, _ := repository.AuthSessionState(t.Context(), "tenant-a", "user", "session-current", now); state != authrepository.AuthSessionStateRevoked {
 		t.Fatalf("force-logged-out state=%q", state)
 	}
 }
@@ -127,7 +127,7 @@ func TestRefreshTokenRotationIsAtomicUnderConcurrency(t *testing.T) {
 	repository := NewAuthStore(identity)
 	now := time.Now().UTC()
 	old := identitymodel.AuthRefreshToken{UserID: "user", SessionID: "session", TokenHash: "old-hash", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
-	if err := repository.CreateAuthRefreshToken(t.Context(), "workspace-primary", old); err != nil {
+	if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-primary", old); err != nil {
 		t.Fatal(err)
 	}
 	var successes atomic.Int32
@@ -137,7 +137,7 @@ func TestRefreshTokenRotationIsAtomicUnderConcurrency(t *testing.T) {
 		go func() {
 			defer wait.Done()
 			replacement := identitymodel.AuthRefreshToken{UserID: "user", SessionID: "session", TokenHash: fmt.Sprintf("hash-%d", index), ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
-			rotated, rotateErr := repository.RotateAuthRefreshToken(t.Context(), "workspace-primary", old.TokenHash, now.Format(time.RFC3339), replacement)
+			rotated, rotateErr := repository.RotateAuthRefreshToken(t.Context(), "tenant-primary", old.TokenHash, now.Format(time.RFC3339), replacement)
 			if rotateErr != nil {
 				t.Errorf("rotate: %v", rotateErr)
 				return
@@ -151,7 +151,7 @@ func TestRefreshTokenRotationIsAtomicUnderConcurrency(t *testing.T) {
 	if successes.Load() != 1 {
 		t.Fatalf("atomic rotation successes=%d want 1", successes.Load())
 	}
-	tokens, err := repository.ListAuthRefreshTokensForUser(t.Context(), "workspace-primary", "user")
+	tokens, err := repository.ListAuthRefreshTokensForUser(t.Context(), "tenant-primary", "user")
 	if err != nil || len(tokens) != 2 {
 		t.Fatalf("tokens=%#v err=%v", tokens, err)
 	}
@@ -169,7 +169,7 @@ func TestLoginFailureCounterIsAtomicUnderConcurrency(t *testing.T) {
 	}
 	repository := NewAuthStore(identity)
 	credential := identitymodel.IdentityCredential{UserID: "login-user", PasswordHash: "hash", PasswordUpdatedAt: "2026-08-17T00:00:00Z"}
-	if err := repository.UpsertIdentityCredential(t.Context(), "workspace-primary", credential); err != nil {
+	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-primary", credential); err != nil {
 		t.Fatal(err)
 	}
 	const attempts = 16
@@ -179,13 +179,13 @@ func TestLoginFailureCounterIsAtomicUnderConcurrency(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			if err := repository.RecordIdentityLoginFailure(t.Context(), "workspace-primary", credential.UserID, 5, lockedUntil, "2026-08-17T00:00:01Z"); err != nil {
+			if err := repository.RecordIdentityLoginFailure(t.Context(), "tenant-primary", credential.UserID, 5, lockedUntil, "2026-08-17T00:00:01Z"); err != nil {
 				t.Errorf("record login failure: %v", err)
 			}
 		}()
 	}
 	wait.Wait()
-	loaded, found, err := repository.GetIdentityCredential(t.Context(), "workspace-primary", credential.UserID)
+	loaded, found, err := repository.GetIdentityCredential(t.Context(), "tenant-primary", credential.UserID)
 	if err != nil || !found || loaded.FailedLoginCount != attempts || loaded.LockedUntil != lockedUntil {
 		t.Fatalf("credential=%#v found=%v err=%v", loaded, found, err)
 	}
@@ -204,11 +204,11 @@ func TestAuthMutationCompletionMapsOwnerAndFencingMismatchToLeaseLost(t *testing
 	installAndBindAuthTestSharedOperations(t, identity)
 	repository := NewAuthStore(identity, store.IdempotencyMetrics(t.Context()))
 	now := time.Date(2026, 7, 19, 18, 0, 0, 0, time.UTC)
-	claim, err := repository.TryBeginAuthMutation(t.Context(), "workspace-a", authmodel.AuthMutationClaimRequest{Receipt: authmodel.AuthMutationReceipt{WorkspaceID: "workspace-a", UseCase: "auth.password_reset", TargetID: "user-a", ActorID: "actor-a", IdempotencyKey: "reset-a"}, RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now})
+	claim, err := repository.TryBeginAuthMutation(t.Context(), "tenant-a", authmodel.AuthMutationClaimRequest{Receipt: authmodel.AuthMutationReceipt{TenantID: "tenant-a", UseCase: "auth.password_reset", TargetID: "user-a", ActorID: "actor-a", IdempotencyKey: "reset-a"}, RequestFingerprint: "fingerprint", LeaseOwner: "runtime-a", LeaseTTL: time.Minute, Now: now})
 	if err != nil || claim.Decision != idempotency.DecisionAcquired {
 		t.Fatalf("claim=%#v err=%v", claim, err)
 	}
-	_, err = repository.CompleteAuthMutation(t.Context(), "workspace-a", authmodel.AuthMutationCompletion{ReceiptID: claim.Receipt.ID, LeaseOwner: "runtime-b", FencingToken: claim.Receipt.FencingToken, Result: true, ExpiresAt: now.Add(time.Hour), Now: now})
+	_, err = repository.CompleteAuthMutation(t.Context(), "tenant-a", authmodel.AuthMutationCompletion{ReceiptID: claim.Receipt.ID, LeaseOwner: "runtime-b", FencingToken: claim.Receipt.FencingToken, Result: true, ExpiresAt: now.Add(time.Hour), Now: now})
 	if !mutation.IsMutationConflict(err, mutation.MutationConflictLeaseLost) {
 		t.Fatalf("wrong owner error=%v", err)
 	}
@@ -226,33 +226,33 @@ func TestAuthStoreContractAndCancellation(t *testing.T) {
 	}
 	repository := NewAuthStore(identity)
 	credential := identitymodel.IdentityCredential{UserID: "auth-user", PasswordHash: "hash", PasswordUpdatedAt: "2026-07-12T00:00:00Z"}
-	if err := repository.UpsertIdentityCredential(t.Context(), "workspace-primary", credential); err != nil {
+	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-primary", credential); err != nil {
 		t.Fatalf("upsert credential: %v", err)
 	}
-	loaded, found, err := repository.GetIdentityCredential(t.Context(), "workspace-primary", credential.UserID)
+	loaded, found, err := repository.GetIdentityCredential(t.Context(), "tenant-primary", credential.UserID)
 	if err != nil || !found || loaded.PasswordHash != credential.PasswordHash {
 		t.Fatalf("credential=%#v found=%v err=%v", loaded, found, err)
 	}
 	token := identitymodel.AuthRefreshToken{UserID: credential.UserID, SessionID: "session-context", TokenHash: "token-context", ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
-	if err := repository.CreateAuthRefreshToken(t.Context(), "workspace-primary", token); err != nil {
+	if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-primary", token); err != nil {
 		t.Fatalf("create refresh token: %v", err)
 	}
-	if tokens, err := repository.ListAuthRefreshTokensForUser(t.Context(), "workspace-primary", credential.UserID); err != nil || len(tokens) != 1 {
+	if tokens, err := repository.ListAuthRefreshTokensForUser(t.Context(), "tenant-primary", credential.UserID); err != nil || len(tokens) != 1 {
 		t.Fatalf("tokens=%#v err=%v", tokens, err)
 	}
 	account := identitymodel.IdentityExternalAccount{ExternalAccountID: "external-context", UserID: credential.UserID, Provider: "oidc", ProviderSubject: "subject-context"}
-	if err := repository.UpsertIdentityExternalAccount(t.Context(), "workspace-primary", account); err != nil {
+	if err := repository.UpsertIdentityExternalAccount(t.Context(), "tenant-primary", account); err != nil {
 		t.Fatalf("upsert external account: %v", err)
 	}
-	if accounts, err := repository.ListIdentityExternalAccounts(t.Context(), "workspace-primary", credential.UserID); err != nil || len(accounts) != 1 {
+	if accounts, err := repository.ListIdentityExternalAccounts(t.Context(), "tenant-primary", credential.UserID); err != nil || len(accounts) != 1 {
 		t.Fatalf("accounts=%#v err=%v", accounts, err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := repository.GetIdentityCredential(cancelled, "workspace-primary", credential.UserID); !errors.Is(err, context.Canceled) {
+	if _, _, err := repository.GetIdentityCredential(cancelled, "tenant-primary", credential.UserID); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled credential query error=%v", err)
 	}
-	if err := repository.CreateAuthRefreshToken(cancelled, "workspace-primary", identitymodel.AuthRefreshToken{}); !errors.Is(err, context.Canceled) {
+	if err := repository.CreateAuthRefreshToken(cancelled, "tenant-primary", identitymodel.AuthRefreshToken{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled token insert error=%v", err)
 	}
 }
@@ -263,7 +263,7 @@ func TestAuthStoreReadyRejectsZeroValue(t *testing.T) {
 	}
 }
 
-func TestAuthStoreWorkspaceIsolationContract(t *testing.T) {
+func TestAuthStoreTenantIsolationContract(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if err := store.EnsureIdentitySchema(t.Context()); err != nil {
@@ -274,106 +274,106 @@ func TestAuthStoreWorkspaceIsolationContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	repository := NewAuthStore(identity)
-	if err := identity.UpsertIdentityUser(t.Context(), "workspace-a", identitymodel.IdentityUser{
+	if err := identity.UpsertIdentityUser(t.Context(), "tenant-a", identitymodel.IdentityUser{
 		UserID: "invited-user", Name: "Invited User", Email: "invited@example.test", Status: identitymodel.IdentityStatusActive,
 	}); err != nil {
 		t.Fatalf("upsert invited identity user: %v", err)
 	}
-	if workspaceID, found, err := repository.GlobalLoginWorkspace(t.Context(), " INVITED@EXAMPLE.TEST "); err != nil || !found || workspaceID != "workspace-a" {
-		t.Fatalf("global login workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalLoginTenant(t.Context(), " INVITED@EXAMPLE.TEST "); err != nil || !found || tenantID != "tenant-a" {
+		t.Fatalf("global login tenant=%q found=%v err=%v", tenantID, found, err)
 	}
-	if workspaceID, found, err := repository.GlobalLoginWorkspace(t.Context(), "missing@example.test"); err != nil || found || workspaceID != "" {
-		t.Fatalf("missing global login workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalLoginTenant(t.Context(), "missing@example.test"); err != nil || found || tenantID != "" {
+		t.Fatalf("missing global login tenant=%q found=%v err=%v", tenantID, found, err)
 	}
 
 	credentialA := identitymodel.IdentityCredential{UserID: "auth-user-a", PasswordHash: "hash-a", PasswordUpdatedAt: "2026-07-19T00:00:00Z"}
 	credentialB := identitymodel.IdentityCredential{UserID: "auth-user-b", PasswordHash: "hash-b", PasswordUpdatedAt: "2026-07-19T00:00:00Z"}
-	if err := repository.UpsertIdentityCredential(t.Context(), "workspace-a", credentialA); err != nil {
-		t.Fatalf("upsert workspace A credential: %v", err)
+	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-a", credentialA); err != nil {
+		t.Fatalf("upsert tenant A credential: %v", err)
 	}
-	if err := repository.UpsertIdentityCredential(t.Context(), "workspace-b", credentialB); err != nil {
-		t.Fatalf("upsert workspace B credential: %v", err)
+	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-b", credentialB); err != nil {
+		t.Fatalf("upsert tenant B credential: %v", err)
 	}
-	if _, found, err := repository.GetIdentityCredential(t.Context(), "workspace-b", credentialA.UserID); err != nil || found {
-		t.Fatalf("workspace B observed workspace A credential: found=%v err=%v", found, err)
+	if _, found, err := repository.GetIdentityCredential(t.Context(), "tenant-b", credentialA.UserID); err != nil || found {
+		t.Fatalf("tenant B observed tenant A credential: found=%v err=%v", found, err)
 	}
 
 	expiresAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	tokenA := identitymodel.AuthRefreshToken{UserID: credentialA.UserID, SessionID: "session-a", TokenHash: "shared-token-hash", ExpiresAt: expiresAt}
 	tokenB := identitymodel.AuthRefreshToken{UserID: credentialB.UserID, SessionID: "session-b", TokenHash: "shared-token-hash", ExpiresAt: expiresAt}
-	if err := repository.CreateAuthRefreshToken(t.Context(), "workspace-a", tokenA); err != nil {
-		t.Fatalf("create workspace A token: %v", err)
+	if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-a", tokenA); err != nil {
+		t.Fatalf("create tenant A token: %v", err)
 	}
-	if workspaceID, found, err := repository.GlobalRefreshTokenWorkspace(t.Context(), tokenA.TokenHash); err != nil || !found || workspaceID != "workspace-a" {
-		t.Fatalf("global refresh workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalRefreshTokenTenant(t.Context(), tokenA.TokenHash); err != nil || !found || tenantID != "tenant-a" {
+		t.Fatalf("global refresh tenant=%q found=%v err=%v", tenantID, found, err)
 	}
-	if err := repository.CreateAuthRefreshToken(t.Context(), "workspace-b", tokenB); err != nil {
-		t.Fatalf("create workspace B token: %v", err)
+	if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-b", tokenB); err != nil {
+		t.Fatalf("create tenant B token: %v", err)
 	}
-	if workspaceID, found, err := repository.GlobalRefreshTokenWorkspace(t.Context(), tokenA.TokenHash); err != nil || found || workspaceID != "" {
-		t.Fatalf("ambiguous global refresh workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalRefreshTokenTenant(t.Context(), tokenA.TokenHash); err != nil || found || tenantID != "" {
+		t.Fatalf("ambiguous global refresh tenant=%q found=%v err=%v", tenantID, found, err)
 	}
-	loadedA, found, err := repository.GetAuthRefreshTokenByHash(t.Context(), "workspace-a", tokenA.TokenHash)
+	loadedA, found, err := repository.GetAuthRefreshTokenByHash(t.Context(), "tenant-a", tokenA.TokenHash)
 	if err != nil || !found || loadedA.TokenHash != tokenA.TokenHash {
-		t.Fatalf("workspace A token=%#v found=%v err=%v", loadedA, found, err)
+		t.Fatalf("tenant A token=%#v found=%v err=%v", loadedA, found, err)
 	}
-	loadedB, found, err := repository.GetAuthRefreshTokenByHash(t.Context(), "workspace-b", tokenB.TokenHash)
+	loadedB, found, err := repository.GetAuthRefreshTokenByHash(t.Context(), "tenant-b", tokenB.TokenHash)
 	if err != nil || !found || loadedB.TokenHash != tokenB.TokenHash {
-		t.Fatalf("workspace B token=%#v found=%v err=%v", loadedB, found, err)
+		t.Fatalf("tenant B token=%#v found=%v err=%v", loadedB, found, err)
 	}
-	if err := repository.RevokeAuthRefreshToken(t.Context(), "workspace-b", tokenA.TokenHash, "2026-07-19T01:00:00Z", ""); err != nil {
-		t.Fatalf("cross-workspace revoke: %v", err)
+	if err := repository.RevokeAuthRefreshToken(t.Context(), "tenant-b", tokenA.TokenHash, "2026-07-19T01:00:00Z", ""); err != nil {
+		t.Fatalf("cross-tenant revoke: %v", err)
 	}
-	loadedA, found, err = repository.GetAuthRefreshTokenByHash(t.Context(), "workspace-a", tokenA.TokenHash)
+	loadedA, found, err = repository.GetAuthRefreshTokenByHash(t.Context(), "tenant-a", tokenA.TokenHash)
 	if err != nil || !found || loadedA.RevokedAt != "" {
-		t.Fatalf("cross-workspace revoke changed workspace A token: %#v found=%v err=%v", loadedA, found, err)
+		t.Fatalf("cross-tenant revoke changed tenant A token: %#v found=%v err=%v", loadedA, found, err)
 	}
 
 	accountA := identitymodel.IdentityExternalAccount{ExternalAccountID: "external-a", UserID: credentialA.UserID, Provider: "oidc", ProviderSubject: "shared-subject"}
-	accountB := identitymodel.IdentityExternalAccount{ExternalAccountID: "external-b", UserID: credentialB.UserID, Provider: "oidc", ProviderSubject: "workspace-b-subject"}
-	if err := repository.UpsertIdentityExternalAccount(t.Context(), "workspace-a", accountA); err != nil {
-		t.Fatalf("upsert workspace A account: %v", err)
+	accountB := identitymodel.IdentityExternalAccount{ExternalAccountID: "external-b", UserID: credentialB.UserID, Provider: "oidc", ProviderSubject: "tenant-b-subject"}
+	if err := repository.UpsertIdentityExternalAccount(t.Context(), "tenant-a", accountA); err != nil {
+		t.Fatalf("upsert tenant A account: %v", err)
 	}
-	if workspaceID, found, err := repository.GlobalExternalAccountWorkspace(t.Context(), "OIDC", accountA.ProviderSubject); err != nil || !found || workspaceID != "workspace-a" {
-		t.Fatalf("global external account workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalExternalAccountTenant(t.Context(), "OIDC", accountA.ProviderSubject); err != nil || !found || tenantID != "tenant-a" {
+		t.Fatalf("global external account tenant=%q found=%v err=%v", tenantID, found, err)
 	}
 	duplicate := accountB
 	duplicate.ExternalAccountID = "external-ambiguous"
 	duplicate.ProviderSubject = accountA.ProviderSubject
-	if err := repository.UpsertIdentityExternalAccount(t.Context(), "workspace-b", duplicate); err != nil {
+	if err := repository.UpsertIdentityExternalAccount(t.Context(), "tenant-b", duplicate); err != nil {
 		t.Fatalf("upsert ambiguous provider subject: %v", err)
 	}
-	if workspaceID, found, err := repository.GlobalExternalAccountWorkspace(t.Context(), accountA.Provider, accountA.ProviderSubject); err != nil || found || workspaceID != "" {
-		t.Fatalf("ambiguous external account workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalExternalAccountTenant(t.Context(), accountA.Provider, accountA.ProviderSubject); err != nil || found || tenantID != "" {
+		t.Fatalf("ambiguous external account tenant=%q found=%v err=%v", tenantID, found, err)
 	}
-	if err := repository.UpsertIdentityExternalAccount(t.Context(), "workspace-b", accountB); err != nil {
-		t.Fatalf("upsert workspace B account: %v", err)
+	if err := repository.UpsertIdentityExternalAccount(t.Context(), "tenant-b", accountB); err != nil {
+		t.Fatalf("upsert tenant B account: %v", err)
 	}
-	if workspaceID, found, err := repository.GlobalExternalAccountWorkspace(t.Context(), accountB.Provider, accountB.ProviderSubject); err != nil || !found || workspaceID != "workspace-b" {
-		t.Fatalf("workspace B external account workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalExternalAccountTenant(t.Context(), accountB.Provider, accountB.ProviderSubject); err != nil || !found || tenantID != "tenant-b" {
+		t.Fatalf("tenant B external account tenant=%q found=%v err=%v", tenantID, found, err)
 	}
-	sameWorkspaceDuplicate := accountB
-	sameWorkspaceDuplicate.ExternalAccountID = "external-b-duplicate"
-	if err := repository.UpsertIdentityExternalAccount(t.Context(), "workspace-b", sameWorkspaceDuplicate); err != nil {
-		t.Fatalf("upsert same-Workspace ambiguous provider subject: %v", err)
+	sameTenantDuplicate := accountB
+	sameTenantDuplicate.ExternalAccountID = "external-b-duplicate"
+	if err := repository.UpsertIdentityExternalAccount(t.Context(), "tenant-b", sameTenantDuplicate); err != nil {
+		t.Fatalf("upsert same-Tenant ambiguous provider subject: %v", err)
 	}
-	if workspaceID, found, err := repository.GlobalExternalAccountWorkspace(t.Context(), accountB.Provider, accountB.ProviderSubject); err != nil || found || workspaceID != "" {
-		t.Fatalf("same-Workspace ambiguous external account workspace=%q found=%v err=%v", workspaceID, found, err)
+	if tenantID, found, err := repository.GlobalExternalAccountTenant(t.Context(), accountB.Provider, accountB.ProviderSubject); err != nil || found || tenantID != "" {
+		t.Fatalf("same-Tenant ambiguous external account tenant=%q found=%v err=%v", tenantID, found, err)
 	}
-	accountsA, err := repository.ListIdentityExternalAccounts(t.Context(), "workspace-a", "")
+	accountsA, err := repository.ListIdentityExternalAccounts(t.Context(), "tenant-a", "")
 	if err != nil || len(accountsA) != 1 || accountsA[0].ExternalAccountID != accountA.ExternalAccountID {
-		t.Fatalf("workspace A accounts=%#v err=%v", accountsA, err)
+		t.Fatalf("tenant A accounts=%#v err=%v", accountsA, err)
 	}
-	if err := repository.RemoveIdentityExternalAccount(t.Context(), "workspace-b", accountA.ExternalAccountID); err != nil {
-		t.Fatalf("cross-workspace account removal: %v", err)
+	if err := repository.RemoveIdentityExternalAccount(t.Context(), "tenant-b", accountA.ExternalAccountID); err != nil {
+		t.Fatalf("cross-tenant account removal: %v", err)
 	}
-	accountsA, err = repository.ListIdentityExternalAccounts(t.Context(), "workspace-a", credentialA.UserID)
+	accountsA, err = repository.ListIdentityExternalAccounts(t.Context(), "tenant-a", credentialA.UserID)
 	if err != nil || len(accountsA) != 1 || accountsA[0].ExternalAccountID != accountA.ExternalAccountID {
-		t.Fatalf("cross-workspace removal changed workspace A account: %#v err=%v", accountsA, err)
+		t.Fatalf("cross-tenant removal changed tenant A account: %#v err=%v", accountsA, err)
 	}
 }
 
-func TestAuthStoreMFAFactorLifecycleAndWorkspaceIsolation(t *testing.T) {
+func TestAuthStoreMFAFactorLifecycleAndTenantIsolation(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if err := store.EnsureIdentitySchema(t.Context()); err != nil {
@@ -389,37 +389,37 @@ func TestAuthStoreMFAFactorLifecycleAndWorkspaceIsolation(t *testing.T) {
 		Provider: "oidc", ProviderRef: "provider-factor-a", Status: "active",
 		VerifiedAt: "2026-07-25T00:00:00Z", LastUsedAt: "2026-07-25T01:00:00Z",
 	}
-	if err := repository.UpsertIdentityMFAFactor(t.Context(), "workspace-a", factor); err != nil {
+	if err := repository.UpsertIdentityMFAFactor(t.Context(), "tenant-a", factor); err != nil {
 		t.Fatal(err)
 	}
-	factors, err := repository.ListIdentityMFAFactors(t.Context(), "workspace-a", "user-a")
+	factors, err := repository.ListIdentityMFAFactors(t.Context(), "tenant-a", "user-a")
 	if err != nil || len(factors) != 1 || factors[0].ProviderRef != factor.ProviderRef || factors[0].CreatedAt == "" || factors[0].UpdatedAt == "" {
 		t.Fatalf("factors=%#v err=%v", factors, err)
 	}
-	if other, err := repository.ListIdentityMFAFactors(t.Context(), "workspace-b", "user-a"); err != nil || len(other) != 0 {
-		t.Fatalf("cross-workspace factors=%#v err=%v", other, err)
+	if other, err := repository.ListIdentityMFAFactors(t.Context(), "tenant-b", "user-a"); err != nil || len(other) != 0 {
+		t.Fatalf("cross-tenant factors=%#v err=%v", other, err)
 	}
 	factor.Label, factor.CreatedAt = "Renamed key", factors[0].CreatedAt
-	if err := repository.UpsertIdentityMFAFactor(t.Context(), "workspace-a", factor); err != nil {
+	if err := repository.UpsertIdentityMFAFactor(t.Context(), "tenant-a", factor); err != nil {
 		t.Fatal(err)
 	}
-	factors, err = repository.ListIdentityMFAFactors(t.Context(), "workspace-a", "user-a")
+	factors, err = repository.ListIdentityMFAFactors(t.Context(), "tenant-a", "user-a")
 	if err != nil || len(factors) != 1 || factors[0].Label != "Renamed key" {
 		t.Fatalf("updated factors=%#v err=%v", factors, err)
 	}
-	if err := repository.RevokeIdentityMFAFactor(t.Context(), "workspace-b", "user-a", factor.MFAFactorID); err == nil {
-		t.Fatal("cross-workspace factor revoke succeeded")
+	if err := repository.RevokeIdentityMFAFactor(t.Context(), "tenant-b", "user-a", factor.MFAFactorID); err == nil {
+		t.Fatal("cross-tenant factor revoke succeeded")
 	}
-	if err := repository.RevokeIdentityMFAFactor(t.Context(), "workspace-a", "user-a", factor.MFAFactorID); err != nil {
+	if err := repository.RevokeIdentityMFAFactor(t.Context(), "tenant-a", "user-a", factor.MFAFactorID); err != nil {
 		t.Fatal(err)
 	}
-	factors, err = repository.ListIdentityMFAFactors(t.Context(), "workspace-a", "user-a")
+	factors, err = repository.ListIdentityMFAFactors(t.Context(), "tenant-a", "user-a")
 	if err != nil || len(factors) != 1 || factors[0].Status != "disabled" {
 		t.Fatalf("revoked factors=%#v err=%v", factors, err)
 	}
 }
 
-func TestAuthStoreRejectsMissingWorkspaceContract(t *testing.T) {
+func TestAuthStoreRejectsMissingTenantContract(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
 	if err := store.EnsureIdentitySchema(t.Context()); err != nil {
@@ -472,7 +472,7 @@ func TestAuthStoreRejectsMissingWorkspaceContract(t *testing.T) {
 	for _, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
 			if err := check.call(); err == nil {
-				t.Fatal("missing workspace was accepted")
+				t.Fatal("missing tenant was accepted")
 			}
 		})
 	}

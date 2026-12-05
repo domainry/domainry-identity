@@ -45,7 +45,7 @@ func identityObjectHasField(object definitionmodel.ObjectSchema, fieldKey string
 	return false
 }
 
-func (validator *IdentityGovernanceApplicationService) validateRole(ctx context.Context, workspaceID string, role identitymodel.IdentityRole) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
+func (validator *IdentityGovernanceApplicationService) validateRole(ctx context.Context, tenantID string, role identitymodel.IdentityRole) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
 	issues := []identitycontract.IdentityGovernanceValidationIssue{}
 	role.RoleID, role.Key = strings.TrimSpace(role.RoleID), strings.ToLower(strings.TrimSpace(role.Key))
 	if role.RoleID == "" {
@@ -54,7 +54,7 @@ func (validator *IdentityGovernanceApplicationService) validateRole(ctx context.
 	if role.Key == "" {
 		issues = append(issues, identityGovernanceIssue("role", "role.key", "backend.identity.role_id_key_required", "identity.role", map[string]string{"field": "key"}))
 	}
-	roles, err := validator.repository.ListIdentityRoles(ctx, workspaceID)
+	roles, err := validator.repository.ListIdentityRoles(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (validator *IdentityGovernanceApplicationService) validateRole(ctx context.
 	return issues, nil
 }
 
-func (validator *IdentityGovernanceApplicationService) validateMenu(ctx context.Context, workspaceID string, menu identitymodel.IdentityMenu) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
+func (validator *IdentityGovernanceApplicationService) validateMenu(ctx context.Context, tenantID string, menu identitymodel.IdentityMenu) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
 	issues := []identitycontract.IdentityGovernanceValidationIssue{}
 	menu.MenuID, menu.Key, menu.ParentID = strings.TrimSpace(menu.MenuID), strings.TrimSpace(menu.Key), strings.TrimSpace(menu.ParentID)
 	if menu.MenuID == "" {
@@ -80,7 +80,7 @@ func (validator *IdentityGovernanceApplicationService) validateMenu(ctx context.
 		issues = append(issues, identityGovernanceIssue("menu", "menu.key", "backend.identity.menu_id_key_required", "identity.menu", nil))
 		return issues, nil
 	}
-	menus, err := validator.repository.ListIdentityMenus(ctx, workspaceID)
+	menus, err := validator.repository.ListIdentityMenus(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -115,8 +115,8 @@ func validateMenuParentChain(menu identitymodel.IdentityMenu, byID map[string]id
 	return nil
 }
 
-func (validator *IdentityGovernanceApplicationService) validateMenuReferences(ctx context.Context, workspaceID string, menuIDs []string) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
-	menus, err := validator.repository.ListIdentityMenus(ctx, workspaceID)
+func (validator *IdentityGovernanceApplicationService) validateMenuReferences(ctx context.Context, tenantID string, menuIDs []string) ([]identitycontract.IdentityGovernanceValidationIssue, error) {
+	menus, err := validator.repository.ListIdentityMenus(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}

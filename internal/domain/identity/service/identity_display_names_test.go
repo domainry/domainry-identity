@@ -35,7 +35,7 @@ func (r *identityDisplayNameRepository) GetIdentityOrganizationUnitWithinDataSco
 
 func TestResolveProjectionDisplayNamesUsesStorageIDPredicates(t *testing.T) {
 	repository := &identityDisplayNameRepository{}
-	service, err := NewIdentityDomainService(repository, nil).ForWorkspace("workspace-a")
+	service, err := NewIdentityDomainService(repository, nil).ForTenant("tenant-a")
 	if err != nil {
 		t.Fatal(err)
 	}

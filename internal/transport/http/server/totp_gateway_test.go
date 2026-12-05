@@ -25,7 +25,7 @@ func TestTOTPBrowserAndIdentityHTTPShareBindingWithoutLeakingSetupKey(t *testing
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Workspace-ID", "workspace-primary")
+		req.Header.Set("X-Tenant-ID", "tenant-primary")
 		req.Header.Set("Idempotency-Key", "totp-test-password-change")
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
@@ -48,7 +48,7 @@ func TestTOTPBrowserAndIdentityHTTPShareBindingWithoutLeakingSetupKey(t *testing
 		return result
 	}
 	request("/browser/auth/totp", map[string]any{"operation": "status"}, http.StatusForbidden)
-	login := request("/browser/auth/login", map[string]any{"workspace_id": "workspace-primary", "login": "admin@example.com", "password": "Domainry@2026"}, http.StatusOK)
+	login := request("/browser/auth/login", map[string]any{"tenant_id": "tenant-primary", "login": "admin@example.com", "password": "Domainry@2026"}, http.StatusOK)
 	token, _ = login["access_token"].(string)
 	if token == "" {
 		t.Fatal("missing browser access token")
@@ -59,7 +59,7 @@ func TestTOTPBrowserAndIdentityHTTPShareBindingWithoutLeakingSetupKey(t *testing
 		changed := request("/browser/auth/change-password", map[string]any{"current_password": "Domainry@2026", "new_password": password}, http.StatusOK)
 		token, _ = changed["access_token"].(string)
 	}
-	request("/browser/auth/totp", map[string]any{"operation": "status", "workspace_id": "other-workspace"}, http.StatusBadRequest)
+	request("/browser/auth/totp", map[string]any{"operation": "status", "tenant_id": "other-tenant"}, http.StatusBadRequest)
 	initial := request("/browser/auth/totp", map[string]any{"operation": "status"}, http.StatusOK)
 	if initial["enabled"] != false {
 		t.Fatal("unexpected existing binding")

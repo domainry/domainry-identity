@@ -191,22 +191,22 @@ func (s *IdentityDomainService) searchUsers(ctx context.Context, query identitym
 	cursor := identityProjectionPagination(query)
 	query.PageSize, query.SearchFields, query.Filters, query.Sort = cursor.PageSize(), fields, mapStringAny(filters), rules
 	if repository, ok := s.repo.(identityrepository.IdentityUserDataScopeSearchRepository); ok {
-		return repository.SearchIdentityUsersWithinDataScope(ctx, s.workspace, query, scope)
+		return repository.SearchIdentityUsersWithinDataScope(ctx, s.tenant, query, scope)
 	}
 	var users []identitymodel.IdentityUser
 	if scope.Unrestricted {
 		if repository, ok := s.repo.(interface {
 			SearchIdentityUsers(context.Context, string, identitymodel.IdentityListQuery) (identitymodel.IdentityUserPage, error)
 		}); ok {
-			return repository.SearchIdentityUsers(ctx, s.workspace, query)
+			return repository.SearchIdentityUsers(ctx, s.tenant, query)
 		}
-		users, err = s.repo.ListIdentityUsers(ctx, s.workspace)
+		users, err = s.repo.ListIdentityUsers(ctx, s.tenant)
 	} else {
 		repository, ok := s.repo.(identityrepository.IdentityUserDataScopeRepository)
 		if !ok {
 			return identitymodel.IdentityUserPage{}, internalError("identity user data-scope repository unavailable", nil)
 		}
-		users, err = repository.ListIdentityUsersWithinDataScope(ctx, s.workspace, scope)
+		users, err = repository.ListIdentityUsersWithinDataScope(ctx, s.tenant, scope)
 	}
 	if err != nil {
 		return identitymodel.IdentityUserPage{}, err
@@ -281,9 +281,9 @@ func (s *IdentityDomainService) searchUserRoleAssignments(ctx context.Context, u
 	var assignments []identitymodel.IdentityUserRoleAssignment
 	var err error
 	if scope.Unrestricted {
-		assignments, err = s.repo.ListIdentityUserRoleAssignments(ctx, s.workspace, strings.TrimSpace(userID))
+		assignments, err = s.repo.ListIdentityUserRoleAssignments(ctx, s.tenant, strings.TrimSpace(userID))
 	} else if repository, ok := s.repo.(identityrepository.IdentityUserRoleAssignmentDataScopeRepository); ok {
-		assignments, err = repository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.workspace, strings.TrimSpace(userID), scope)
+		assignments, err = repository.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, s.tenant, strings.TrimSpace(userID), scope)
 	} else {
 		return identitymodel.IdentityUserRoleAssignmentPage{}, internalError("identity user-role assignment data-scope repository unavailable", nil)
 	}

@@ -37,9 +37,9 @@ import (
 )
 
 type Options struct {
-	WorkspaceResolver          identitysdk.WorkspaceResolver
+	TenantResolver             identitysdk.TenantResolver
 	Clock                      identitysdk.Clock
-	WorkspaceID                string
+	TenantID                   string
 	AuditFactory               auditsdk.Factory
 	MetadataFactory            metadatasdk.Factory
 	ModuleProviders            []actioncontract.Provider
@@ -51,7 +51,7 @@ type Options struct {
 // Core is the deployment-neutral Identity application graph shared by the
 // in-process module and the standalone HTTP service.
 type Core struct {
-	WorkspaceResolver     identitysdk.WorkspaceResolver
+	TenantResolver        identitysdk.TenantResolver
 	Store                 *database.IdentityStore
 	Manifest              manifestmodel.ManifestSchema
 	MetadataStore         metadatapersistence.MetadataStore
@@ -151,7 +151,7 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	if !ok {
 		return fail(fmt.Errorf("Audit Binding does not provide its authorization Action manifest"))
 	}
-	metadataStore := metadatapersistence.NewMetadataStore(store, options.WorkspaceID)
+	metadataStore := metadatapersistence.NewMetadataStore(store, options.TenantID)
 	if err := metadataStore.EnsureManifestMetadata(ctx, manifest); err != nil {
 		return fail(fmt.Errorf("install metadata manifest: %w", err))
 	}
@@ -162,18 +162,18 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	if err := identityStore.BindAudit(auditBinding); err != nil {
 		return fail(err)
 	}
-	workspaceIDInput := strings.TrimSpace(options.WorkspaceID)
-	if workspaceIDInput == "" {
-		workspaceIDInput = strings.TrimSpace(cfg.IdentityWorkspaceID)
+	tenantIDInput := strings.TrimSpace(options.TenantID)
+	if tenantIDInput == "" {
+		tenantIDInput = strings.TrimSpace(cfg.IdentityTenantID)
 	}
-	workspace, err := identitymodel.NewWorkspaceID(workspaceIDInput)
+	tenant, err := identitymodel.NewTenantID(tenantIDInput)
 	if err != nil {
-		return fail(fmt.Errorf("initialized Identity workspace is required: %w", err))
+		return fail(fmt.Errorf("initialized Identity tenant is required: %w", err))
 	}
-	workspaceID := workspace.String()
-	workspaceCtx := requestcontext.WithWorkspaceID(ctx, workspaceID)
+	tenantID := tenant.String()
+	tenantCtx := requestcontext.WithTenantID(ctx, tenantID)
 	seed := identityapplication.FromManifest(manifest)
-	seed, err = identityapplication.SyncIdentitySeeds(workspaceCtx, metadataStore, identityStore, manifest, seed, identitymodel.NewSystemScope(identitymodel.SystemScopeInstallation, "bootstrap Identity admin data"))
+	seed, err = identityapplication.SyncIdentitySeeds(tenantCtx, metadataStore, identityStore, manifest, seed, identitymodel.NewSystemScope(identitymodel.SystemScopeInstallation, "bootstrap Identity admin data"))
 	if err != nil {
 		return fail(fmt.Errorf("synchronize Identity bootstrap: %w", err))
 	}
@@ -187,22 +187,22 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	if err != nil {
 		return fail(fmt.Errorf("assemble Identity authorization Action registry: %w", err))
 	}
-	permissionCatalog, err := identityapplication.NewIdentityPermissionCatalogApplicationService(identityStore, identityActions, workspaceID)
+	permissionCatalog, err := identityapplication.NewIdentityPermissionCatalogApplicationService(identityStore, identityActions, tenantID)
 	if err != nil {
 		return fail(fmt.Errorf("assemble Identity permission catalog: %w", err))
 	}
 	for _, owner := range identityActions.PermissionOwners() {
-		if _, err := permissionCatalog.ReconcileOwner(workspaceCtx, owner); err != nil {
+		if _, err := permissionCatalog.ReconcileOwner(tenantCtx, owner); err != nil {
 			return fail(fmt.Errorf("reconcile permissions for %s: %w", owner, err))
 		}
 	}
-	if options.WorkspaceResolver != nil {
-		permissionCatalog.EnableHostWorkspaceScopes()
+	if options.TenantResolver != nil {
+		permissionCatalog.EnableHostTenantScopes()
 	}
 	identityApp := identityapplication.NewIdentityApplicationServiceWithPermissionSource(identityStore, permissionCatalog, identityActions)
 	identityApp.ReplaceRoleDefinitions(manifest.Roles)
 	identityApp.ReplaceAuthorizationPolicies(manifest.PermissionSets, manifest.PermissionSetGroups, manifest.Guardrails)
-	globalRoleCatalog, err := identityapplication.NewIdentityGlobalRoleCatalogApplicationService(identityStore, identityApp, workspaceID)
+	globalRoleCatalog, err := identityapplication.NewIdentityGlobalRoleCatalogApplicationService(identityStore, identityApp, tenantID)
 	if err != nil {
 		return fail(fmt.Errorf("assemble Identity global role catalog: %w", err))
 	}
@@ -210,12 +210,12 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	auditStore := identityauditmodule.NewAuditStore(auditBinding)
 	auditApp := auditapplication.NewAuditApplicationService(auditStore)
 	authStore := authpersistence.NewAuthStoreWithKeyProvider(identityStore, store.SecretKeyProvider(), store.IdempotencyMetrics(ctx))
-	applicationRegistrations, err := authapplication.NewAuthApplicationRegistrationService(authStore, workspaceID)
+	applicationRegistrations, err := authapplication.NewAuthApplicationRegistrationService(authStore, tenantID)
 	if err != nil {
 		return fail(fmt.Errorf("assemble authentication application registry: %w", err))
 	}
 	authApp := authapplication.NewAuthApplicationService(
-		workspaceAuthIdentity{identity: identityApp}, authStore,
+		tenantAuthIdentity{identity: identityApp}, authStore,
 		cfg.AuthJWTSecret, cfg.AuthDefaultPassword, cfg.AuthAccessTTL, cfg.AuthRefreshTTL,
 		cfg.AuthMaxLoginFailures, cfg.AuthLoginLockDuration, cfg.AuthOTPResendCooldown, cfg.AuthOTPMaxAttempts,
 		authpolicy.AuthPasswordPolicy{MinLength: cfg.AuthPasswordMinLength, RequireUpper: cfg.AuthPasswordRequireUpper, RequireLower: cfg.AuthPasswordRequireLower, RequireNumber: cfg.AuthPasswordRequireNumber, RequireSymbol: cfg.AuthPasswordRequireSymbol},
@@ -233,10 +233,10 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	if err := authApp.ConfigureTokenMetadata(defaultString(cfg.AuthIssuer, "http://localhost:8081"), defaultString(cfg.AuthAudience, "domainry-runtime")); err != nil {
 		return fail(fmt.Errorf("configure token metadata: %w", err))
 	}
-	if err := authApp.EnsureBootstrapCredential(workspaceCtx, workspaceID); err != nil {
+	if err := authApp.EnsureBootstrapCredential(tenantCtx, tenantID); err != nil {
 		return fail(fmt.Errorf("ensure bootstrap credential: %w", err))
 	}
-	if err := authApp.EnsureCredentialsForUsers(workspaceCtx, workspaceID, seed.Users); err != nil {
+	if err := authApp.EnsureCredentialsForUsers(tenantCtx, tenantID, seed.Users); err != nil {
 		return fail(fmt.Errorf("ensure user credentials: %w", err))
 	}
 
@@ -266,14 +266,14 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	}
 	metadataApp.AddReloadObserver(prepareIdentityCatalogRefresh)
 	bootstrapPrincipal := identitymodel.Principal{
-		Known: true, WorkspaceID: workspaceID, UserID: "system",
+		Known: true, TenantID: tenantID, UserID: "system",
 		Role: identitymodel.RoleSchema{Key: "system_administrator", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, metadatacontract.MetadataActionReload)},
 	}
-	if _, err := metadataApp.ReloadMetadata(workspaceCtx, bootstrapPrincipal); err != nil {
+	if _, err := metadataApp.ReloadMetadata(tenantCtx, bootstrapPrincipal); err != nil {
 		return fail(fmt.Errorf("load persisted Identity metadata: %w", err))
 	}
 
-	providerCredentials, err := authStore.ListAuthProviderCredentials(workspaceCtx, workspaceID)
+	providerCredentials, err := authStore.ListAuthProviderCredentials(tenantCtx, tenantID)
 	if err != nil {
 		return fail(fmt.Errorf("load authentication provider credentials: %w", err))
 	}
@@ -301,35 +301,35 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		},
 	})
 	handlerDelivery := identityapplication.NewIdentityHandlerDeliveryApplicationService(identityapplication.IdentityHandlerDeliveryDependencies{
-		WorkspaceID: workspaceID, Authentication: authApp, Applications: applicationRegistrations, Identity: identityApp,
+		TenantID: tenantID, Authentication: authApp, Applications: applicationRegistrations, Identity: identityApp,
 		ProfileBindings: profileBindings, Transactions: identityStore, Repository: identityStore, Audit: auditApp,
 	})
 	organizationUnits := identityapplication.NewIdentityOrganizationUnitDeliveryApplicationService(identityapplication.IdentityOrganizationUnitDeliveryDependencies{
-		WorkspaceID: workspaceID, Authentication: authApp, Applications: applicationRegistrations, Identity: identityApp,
+		TenantID: tenantID, Authentication: authApp, Applications: applicationRegistrations, Identity: identityApp,
 		Transactions: identityStore, Repository: identityStore, Audit: auditApp,
 	})
 	binding, err := identitysdkadapter.NewBinding(identitysdkadapter.BindingDependencies{
-		Subjects:          identitypersistence.NewIdentitySubjectLifecycleStore(identityStore, authStore.EraseSubjectLoginArtifacts),
-		WorkspaceResolver: options.WorkspaceResolver, Config: cfg, Authentication: authApp, ProviderConfiguration: providerConfiguration,
+		Subjects:       identitypersistence.NewIdentitySubjectLifecycleStore(identityStore, authStore.EraseSubjectLoginArtifacts),
+		TenantResolver: options.TenantResolver, Config: cfg, Authentication: authApp, ProviderConfiguration: providerConfiguration,
 		ProviderFlows: providerFlows, ProviderCallback: identityprovider.CallbackAdapter{}, ProviderPassword: identityprovider.LDAPPasswordAdapter{},
 		EffectiveAccess: effectiveAccess, Identity: identityApp,
 		Applications: applicationRegistrations, Permissions: permissionCatalog, RoleCatalog: globalRoleCatalog, HandlerDelivery: handlerDelivery, OrganizationUnits: organizationUnits,
 		Clock: options.Clock, MutationFence: store, OperationsPersistence: identityStore, LoginTransactions: authStore,
-		ResolveLoginWorkspace: func(ctx context.Context, login string) (identitysdk.WorkspaceID, bool, error) {
-			workspaceID, found, err := identityStore.GlobalLoginWorkspace(ctx, login)
-			return identitysdk.WorkspaceID(workspaceID), found, err
+		ResolveLoginTenant: func(ctx context.Context, login string) (identitysdk.TenantID, bool, error) {
+			tenantID, found, err := identityStore.GlobalLoginTenant(ctx, login)
+			return identitysdk.TenantID(tenantID), found, err
 		},
-		ResolveRefreshWorkspace: func(ctx context.Context, refreshToken string) (identitysdk.WorkspaceID, bool, error) {
-			workspaceID, found, err := authStore.GlobalRefreshTokenWorkspace(ctx, authpolicy.AuthHashRefreshToken(refreshToken))
-			return identitysdk.WorkspaceID(workspaceID), found, err
+		ResolveRefreshTenant: func(ctx context.Context, refreshToken string) (identitysdk.TenantID, bool, error) {
+			tenantID, found, err := authStore.GlobalRefreshTokenTenant(ctx, authpolicy.AuthHashRefreshToken(refreshToken))
+			return identitysdk.TenantID(tenantID), found, err
 		},
 	})
 	if err != nil {
 		return fail(fmt.Errorf("assemble Identity SDK binding: %w", err))
 	}
 	return &Core{
-		WorkspaceResolver: options.WorkspaceResolver,
-		Store:             store, Manifest: manifest, MetadataStore: metadataStore, IdentityStore: identityStore,
+		TenantResolver: options.TenantResolver,
+		Store:          store, Manifest: manifest, MetadataStore: metadataStore, IdentityStore: identityStore,
 		AuditBinding: auditBinding, MetadataBinding: metadataBinding, ModuleHTTPProviders: append([]modulehttp.Provider(nil), moduleHTTPProviders...), AuditStore: auditStore, AuthStore: authStore, Identity: identityApp, Audit: auditApp, Auth: authApp,
 		Applications:    applicationRegistrations,
 		MetadataRuntime: metadataRuntime, Metadata: metadataApp, MetadataSchema: metadataSchemaApp,

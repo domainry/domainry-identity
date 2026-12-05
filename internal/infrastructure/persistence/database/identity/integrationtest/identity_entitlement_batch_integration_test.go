@@ -16,7 +16,7 @@ func bindSharedOperations(t *testing.T, store *identitypersistence.SQLIdentitySt
 	t.Helper()
 	if _, err := store.DB().ExecContext(t.Context(), `CREATE TABLE IF NOT EXISTS _operations (
 		id TEXT PRIMARY KEY,
-		workspace_id TEXT NOT NULL,
+		tenant_id TEXT NOT NULL,
 		system_purpose TEXT NOT NULL DEFAULT '',
 		owner TEXT NOT NULL,
 		kind TEXT NOT NULL,
@@ -49,7 +49,7 @@ func bindSharedOperations(t *testing.T, store *identitypersistence.SQLIdentitySt
 	)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `CREATE UNIQUE INDEX IF NOT EXISTS uniq_runtime_operation_key ON _operations(workspace_id,system_purpose,owner,kind,idempotency_key)`); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `CREATE UNIQUE INDEX IF NOT EXISTS uniq_runtime_operation_key ON _operations(tenant_id,system_purpose,owner,kind,idempotency_key)`); err != nil {
 		t.Fatal(err)
 	}
 	store.BindOperationsPersistence()
@@ -68,12 +68,12 @@ func TestEntitlementBatchUsesOneTransactionAndStableIdempotencyReceipt(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "workspace-primary", "batch-1"); err == nil || !strings.Contains(err.Error(), "not bound") {
+	if _, _, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "tenant-primary", "batch-1"); err == nil || !strings.Contains(err.Error(), "not bound") {
 		t.Fatalf("unbound shared Operations error=%v", err)
 	}
 	bindSharedOperations(t, store)
 	mutation := identitymodel.IdentityEntitlementBatchMutation{
-		WorkspaceID: "workspace-primary", ActorID: "grant-admin", IdempotencyKey: "batch-1", RequestFingerprint: "fingerprint-1",
+		TenantID: "tenant-primary", ActorID: "grant-admin", IdempotencyKey: "batch-1", RequestFingerprint: "fingerprint-1",
 		Items: []identitymodel.IdentityEntitlementBatchItem{
 			{Operation: "grant", UserID: "target", RoleID: "role-1"},
 			{Operation: "grant", UserID: "target", RoleID: "role-2"},
@@ -90,11 +90,11 @@ func TestEntitlementBatchUsesOneTransactionAndStableIdempotencyReceipt(t *testin
 	if _, err := store.ApplyIdentityEntitlementBatch(t.Context(), mutation); err == nil {
 		t.Fatal("injected second entitlement failure was ignored")
 	}
-	assignments, err := store.ListIdentityUserRoleAssignments(t.Context(), "workspace-primary", "target")
+	assignments, err := store.ListIdentityUserRoleAssignments(t.Context(), "tenant-primary", "target")
 	if err != nil || len(assignments) != 0 {
 		t.Fatalf("partial batch persisted=%#v err=%v", assignments, err)
 	}
-	if receipt, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "workspace-primary", "batch-1"); err != nil || found {
+	if receipt, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "tenant-primary", "batch-1"); err != nil || found {
 		t.Fatalf("failed batch wrote receipt=%#v found=%v err=%v", receipt, found, err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `DROP TRIGGER fail_second_batch_entitlement`); err != nil {
@@ -113,12 +113,12 @@ func TestEntitlementBatchUsesOneTransactionAndStableIdempotencyReceipt(t *testin
 	if _, err := store.ApplyIdentityEntitlementBatch(t.Context(), reused); apperror.CodeOf(err) != "backend.idempotency_key_reused" {
 		t.Fatalf("reused key error=%v", err)
 	}
-	assignments, err = store.ListIdentityUserRoleAssignments(t.Context(), "workspace-primary", "target")
+	assignments, err = store.ListIdentityUserRoleAssignments(t.Context(), "tenant-primary", "target")
 	if err != nil || len(assignments) != 2 {
 		t.Fatalf("atomic batch assignments=%#v err=%v", assignments, err)
 	}
 	var operationCount, legacyTableCount int
-	if err := identityStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE workspace_id='workspace-primary' AND owner='identity' AND kind='identity.entitlement_batch' AND idempotency_key='batch-1' AND status='succeeded'`).Scan(&operationCount); err != nil || operationCount != 1 {
+	if err := identityStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _operations WHERE tenant_id='tenant-primary' AND owner='identity' AND kind='identity.entitlement_batch' AND idempotency_key='batch-1' AND status='succeeded'`).Scan(&operationCount); err != nil || operationCount != 1 {
 		t.Fatalf("shared entitlement operation count=%d err=%v", operationCount, err)
 	}
 	if err := identityStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='_identity_entitlement_batch_receipts'`).Scan(&legacyTableCount); err != nil || legacyTableCount != 0 {
@@ -144,12 +144,12 @@ func TestScopedEntitlementBatchRejectsOneForeignTargetWithoutPartialWrites(t *te
 		{UserID: "sales-user", Name: "Sales", Email: "sales@example.com", OrgID: "sales", Status: identitymodel.IdentityStatusActive},
 		{UserID: "finance-user", Name: "Finance", Email: "finance@example.com", OrgID: "finance", Status: identitymodel.IdentityStatusActive},
 	} {
-		if err := store.UpsertIdentityUser(t.Context(), "workspace-primary", user); err != nil {
+		if err := store.UpsertIdentityUser(t.Context(), "tenant-primary", user); err != nil {
 			t.Fatal(err)
 		}
 	}
 	mutation := identitymodel.IdentityEntitlementBatchMutation{
-		WorkspaceID: "workspace-primary", ActorID: "admin", IdempotencyKey: "scoped-batch", RequestFingerprint: "scoped-fingerprint",
+		TenantID: "tenant-primary", ActorID: "admin", IdempotencyKey: "scoped-batch", RequestFingerprint: "scoped-fingerprint",
 		Items: []identitymodel.IdentityEntitlementBatchItem{
 			{Operation: "grant", UserID: "sales-user", RoleID: "role"},
 			{Operation: "grant", UserID: "finance-user", RoleID: "role"},
@@ -162,11 +162,11 @@ func TestScopedEntitlementBatchRejectsOneForeignTargetWithoutPartialWrites(t *te
 	if _, allowed, err := store.ApplyIdentityEntitlementBatchWithinDataScope(t.Context(), mutation, identitymodel.IdentityDataScopeFilter{OwnerOrgIDs: []string{"sales"}}); err != nil || allowed {
 		t.Fatalf("foreign-target batch allowed=%t err=%v", allowed, err)
 	}
-	assignments, err := store.ListIdentityUserRoleAssignments(t.Context(), "workspace-primary", "")
+	assignments, err := store.ListIdentityUserRoleAssignments(t.Context(), "tenant-primary", "")
 	if err != nil || len(assignments) != 0 {
 		t.Fatalf("foreign-target batch left partial assignments=%#v err=%v", assignments, err)
 	}
-	if _, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "workspace-primary", "scoped-batch"); err != nil || found {
+	if _, found, err := store.GetIdentityEntitlementBatchReceipt(t.Context(), "tenant-primary", "scoped-batch"); err != nil || found {
 		t.Fatalf("foreign-target batch wrote receipt found=%t err=%v", found, err)
 	}
 }

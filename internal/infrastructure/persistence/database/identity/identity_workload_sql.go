@@ -12,7 +12,7 @@ import (
 )
 
 func (s *SQLIdentityStore) ApplyIdentityWorkflowWorkloadRelease(ctx context.Context, release identitymodel.IdentityWorkflowWorkloadRelease) ([]identitymodel.IdentityWorkflowWorkloadBinding, error) {
-	workspaceID, err := identityWorkspaceID(release.WorkspaceID)
+	tenantID, err := identityTenantID(release.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -27,7 +27,7 @@ func (s *SQLIdentityStore) ApplyIdentityWorkflowWorkloadRelease(ctx context.Cont
 	defer tx.Rollback()
 	now := nowString()
 	nowMillis := timeMillis(now)
-	statement, arguments, err := query.NewWorkspaceUpdateBuilder(s.sqlRenderer(), "_identity_workflow_workload_bindings", workspaceID).
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.sqlRenderer(), "_identity_workflow_workload_bindings", tenantID).
 		Set("status", "inactive").Set("deactivated_at", nowMillis).Set("updated_at", nowMillis).
 		Where(query.And(query.Equal("application_key", release.ApplicationKey), query.Equal("status", "active"))).Build()
 	if err != nil {
@@ -42,10 +42,10 @@ func (s *SQLIdentityStore) ApplyIdentityWorkflowWorkloadRelease(ctx context.Cont
 		if encodeErr != nil {
 			return nil, encodeErr
 		}
-		insert := query.NewWorkspaceInsertBuilder(s.sqlRenderer(), "_identity_workflow_workload_bindings", workspaceID).
+		insert := query.NewTenantInsertBuilder(s.sqlRenderer(), "_identity_workflow_workload_bindings", tenantID).
 			Columns("application_key", "subject_id", "workflow_key", "definition_version_id", "definition_version", "role_key", "action_keys_json", "release_id", "release_digest", "source_kind", "source_id", "status", "created_at", "updated_at", "deactivated_at").
 			Values(release.ApplicationKey, binding.SubjectID, binding.WorkflowKey, binding.DefinitionVersionID, binding.DefinitionVersion, binding.RoleKey, string(actionsJSON), release.ReleaseID, release.ReleaseDigest, binding.SourceKind, binding.SourceID, "active", nowMillis, nowMillis, int64(0))
-		s.ApplyUpsert(insert, []string{"workspace_id", "application_key", "workflow_key"}, "subject_id", "definition_version_id", "definition_version", "role_key", "action_keys_json", "release_id", "release_digest", "source_kind", "source_id", "status", "updated_at", "deactivated_at")
+		s.ApplyUpsert(insert, []string{"tenant_id", "application_key", "workflow_key"}, "subject_id", "definition_version_id", "definition_version", "role_key", "action_keys_json", "release_id", "release_digest", "source_kind", "source_id", "status", "updated_at", "deactivated_at")
 		statement, arguments, buildErr := insert.Build()
 		if buildErr != nil {
 			return nil, fmt.Errorf("build workflow workload binding upsert: %w", buildErr)
@@ -62,12 +62,12 @@ func (s *SQLIdentityStore) ApplyIdentityWorkflowWorkloadRelease(ctx context.Cont
 	return result, nil
 }
 
-func (s *SQLIdentityStore) GetIdentityWorkflowWorkloadBinding(ctx context.Context, workspaceID, applicationKey, workflowKey string) (identitymodel.IdentityWorkflowWorkloadBinding, bool, error) {
-	workspaceID, err := identityWorkspaceID(workspaceID)
+func (s *SQLIdentityStore) GetIdentityWorkflowWorkloadBinding(ctx context.Context, tenantID, applicationKey, workflowKey string) (identitymodel.IdentityWorkflowWorkloadBinding, bool, error) {
+	tenantID, err := identityTenantID(tenantID)
 	if err != nil {
 		return identitymodel.IdentityWorkflowWorkloadBinding{}, false, err
 	}
-	statement, arguments, err := query.NewWorkspaceSelectBuilder(s.sqlRenderer(), "_identity_workflow_workload_bindings", workspaceID).
+	statement, arguments, err := query.NewTenantSelectBuilder(s.sqlRenderer(), "_identity_workflow_workload_bindings", tenantID).
 		Columns("subject_id", "workflow_key", "definition_version_id", "definition_version", "role_key", "action_keys_json", "release_id", "release_digest", "source_kind", "source_id", "status", "created_at", "updated_at", "deactivated_at").
 		Where(query.And(query.Equal("application_key", applicationKey), query.Equal("workflow_key", workflowKey))).Limit(1).Build()
 	if err != nil {
@@ -86,7 +86,7 @@ func (s *SQLIdentityStore) GetIdentityWorkflowWorkloadBinding(ctx context.Contex
 	if err := json.Unmarshal([]byte(actionsJSON), &binding.ActionKeys); err != nil {
 		return identitymodel.IdentityWorkflowWorkloadBinding{}, false, err
 	}
-	binding.WorkspaceID, binding.ApplicationKey = workspaceID, applicationKey
+	binding.TenantID, binding.ApplicationKey = tenantID, applicationKey
 	binding.CreatedAt, binding.UpdatedAt, binding.DeactivatedAt = timeString(createdAt), timeString(updatedAt), timeString(deactivatedAt)
 	return binding, true, nil
 }

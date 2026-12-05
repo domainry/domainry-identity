@@ -18,26 +18,26 @@ import (
 )
 
 type MetadataStore struct {
-	store       *database.IdentityStore
-	db          *sql.DB
-	workspaceID string
+	store    *database.IdentityStore
+	db       *sql.DB
+	tenantID string
 }
 
 var _ metadatarepository.MetadataRepository = MetadataStore{}
 
-func NewMetadataStore(store *database.IdentityStore, workspaceIDs ...string) MetadataStore {
-	workspaceID := ""
-	if len(workspaceIDs) > 0 {
-		workspaceID = strings.TrimSpace(workspaceIDs[0])
+func NewMetadataStore(store *database.IdentityStore, tenantIDs ...string) MetadataStore {
+	tenantID := ""
+	if len(tenantIDs) > 0 {
+		tenantID = strings.TrimSpace(tenantIDs[0])
 	}
-	return MetadataStore{store: store, db: store.DB(), workspaceID: workspaceID}
+	return MetadataStore{store: store, db: store.DB(), tenantID: tenantID}
 }
 
-func (r MetadataStore) tenantWorkspaceID(ctx context.Context) string {
-	if workspaceID := strings.TrimSpace(requestcontext.WorkspaceID(ctx)); workspaceID != "" {
-		return workspaceID
+func (r MetadataStore) tenantTenantID(ctx context.Context) string {
+	if tenantID := strings.TrimSpace(requestcontext.TenantID(ctx)); tenantID != "" {
+		return tenantID
 	}
-	return strings.TrimSpace(r.workspaceID)
+	return strings.TrimSpace(r.tenantID)
 }
 
 func (r MetadataStore) database() *sql.DB {

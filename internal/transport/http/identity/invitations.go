@@ -38,7 +38,7 @@ func (h *IdentityHandler) inviteIdentityUser(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	principal := h.principal(r)
-	if err := security.CheckCredentialEmail(r.Context(), principal.WorkspaceID); err != nil {
+	if err := security.CheckCredentialEmail(r.Context(), principal.TenantID); err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
@@ -56,7 +56,7 @@ func (h *IdentityHandler) inviteIdentityUser(w http.ResponseWriter, r *http.Requ
 		h.writeError(w, r, http.StatusInternalServerError, "backend.identity.user_not_found")
 		return
 	}
-	receipt, err := security.SendPasswordInvitation(r.Context(), principal.WorkspaceID, user.UserID)
+	receipt, err := security.SendPasswordInvitation(r.Context(), principal.TenantID, user.UserID)
 	response := identityEmailInvitationResponse{IdentityUser: persisted, Invitation: receipt}
 	if err != nil {
 		// Keep the created account visible and explicitly retryable. Pretending
@@ -85,7 +85,7 @@ func (h *IdentityHandler) resendIdentityInvitation(w http.ResponseWriter, r *htt
 		h.writeError(w, r, http.StatusServiceUnavailable, "auth.credential_email_unavailable")
 		return
 	}
-	receipt, err := security.SendPasswordInvitation(r.Context(), principal.WorkspaceID, user.UserID)
+	receipt, err := security.SendPasswordInvitation(r.Context(), principal.TenantID, user.UserID)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return

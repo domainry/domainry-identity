@@ -137,7 +137,7 @@ func registerRuntimeProjectionRoutes(registrar RouteRegistrar, binding identitys
 // authorizeRuntimeApplicationCredential accepts either a tenant-scoped
 // Runtime credential or the confidential credential of a registered global
 // SaaS application. The latter is application-scoped and may operate on the
-// explicitly supplied Workspace for Runtime service boundaries; catalog
+// explicitly supplied Tenant for Runtime service boundaries; catalog
 // publication remains independently constrained by source-owner policy.
 func authorizeRuntimeApplicationCredential(w http.ResponseWriter, r *http.Request, support Support, credentials *ApplicationCredentialRegistry, browserApplications *BrowserApplicationRegistry, scope identitysdk.ApplicationScope) bool {
 	if credentials != nil {
@@ -151,7 +151,7 @@ func authorizeRuntimeApplicationCredential(w http.ResponseWriter, r *http.Reques
 			return true
 		}
 	}
-	if browserApplications != nil && scope.WorkspaceID.Valid() && browserApplications.Authorize(r.Header.Get("Authorization"), scope.ApplicationKey) {
+	if browserApplications != nil && scope.TenantID.Valid() && browserApplications.Authorize(r.Header.Get("Authorization"), scope.ApplicationKey) {
 		return true
 	}
 	support.writeError(w, r, http.StatusUnauthorized, "identity.service_credential_required")
@@ -159,19 +159,19 @@ func authorizeRuntimeApplicationCredential(w http.ResponseWriter, r *http.Reques
 }
 
 func runtimeApplicationScope(r *http.Request) identitysdk.ApplicationScope {
-	workspaceID := strings.TrimSpace(r.Header.Get("X-Domainry-Workspace-ID"))
-	if workspaceID == "" {
-		workspaceID = strings.TrimSpace(r.Header.Get("X-Workspace-ID"))
+	tenantID := strings.TrimSpace(r.Header.Get("X-Domainry-Tenant-ID"))
+	if tenantID == "" {
+		tenantID = strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
 	}
 	return identitysdk.ApplicationScope{
 
-		WorkspaceID:    identitysdk.WorkspaceID(workspaceID),
+		TenantID:       identitysdk.TenantID(tenantID),
 		ApplicationKey: identitysdk.ApplicationKey(strings.TrimSpace(r.Header.Get("X-Domainry-Application-Key"))),
 	}
 }
 
 func runtimeApplicationContext(r *http.Request, scope identitysdk.ApplicationScope) context.Context {
-	ctx := requestcontext.WithWorkspaceID(r.Context(), string(scope.WorkspaceID))
+	ctx := requestcontext.WithTenantID(r.Context(), string(scope.TenantID))
 	return identityscope.WithScope(ctx, scope)
 }
 

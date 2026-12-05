@@ -1,7 +1,7 @@
 package identitymodel
 
 type IdentityWorkflowWorkloadBinding struct {
-	WorkspaceID         string
+	TenantID            string
 	ApplicationKey      string
 	SubjectID           string
 	WorkflowKey         string
@@ -20,7 +20,7 @@ type IdentityWorkflowWorkloadBinding struct {
 }
 
 type IdentityWorkflowWorkloadRelease struct {
-	WorkspaceID    string
+	TenantID       string
 	ApplicationKey string
 	ReleaseID      string
 	ReleaseDigest  string

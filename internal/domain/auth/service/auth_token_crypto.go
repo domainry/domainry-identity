@@ -17,7 +17,7 @@ func (s *AuthDomainService) signClaims(claims authmodel.AuthClaims) (string, err
 	claims.Issuer = valueOrDefault(claims.Issuer, s.issuer)
 	claims.Audience = valueOrDefault(claims.Audience, s.audience)
 	if claims.AuthorizationRevision == "" && claims.Subject != "" {
-		revision := sha256.Sum256([]byte(claims.WorkspaceID + "\x00" + claims.Subject))
+		revision := sha256.Sum256([]byte(claims.TenantID + "\x00" + claims.Subject))
 		claims.AuthorizationRevision = base64.RawURLEncoding.EncodeToString(revision[:])
 	}
 	if claims.IssuedAt == 0 {

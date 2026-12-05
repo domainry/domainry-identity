@@ -7,13 +7,13 @@ import (
 	"testing"
 )
 
-func TestSCIMBearerTokenSelectsWorkspaceAndProtectsDiscovery(t *testing.T) {
-	credentials, err := newCredentialRegistry(map[string]string{"workspace-a": "workspace-a-secret", "workspace-b": "workspace-b-secret"})
+func TestSCIMBearerTokenSelectsTenantAndProtectsDiscovery(t *testing.T) {
+	credentials, err := newCredentialRegistry(map[string]string{"tenant-a": "tenant-a-secret", "tenant-b": "tenant-b-secret"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if workspaceID, ok := credentials.authorize("Bearer workspace-b-secret"); !ok || workspaceID != "workspace-b" {
-		t.Fatalf("workspace=%q authorized=%v", workspaceID, ok)
+	if tenantID, ok := credentials.authorize("Bearer tenant-b-secret"); !ok || tenantID != "tenant-b" {
+		t.Fatalf("tenant=%q authorized=%v", tenantID, ok)
 	}
 	if _, ok := credentials.authorize("Bearer wrong-secret"); ok {
 		t.Fatal("wrong SCIM bearer token was authorized")
@@ -28,7 +28,7 @@ func TestSCIMBearerTokenSelectsWorkspaceAndProtectsDiscovery(t *testing.T) {
 	}
 
 	authorizedRequest := httptest.NewRequest(http.MethodGet, "/scim/v2/ServiceProviderConfig", nil)
-	authorizedRequest.Header.Set("Authorization", "Bearer workspace-a-secret")
+	authorizedRequest.Header.Set("Authorization", "Bearer tenant-a-secret")
 	authorized := httptest.NewRecorder()
 	protected(authorized, authorizedRequest)
 	if authorized.Code != http.StatusOK {
@@ -47,9 +47,9 @@ func TestSCIMBearerTokenSelectsWorkspaceAndProtectsDiscovery(t *testing.T) {
 
 func TestSCIMCredentialRegistryRejectsInvalidScopesAndTokenReuse(t *testing.T) {
 	for name, configured := range map[string]map[string]string{
-		"invalid workspace": {"default": "secret"},
-		"empty token":       {"workspace-a": " "},
-		"reused token":      {"workspace-a": "shared", "workspace-b": "shared"},
+		"invalid tenant": {"default": "secret"},
+		"empty token":    {"tenant-a": " "},
+		"reused token":   {"tenant-a": "shared", "tenant-b": "shared"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := newCredentialRegistry(configured); err == nil {

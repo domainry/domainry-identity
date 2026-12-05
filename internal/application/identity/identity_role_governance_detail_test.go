@@ -21,33 +21,33 @@ type roleGovernanceFaultRepository struct {
 
 var errRoleGovernanceProjection = errors.New("role governance projection failed")
 
-func (r *roleGovernanceFaultRepository) ListIdentityRoles(ctx context.Context, workspaceID string) ([]identitymodel.IdentityRole, error) {
+func (r *roleGovernanceFaultRepository) ListIdentityRoles(ctx context.Context, tenantID string) ([]identitymodel.IdentityRole, error) {
 	r.roleCalls++
 	if r.roleCalls == r.failRoleCall {
 		return nil, errRoleGovernanceProjection
 	}
-	return r.identityScopedRepository.ListIdentityRoles(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityRoles(ctx, tenantID)
 }
 
-func (r *roleGovernanceFaultRepository) ListIdentityRoleMenuAssignments(ctx context.Context, workspaceID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
+func (r *roleGovernanceFaultRepository) ListIdentityRoleMenuAssignments(ctx context.Context, tenantID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
 	if r.failRoleMenus {
 		return nil, errRoleGovernanceProjection
 	}
-	return r.identityScopedRepository.ListIdentityRoleMenuAssignments(ctx, workspaceID, roleID)
+	return r.identityScopedRepository.ListIdentityRoleMenuAssignments(ctx, tenantID, roleID)
 }
 
-func (r *roleGovernanceFaultRepository) ListIdentityMenus(ctx context.Context, workspaceID string) ([]identitymodel.IdentityMenu, error) {
+func (r *roleGovernanceFaultRepository) ListIdentityMenus(ctx context.Context, tenantID string) ([]identitymodel.IdentityMenu, error) {
 	if r.failMenus {
 		return nil, errRoleGovernanceProjection
 	}
-	return r.identityScopedRepository.ListIdentityMenus(ctx, workspaceID)
+	return r.identityScopedRepository.ListIdentityMenus(ctx, tenantID)
 }
 
-func (r *roleGovernanceFaultRepository) ListIdentityUserRoleAssignments(ctx context.Context, workspaceID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
+func (r *roleGovernanceFaultRepository) ListIdentityUserRoleAssignments(ctx context.Context, tenantID, userID string) ([]identitymodel.IdentityUserRoleAssignment, error) {
 	if r.failUserRoles {
 		return nil, errRoleGovernanceProjection
 	}
-	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, workspaceID, userID)
+	return r.identityScopedRepository.ListIdentityUserRoleAssignments(ctx, tenantID, userID)
 }
 
 func TestRoleGovernanceDetailComposesPublishedAuthorities(t *testing.T) {
@@ -89,7 +89,7 @@ func TestRoleGovernanceDetailComposesPublishedAuthorities(t *testing.T) {
 		},
 	)
 
-	ctx := requestcontext.WithWorkspaceID(context.Background(), "workspace-1")
+	ctx := requestcontext.WithTenantID(context.Background(), "tenant-1")
 	detail, err := service.RoleGovernanceDetail(ctx, " role-1 ")
 	if err != nil {
 		t.Fatalf("detail error = %v", err)
@@ -111,14 +111,14 @@ func TestRoleGovernanceDetailComposesPublishedAuthorities(t *testing.T) {
 	}
 }
 
-func TestRoleGovernanceDetailRejectsUnknownRoleAndMissingWorkspace(t *testing.T) {
+func TestRoleGovernanceDetailRejectsUnknownRoleAndMissingTenant(t *testing.T) {
 	service := NewIdentityApplicationService(&identityScopedRepository{}, nil)
-	_, err := service.RoleGovernanceDetail(requestcontext.WithWorkspaceID(context.Background(), "workspace-1"), "missing")
+	_, err := service.RoleGovernanceDetail(requestcontext.WithTenantID(context.Background(), "tenant-1"), "missing")
 	if apperror.CodeOf(err) != "backend.identity.role_not_found" {
 		t.Fatalf("unknown role error = %v", err)
 	}
 	if _, err = service.RoleGovernanceDetail(context.Background(), "missing"); err == nil {
-		t.Fatal("missing workspace should fail")
+		t.Fatal("missing tenant should fail")
 	}
 }
 
@@ -145,7 +145,7 @@ func TestRoleGovernanceDetailPropagatesProjectionFailures(t *testing.T) {
 			}
 			service := NewIdentityApplicationService(repository, nil)
 			service.ReplaceRoleDefinitions([]identitymodel.RoleSchema{{Key: "sales"}})
-			_, err := service.RoleGovernanceDetail(requestcontext.WithWorkspaceID(context.Background(), "workspace-1"), "role-1")
+			_, err := service.RoleGovernanceDetail(requestcontext.WithTenantID(context.Background(), "tenant-1"), "role-1")
 			if !errors.Is(err, errRoleGovernanceProjection) {
 				t.Fatalf("error = %v", err)
 			}

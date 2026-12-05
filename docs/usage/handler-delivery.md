@@ -3,7 +3,7 @@
 ## Problems solved
 
 - Atomically delivers one Identity user, the exact manual Role set, and an optional one-to-one business-profile binding without exposing credential or session storage to project code.
-- Keeps actor, Workspace, Application, authorization revision, credential creation, and session revocation inside Identity's trusted boundary.
+- Keeps actor, Tenant, Application, authorization revision, credential creation, and session revocation inside Identity's trusted boundary.
 
 ## Business scenarios
 
@@ -18,11 +18,11 @@ Use Handler Delivery only when a named, authorized Business Operation must chang
 
 ## Do not use when
 
-Do not use it for generic account-administration screens, bulk directory synchronization, or a customer/contact who never authenticates. Do not call Identity repositories, choose a Workspace, inject an actor Role, or handle password hashes from project code.
+Do not use it for generic account-administration screens, bulk directory synchronization, or a customer/contact who never authenticates. Do not call Identity repositories, choose a Tenant, inject an actor Role, or handle password hashes from project code.
 
 ## How to use
 
-Publish the exact profile binding and generated Handler capability first. Runtime injects the access token and derives Workspace, Application, actor, and authorization revision. The Handler supplies the V1 contract version, a stable idempotency key, one complete desired user mutation, the exact manual Role keys, and optionally one published profile binding. Create requires `expected_version: 0` and `login_mode: none|password`; update and disable require the current version and no login mode.
+Publish the exact profile binding and generated Handler capability first. Runtime injects the access token and derives Tenant, Application, actor, and authorization revision. The Handler supplies the V1 contract version, a stable idempotency key, one complete desired user mutation, the exact manual Role keys, and optionally one published profile binding. Create requires `expected_version: 0` and `login_mode: none|password`; update and disable require the current version and no login mode.
 
 ## Adaptation cookbook
 
@@ -70,7 +70,7 @@ Repeating the same request and idempotency key returns a replayed result rather 
 
 ## Permissions and scope
 
-Create, update, disable, and resolve are four independent exact permissions. The caller must be a real authorized Service Actor in the same Workspace and registered Application scope; no request field may select another actor, Role authority, or Workspace.
+Create, update, disable, and resolve are four independent exact permissions. The caller must be a real authorized Service Actor in the same Tenant and registered Application scope; no request field may select another actor, Role authority, or Tenant.
 
 ## Boundaries
 

@@ -7,7 +7,7 @@ type AuthProviderCredential struct {
 	ProviderKey            string                    `json:"provider_key"`
 	Label                  string                    `json:"label,omitempty"`
 	ConnectionKey          string                    `json:"connection_key,omitempty"`
-	WorkspaceID            string                    `json:"workspace_id,omitempty"`
+	TenantID               string                    `json:"tenant_id,omitempty"`
 	Type                   string                    `json:"type,omitempty"`
 	Adapter                string                    `json:"adapter,omitempty"`
 	Issuer                 string                    `json:"issuer,omitempty"`

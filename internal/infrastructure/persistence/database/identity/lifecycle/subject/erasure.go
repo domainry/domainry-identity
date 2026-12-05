@@ -25,13 +25,13 @@ const (
 	subjectEraseOperation            = "erase"
 )
 
-func (s *Store) sharedSubjectFenceRequests(workspaceID, requestID, subjectID string) *query.SelectBuilder {
-	requestIDs := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), sharedSubjectRequestsTable, workspaceID).Columns("request_id").Where(query.And(
+func (s *Store) sharedSubjectFenceRequests(tenantID, requestID, subjectID string) *query.SelectBuilder {
+	requestIDs := query.NewTenantSelectBuilder(s.store.SQLRenderer(), sharedSubjectRequestsTable, tenantID).Columns("request_id").Where(query.And(
 		query.NotEqual("request_type", "external_erasure"),
 		query.Equal("kind", "erase"),
 		query.Equal("resolved_identity", subjectID),
 	))
-	return query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), sharedSubjectExecutionStepsTable, workspaceID).
+	return query.NewTenantSelectBuilder(s.store.SQLRenderer(), sharedSubjectExecutionStepsTable, tenantID).
 		Columns("request_id").Where(query.And(
 		query.Equal("request_id", requestID),
 		query.Equal("owner", lifecycleSubjectOwner),
@@ -55,7 +55,7 @@ type subjectStepWriter interface {
 }
 
 type persistedSubjectStep struct {
-	WorkspaceID string          `json:"workspace_id"`
+	TenantID    string          `json:"tenant_id"`
 	RequestID   string          `json:"request_id"`
 	Owner       string          `json:"owner"`
 	Operation   string          `json:"operation"`
@@ -63,8 +63,8 @@ type persistedSubjectStep struct {
 	CompletedAt int64           `json:"completed_at"`
 }
 
-func (s *Store) sharedSubjectStep(ctx context.Context, reader subjectStepReader, workspaceID, requestID, operation string) (json.RawMessage, bool, error) {
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), sharedSubjectExecutionStepsTable, workspaceID).
+func (s *Store) sharedSubjectStep(ctx context.Context, reader subjectStepReader, tenantID, requestID, operation string) (json.RawMessage, bool, error) {
+	statement, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), sharedSubjectExecutionStepsTable, tenantID).
 		Columns("payload_json").Where(query.And(
 		query.Equal("request_id", requestID),
 		query.Equal("owner", identitySubjectOwner),
@@ -80,17 +80,17 @@ func (s *Store) sharedSubjectStep(ctx context.Context, reader subjectStepReader,
 		return nil, false, err
 	}
 	var step persistedSubjectStep
-	if json.Unmarshal([]byte(raw), &step) != nil || step.WorkspaceID != workspaceID || step.RequestID != requestID || step.Owner != identitySubjectOwner || step.Operation != operation || !json.Valid(step.Payload) {
+	if json.Unmarshal([]byte(raw), &step) != nil || step.TenantID != tenantID || step.RequestID != requestID || step.Owner != identitySubjectOwner || step.Operation != operation || !json.Valid(step.Payload) {
 		return nil, false, fmt.Errorf("identity shared subject execution step invalid")
 	}
 	return append(json.RawMessage(nil), step.Payload...), true, nil
 }
 
-func (s *Store) saveSharedSubjectStep(ctx context.Context, writer subjectStepWriter, workspaceID, requestID, operation string, payload json.RawMessage) error {
+func (s *Store) saveSharedSubjectStep(ctx context.Context, writer subjectStepWriter, tenantID, requestID, operation string, payload json.RawMessage) error {
 	if !json.Valid(payload) {
 		return fmt.Errorf("identity shared subject execution payload invalid")
 	}
-	if previous, found, err := s.sharedSubjectStep(ctx, writer, workspaceID, requestID, operation); err != nil {
+	if previous, found, err := s.sharedSubjectStep(ctx, writer, tenantID, requestID, operation); err != nil {
 		return err
 	} else if found {
 		if !bytes.Equal(previous, payload) {
@@ -100,7 +100,7 @@ func (s *Store) saveSharedSubjectStep(ctx context.Context, writer subjectStepWri
 	}
 	completedAt := time.Now().UTC()
 	step := persistedSubjectStep{
-		WorkspaceID: workspaceID,
+		TenantID:    tenantID,
 		RequestID:   requestID,
 		Owner:       identitySubjectOwner,
 		Operation:   operation,
@@ -111,7 +111,7 @@ func (s *Store) saveSharedSubjectStep(ctx context.Context, writer subjectStepWri
 	if err != nil {
 		return err
 	}
-	statement, args, err := query.NewWorkspaceInsertBuilder(s.store.SQLRenderer(), sharedSubjectExecutionStepsTable, workspaceID).
+	statement, args, err := query.NewTenantInsertBuilder(s.store.SQLRenderer(), sharedSubjectExecutionStepsTable, tenantID).
 		Columns("request_id", "owner", "operation", "payload_json", "completed_at").
 		Values(requestID, identitySubjectOwner, operation, string(raw), completedAt.UTC().UnixMilli()).Build()
 	if err != nil {
@@ -121,8 +121,8 @@ func (s *Store) saveSharedSubjectStep(ctx context.Context, writer subjectStepWri
 	return err
 }
 
-func (s *Store) requireSharedSubjectFence(ctx context.Context, reader subjectStepReader, workspaceID, requestID, subjectID string) error {
-	statement, args, err := s.sharedSubjectFenceRequests(workspaceID, requestID, subjectID).Build()
+func (s *Store) requireSharedSubjectFence(ctx context.Context, reader subjectStepReader, tenantID, requestID, subjectID string) error {
+	statement, args, err := s.sharedSubjectFenceRequests(tenantID, requestID, subjectID).Build()
 	if err != nil {
 		return err
 	}
@@ -145,12 +145,12 @@ func validateSubjectErasureResult(payload json.RawMessage, requestID, subjectID 
 
 // EraseSubject has one stable request identity even when called without a
 // Lifecycle request. All destructive entry points use the same transaction.
-func (s *Store) EraseSubject(ctx context.Context, workspaceID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
-	return s.EraseSubjectForRequest(ctx, "subject:"+userID, workspaceID, userID, holds)
+func (s *Store) EraseSubject(ctx context.Context, tenantID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
+	return s.EraseSubjectForRequest(ctx, "subject:"+userID, tenantID, userID, holds)
 }
 
-func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspaceID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
-	if strings.TrimSpace(requestID) == "" || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(userID) == "" {
+func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, tenantID, userID string, holds []privacy.LegalHold) (json.RawMessage, error) {
+	if strings.TrimSpace(requestID) == "" || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(userID) == "" {
 		return nil, fmt.Errorf("identity subject erasure request and scope are required")
 	}
 	if len(holds) != 0 {
@@ -167,7 +167,7 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 		return nil, err
 	}
 	defer tx.Rollback()
-	if saved, found, err := s.sharedSubjectStep(ctx, tx, workspaceID, requestID, subjectEraseOperation); err != nil {
+	if saved, found, err := s.sharedSubjectStep(ctx, tx, tenantID, requestID, subjectEraseOperation); err != nil {
 		return nil, err
 	} else if found {
 		if err := validateSubjectErasureResult(saved, requestID, userID); err != nil {
@@ -175,10 +175,10 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 		}
 		return saved, nil
 	}
-	if err = s.requireSharedSubjectFence(ctx, tx, workspaceID, requestID, userID); err != nil {
+	if err = s.requireSharedSubjectFence(ctx, tx, tenantID, requestID, userID); err != nil {
 		return nil, err
 	}
-	statement, args, err := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_users", workspaceID).
+	statement, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
 		Projections(coalescedIdentityProjections("phone", "status")...).Where(query.Equal("user_id", userID)).Build()
 	if err != nil {
 		return nil, err
@@ -187,15 +187,15 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 	if err = tx.QueryRowContext(ctx, statement, args...).Scan(&phone, &status); err != nil {
 		return nil, err
 	}
-	if err = s.eraseAuthentication(ctx, tx, workspaceID, userID, phone); err != nil {
+	if err = s.eraseAuthentication(ctx, tx, tenantID, userID, phone); err != nil {
 		return nil, err
 	}
 	// A SCIM membership changes the Group representation and therefore its ETag.
 	// Advance affected groups before removing the membership rows as part of the
 	// same subject-erasure transaction.
-	scimGroupIDs := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), "_identity_scim_group_members", workspaceID).
+	scimGroupIDs := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_scim_group_members", tenantID).
 		Columns("group_id").Where(query.Equal("user_id", userID))
-	statement, args, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_scim_groups", workspaceID).
+	statement, args, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_scim_groups", tenantID).
 		SetExpression("version", query.Add(query.Column("version"), query.Value(int64(1)))).Set("updated_at", time.Now().UTC().UnixMilli()).
 		Where(query.And(query.Equal("deleted_at", int64(0)), query.InSubquery("group_id", scimGroupIDs))).Build()
 	if err != nil {
@@ -205,7 +205,7 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 		return nil, err
 	}
 	for _, table := range []string{"_identity_auth_refresh_tokens", "_identity_credentials", "_identity_external_accounts", "_identity_mfa_factors", "_identity_user_role_assignments", "_identity_role_requests", "_identity_scim_group_members", "_identity_scim_users"} {
-		statement, args, err = query.NewWorkspaceDeleteBuilder(s.store.SQLRenderer(), table, workspaceID).Where(query.Equal("user_id", userID)).Build()
+		statement, args, err = query.NewTenantDeleteBuilder(s.store.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
 		if err != nil {
 			return nil, err
 		}
@@ -213,10 +213,10 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 			return nil, err
 		}
 	}
-	anonymized := identitypolicy.IdentityAnonymizedSubject(workspaceID, userID)
+	anonymized := identitypolicy.IdentityAnonymizedSubject(tenantID, userID)
 	now := time.Now().UTC().UnixMilli()
 	if status != "erased" {
-		update := query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_users", workspaceID).
+		update := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
 			Set("name", anonymized.Name).Set("email", anonymized.Email).Set("status", "erased").
 			SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", now)
 		for _, column := range []string{"given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "phone", "locale", "timezone", "reporting_path", "worker_no", "worker_type", "work_status"} {
@@ -235,16 +235,16 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 	}
 	// Preserve idempotency keys so replaying an earlier create cannot resurrect
 	// the account. Only their source-owned result data is redacted.
-	if err = s.redactSubjectReceipts(ctx, tx, workspaceID, userID); err != nil {
+	if err = s.redactSubjectReceipts(ctx, tx, tenantID, userID); err != nil {
 		return nil, err
 	}
 	updates := []*query.UpdateBuilder{
-		query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_identity_profile_bindings", workspaceID).
+		query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_profile_bindings", tenantID).
 			Set("status", "unlinked").Set("identity_user_id", nil).Set("invitation_channel", "").Set("claim_proof_type", "").Set("updated_at", now).
 			SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Where(query.Equal("identity_user_id", userID)),
 	}
 	if s.store.OperationsPersistenceBound() {
-		updates = append(updates, query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), "_operations", workspaceID).
+		updates = append(updates, query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_operations", tenantID).
 			Set("result_json", "{}").Set("status", "failed").Set("failure_class", "terminal").
 			Set("error_code", "identity.subject_erased").Set("finished_at", now).Set("updated_at", now).
 			Where(query.And(query.Equal("owner", "identity"), query.Equal("kind", "identity.auth_mutation"), query.Equal("resource_id", userID))))
@@ -262,7 +262,7 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 	if err != nil {
 		return nil, err
 	}
-	if err = s.saveSharedSubjectStep(ctx, tx, workspaceID, requestID, subjectEraseOperation, result); err != nil {
+	if err = s.saveSharedSubjectStep(ctx, tx, tenantID, requestID, subjectEraseOperation, result); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -271,7 +271,7 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, workspace
 	return result, nil
 }
 
-func (s *Store) redactSubjectReceipts(ctx context.Context, tx *sql.Tx, workspaceID, userID string) error {
+func (s *Store) redactSubjectReceipts(ctx context.Context, tx *sql.Tx, tenantID, userID string) error {
 	type definition struct {
 		table, column, owner string
 		predicate            query.Predicate
@@ -281,7 +281,7 @@ func (s *Store) redactSubjectReceipts(ctx context.Context, tx *sql.Tx, workspace
 		definitions = append(definitions, definition{table: "_operations", column: "result_json", owner: "identity"})
 	}
 	for _, definition := range definitions {
-		builder := query.NewWorkspaceSelectBuilder(s.store.SQLRenderer(), definition.table, workspaceID).Columns("id", definition.column)
+		builder := query.NewTenantSelectBuilder(s.store.SQLRenderer(), definition.table, tenantID).Columns("id", definition.column)
 		predicates := []query.Predicate{}
 		if definition.owner != "" {
 			predicates = append(predicates, query.Equal("owner", definition.owner))
@@ -319,7 +319,7 @@ func (s *Store) redactSubjectReceipts(ctx context.Context, tx *sql.Tx, workspace
 				rows.Close()
 				return err
 			}
-			if redactSubjectResult(value, workspaceID, userID) {
+			if redactSubjectResult(value, tenantID, userID) {
 				encoded, err := json.Marshal(value)
 				if err != nil {
 					rows.Close()
@@ -334,7 +334,7 @@ func (s *Store) redactSubjectReceipts(ctx context.Context, tx *sql.Tx, workspace
 			return err
 		}
 		for _, replacement := range replacements {
-			statement, args, err = query.NewWorkspaceUpdateBuilder(s.store.SQLRenderer(), definition.table, workspaceID).
+			statement, args, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), definition.table, tenantID).
 				Set(definition.column, replacement.raw).Where(query.Equal("id", replacement.id)).Build()
 			if err != nil {
 				return err
@@ -347,12 +347,12 @@ func (s *Store) redactSubjectReceipts(ctx context.Context, tx *sql.Tx, workspace
 	return nil
 }
 
-func redactSubjectResult(value any, workspaceID, userID string) bool {
+func redactSubjectResult(value any, tenantID, userID string) bool {
 	changed := false
 	switch item := value.(type) {
 	case []any:
 		for _, child := range item {
-			if redactSubjectResult(child, workspaceID, userID) {
+			if redactSubjectResult(child, tenantID, userID) {
 				changed = true
 			}
 		}
@@ -364,7 +364,7 @@ func redactSubjectResult(value any, workspaceID, userID string) bool {
 			for key := range item {
 				delete(item, key)
 			}
-			anon := identitypolicy.IdentityAnonymizedSubject(workspaceID, userID)
+			anon := identitypolicy.IdentityAnonymizedSubject(tenantID, userID)
 			item["user_id"], item["name"], item["email"], item["status"] = userID, anon.Name, anon.Email, "erased"
 			if version != nil {
 				item["version"] = version
@@ -387,14 +387,14 @@ func redactSubjectResult(value any, workspaceID, userID string) bool {
 			}
 			if item["user_id"] == userID {
 				if _, exists := item["login_id"]; exists {
-					item["login_id"] = identitypolicy.IdentityAnonymizedSubject(workspaceID, userID).Email
+					item["login_id"] = identitypolicy.IdentityAnonymizedSubject(tenantID, userID).Email
 					changed = true
 				}
 			}
 		}
 		if item["initial_admin_user_id"] == userID {
 			if _, exists := item["initial_admin_login_id"]; exists {
-				item["initial_admin_login_id"] = identitypolicy.IdentityAnonymizedSubject(workspaceID, userID).Email
+				item["initial_admin_login_id"] = identitypolicy.IdentityAnonymizedSubject(tenantID, userID).Email
 				changed = true
 			}
 		}
@@ -406,11 +406,11 @@ func redactSubjectResult(value any, workspaceID, userID string) bool {
 			changed = true
 		}
 		if item["actor_id"] == userID {
-			item["actor_id"] = "erased-" + identitypolicy.IdentityAnonymizedSubject(workspaceID, userID).Token
+			item["actor_id"] = "erased-" + identitypolicy.IdentityAnonymizedSubject(tenantID, userID).Token
 			changed = true
 		}
 		for _, child := range item {
-			if redactSubjectResult(child, workspaceID, userID) {
+			if redactSubjectResult(child, tenantID, userID) {
 				changed = true
 			}
 		}

@@ -1,6 +1,6 @@
 # Embedded Identity to SaaS cutover
 
-This runbook moves one Identity workspace from Module storage to the standalone
+This runbook moves one Identity tenant from Module storage to the standalone
 Identity service. It is intentionally a single-writer procedure: the source is
 frozen before export and must never be released after the target has accepted
 production writes.
@@ -12,7 +12,7 @@ production writes.
 - A verified, encrypted source backup exists together with the Identity
   manifest, signing-key version inventory, data-key version inventory, and
   service artifact checksum.
-- The SaaS target workspace contains no portable Identity records.
+- The SaaS target tenant contains no portable Identity records.
 - Every OIDC/SAML provider is configured on the target. Provider secrets are
   provisioned through the target secret store and are never copied in the
   portability bundle.
@@ -33,7 +33,7 @@ cutover evidence record.
 
    ```json
    {
-     "workspace_id": "workspace-a",
+     "tenant_id": "tenant-a",
      "source_mode": "module",
      "dry_run": true
    }
@@ -52,7 +52,7 @@ cutover evidence record.
 
    ```json
    {
-     "workspace_id": "workspace-a",
+     "tenant_id": "tenant-a",
      "evidence": "approved-change-ticket-and-backup-reference",
      "operator": "operator-id"
    }
@@ -61,14 +61,14 @@ cutover evidence record.
    The same evidence is idempotent. A different evidence value cannot replace
    an active fence. Identity rejects subsequent authentication mutations,
    credential/session mutations, Catalog publication, and management writes
-   for this workspace. Reads remain available.
+   for this tenant. Reads remain available.
 
 4. Submit the export through Data Exchange. Identity checks the durable frozen
    state directly, so the export request does not repeat the change reference:
 
    ```json
    {
-     "workspace_id": "workspace-a",
+     "tenant_id": "tenant-a",
      "source_mode": "module",
      "dry_run": false
    }
@@ -119,7 +119,7 @@ cutover evidence record.
 - Before Runtime traffic switches, or before the target accepts any production
   mutation, rollback may discard the target attempt and release the source
   fence with
-  `POST /identity/portability/write-fences/{workspaceID}/release` and an
+  `POST /identity/portability/write-fences/{tenantID}/release` and an
   operator identity.
 - After any target production mutation, never release the old source fence.
   The old source is stale. Roll forward on SaaS, or perform a separately
@@ -127,7 +127,7 @@ cutover evidence record.
   copying only the changed rows are forbidden.
 
 Every freeze and release is recorded in the shared append-only `_audit_events`
-ledger; current enforcement state is the active `workspace_control/write_fence`
+ledger; current enforcement state is the active `tenant_control/write_fence`
 row in `_operation_controls`. The host must install and explicitly bind shared
 Operations control persistence before starting a cutover. Data Exchange job and
 artifact evidence plus the Audit events must be retained with the cutover

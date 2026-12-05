@@ -21,23 +21,23 @@ func (s *IdentityApplicationService) ArchiveUserWithinDataScope(ctx context.Cont
 	if err != nil {
 		return 0, err
 	}
-	if actor.WorkspaceID != scoped.WorkspaceID() {
-		return 0, apperror.New(apperror.KindForbidden, "backend.workspace_scope_required", nil, nil)
+	if actor.TenantID != scoped.TenantID() {
+		return 0, apperror.New(apperror.KindForbidden, "backend.tenant_scope_required", nil, nil)
 	}
-	return scopedArchive(ctx, scoped.Repository(), scoped.WorkspaceID(), userID, expectedVersion, identitycontract.IdentityPermissionDataScopeFilter(actor, "identity.users.archive"))
+	return scopedArchive(ctx, scoped.Repository(), scoped.TenantID(), userID, expectedVersion, identitycontract.IdentityPermissionDataScopeFilter(actor, "identity.users.archive"))
 }
 
 // ArchiveDepartedUser is called only after a trusted IdP event has been verified
-// and resolved to an existing external binding in this server-owned workspace.
-func (s *IdentityApplicationService) ArchiveDepartedUser(ctx context.Context, workspaceID, userID string) (int, error) {
-	scoped, err := s.ForWorkspace(workspaceID)
+// and resolved to an existing external binding in this server-owned tenant.
+func (s *IdentityApplicationService) ArchiveDepartedUser(ctx context.Context, tenantID, userID string) (int, error) {
+	scoped, err := s.ForTenant(tenantID)
 	if err != nil {
 		return 0, err
 	}
-	return scopedArchive(ctx, scoped.Repository(), workspaceID, userID, 0, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
+	return scopedArchive(ctx, scoped.Repository(), tenantID, userID, 0, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 }
 
-func scopedArchive(ctx context.Context, repo identityrepository.IdentityRepository, workspaceID, userID string, version int64, filter identitymodel.IdentityDataScopeFilter) (int, error) {
+func scopedArchive(ctx context.Context, repo identityrepository.IdentityRepository, tenantID, userID string, version int64, filter identitymodel.IdentityDataScopeFilter) (int, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return 0, apperror.New(apperror.KindBadRequest, "backend.identity.user_required", nil, nil)
@@ -46,7 +46,7 @@ func scopedArchive(ctx context.Context, repo identityrepository.IdentityReposito
 	if !ok {
 		return 0, apperror.New(apperror.KindUnavailable, "backend.identity.user_archive_unavailable", nil, nil)
 	}
-	revoked, found, err := archive.ArchiveIdentityAccountWithinDataScope(ctx, workspaceID, userID, version, filter)
+	revoked, found, err := archive.ArchiveIdentityAccountWithinDataScope(ctx, tenantID, userID, version, filter)
 	if err != nil {
 		return 0, err
 	}
