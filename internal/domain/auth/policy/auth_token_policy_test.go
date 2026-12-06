@@ -11,7 +11,7 @@ import (
 )
 
 func TestAuthSigningAndHashingPolicy(t *testing.T) {
-	claims := authmodel.AuthClaims{Subject: "user-1", TenantID: "tenant-1", SessionID: "session-1", RoleKeys: []string{"admin"}, IssuedAt: 1, ExpiresAt: 2, JTI: "jti-1"}
+	claims := authmodel.AuthClaims{Subject: "user-1", TenantID: "tenant-1", SessionID: "session-1", IssuedAt: 1, ExpiresAt: 2, JTI: "jti-1"}
 	secret := []byte("secret")
 	withoutKID := AuthSignClaims(claims, secret)
 	withKID := AuthSignClaimsWithKID(claims, secret, " key-1 ")

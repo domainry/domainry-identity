@@ -11,6 +11,7 @@ import (
 	identityauthoring "github.com/domainry/domainry-identity/internal/application/authoring"
 	identityapplication "github.com/domainry/domainry-identity/internal/application/identity"
 	metadataapplication "github.com/domainry/domainry-identity/internal/application/metadata"
+	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 	authpolicy "github.com/domainry/domainry-identity/internal/domain/auth/policy"
 	authdomain "github.com/domainry/domainry-identity/internal/domain/auth/service"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"

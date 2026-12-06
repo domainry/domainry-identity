@@ -13,8 +13,8 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 		t.Fatal(err)
 	}
 	definitions := registry.Definitions()
-	if len(definitions) != 154 {
-		t.Fatalf("Identity Action count=%d want=154", len(definitions))
+	if len(definitions) != 164 {
+		t.Fatalf("Identity Action count=%d want=164", len(definitions))
 	}
 	seenHTTP := map[string]string{}
 	pageBindings := 0
@@ -95,8 +95,8 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 		t.Fatalf("effective menus must be public-listener, authenticated, and principal-scoped: found=%v action=%+v", found, effectiveMenus)
 	}
 	permissions := registry.OwnedPermissionDefinitions(IdentityBuiltinAuthorizationOwner)
-	if len(permissions) != 99 {
-		t.Fatalf("owned permission count=%d want=99", len(permissions))
+	if len(permissions) != 108 {
+		t.Fatalf("owned permission count=%d want=108", len(permissions))
 	}
 	for _, key := range []string{"auth.providers.setup_check", "auth.providers.setup"} {
 		definition, found := registry.Definition(key)

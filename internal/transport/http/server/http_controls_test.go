@@ -62,8 +62,8 @@ func TestStandaloneRouteInventoryBaseline(t *testing.T) {
 	t.Cleanup(func() { _ = server.CloseContext(t.Context()) })
 	routes := server.RouteInventory()
 	sum := sha256.Sum256([]byte(strings.Join(routes, "\n")))
-	const wantCount = 192
-	const wantSHA256 = "ecd94187ba9f390e96ab9167916946df4388f153e37b9c736b8ae3cabc071264"
+	const wantCount = 203
+	const wantSHA256 = "0d67c552be567c3769968c74cc4c2a0670b557e4d6ce5ade4a35dd905add46f5"
 	if len(routes) != wantCount || hex.EncodeToString(sum[:]) != wantSHA256 {
 		t.Fatalf("standalone route inventory count=%d sha256=%s routes=%#v", len(routes), hex.EncodeToString(sum[:]), routes)
 	}

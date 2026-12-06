@@ -134,6 +134,9 @@ func (s *SQLIdentityStore) UpdateIdentityUserLocale(ctx context.Context, tenantI
 }
 
 func (s *SQLIdentityStore) UpsertIdentityUsersAtomically(ctx context.Context, tenantID string, users []identitymodel.IdentityUser) error {
+	if _, err := identityTenantID(tenantID); err != nil {
+		return err
+	}
 	if transactionExecutor := transaction.ExecutorFromContext(ctx); transactionExecutor != nil {
 		for _, user := range users {
 			if err := s.writeIdentityUser(ctx, transactionExecutor, tenantID, user); err != nil {

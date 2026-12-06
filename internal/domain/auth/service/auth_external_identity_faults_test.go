@@ -108,21 +108,21 @@ func TestExternalIdentityCreationPropagatesRepositoryFailures(t *testing.T) {
 	t.Run("identity write", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.upsertUserErr = fault
-		_, err := auth.createExternalIdentityUser(t.Context(), assertion, policy)
+		_, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", assertion, policy)
 		assertExternalAuthFault(t, err, fault)
 	})
 
 	t.Run("role listing", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.listRolesErr = fault
-		_, err := auth.createExternalIdentityUser(t.Context(), assertion, policy)
+		_, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", assertion, policy)
 		assertExternalAuthFault(t, err, fault)
 	})
 
 	t.Run("role assignment", func(t *testing.T) {
 		auth, identityRepository, _ := newFaultAuthDomainService()
 		identityRepository.assignRoleErr = fault
-		_, err := auth.createExternalIdentityUser(t.Context(), assertion, policy)
+		_, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", assertion, policy)
 		assertExternalAuthFault(t, err, fault)
 	})
 }
@@ -397,6 +397,38 @@ type faultExternalAuthRepository struct {
 	discardRefreshTokens  bool
 	revokedRefreshTokens  []string
 	refreshMu             sync.Mutex
+}
+
+func (r *faultExternalAuthRepository) ListAuthEnterpriseDomains(context.Context, string) ([]authmodel.AuthEnterpriseDomain, error) {
+	return nil, nil
+}
+
+func (r *faultExternalAuthRepository) GetAuthEnterpriseDomain(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error) {
+	return authmodel.AuthEnterpriseDomain{}, false, nil
+}
+
+func (r *faultExternalAuthRepository) GetAuthEnterpriseDomainByName(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error) {
+	return authmodel.AuthEnterpriseDomain{}, false, nil
+}
+
+func (r *faultExternalAuthRepository) UpsertAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain) error {
+	return nil
+}
+
+func (r *faultExternalAuthRepository) GetAuthTenantLoginPolicy(context.Context, string) (authmodel.AuthTenantLoginPolicy, bool, error) {
+	return authmodel.AuthTenantLoginPolicy{}, false, nil
+}
+
+func (r *faultExternalAuthRepository) PublishAuthTenantLoginPolicy(context.Context, authmodel.AuthTenantLoginPolicy, int64) (bool, error) {
+	return true, nil
+}
+
+func (r *faultExternalAuthRepository) TenantEnterpriseDomainPolicyConfigured(context.Context, string) (bool, error) {
+	return false, nil
+}
+
+func (r *faultExternalAuthRepository) TenantDomainVerified(context.Context, string, string, time.Time) (bool, error) {
+	return false, nil
 }
 
 func (r *faultExternalAuthRepository) AuthSessionState(_ context.Context, _, userID, sessionID string, now time.Time) (string, error) {

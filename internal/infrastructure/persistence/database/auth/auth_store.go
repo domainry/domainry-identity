@@ -884,11 +884,10 @@ func (s AuthStore) GlobalLoginTenant(ctx context.Context, login string) (string,
 	}
 	statement, arguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_subjects").
 		Columns("subject_id").
-		Where(query.Or(
+		Where(query.And(query.Or(
 			query.Equal("login_name_key", loginKey),
 			query.Equal("subject_id", strings.TrimSpace(login)),
-		)).
-		Where(query.Equal("status", string(identitymodel.IdentityStatusActive))).
+		), query.Equal("status", string(identitymodel.IdentityStatusActive)))).
 		Limit(1).
 		Build()
 	if err != nil {

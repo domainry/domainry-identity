@@ -98,10 +98,22 @@ func TestSQLIdentityUserAndRoleWriteStages(t *testing.T) {
 	callWithFailure(t, 1, func(s *SQLIdentityStore) error {
 		return s.AssignIdentityUserRole(t.Context(), "tenant-primary", assignment)
 	})
-	for failAt := 1; failAt <= 6; failAt++ {
-		callWithFailure(t, failAt, func(s *SQLIdentityStore) error { return s.RemoveIdentityUser(t.Context(), "tenant-primary", "user") })
+	for failAt := 1; failAt <= 8; failAt++ {
+		store, closeDB := scriptedSQLIdentity(&identitySQLState{
+			execFailAt: failAt,
+			failure:    wantErr,
+			querySteps: []identitySQLQueryStep{{
+				columns: []string{"count"},
+				rows:    [][]driver.Value{{int64(0)}},
+			}},
+		})
+		if err := store.RemoveIdentityUser(t.Context(), "tenant-primary", "user"); err == nil {
+			t.Fatalf("exec failure %d ignored", failAt)
+		}
+		closeDB()
 	}
 	for _, state := range []*identitySQLState{{beginErr: wantErr}, {commitErr: wantErr}} {
+		state.querySteps = []identitySQLQueryStep{{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}}
 		store, closeDB := scriptedSQLIdentity(state)
 		if err := store.RemoveIdentityUser(t.Context(), "tenant-primary", "user"); err == nil {
 			t.Fatal("atomic user removal transaction failure ignored")
@@ -187,7 +199,7 @@ func TestSQLIdentityAccountDisableFailureStages(t *testing.T) {
 		{rowsFailAt: 1, failure: wantErr},
 		{rowsZeroAt: 1},
 		{execFailAt: 2, failure: wantErr},
-		{rowsFailAt: 2, failure: wantErr},
+		{rowsFailAt: 3, failure: wantErr},
 		{commitErr: wantErr},
 	} {
 		store, closeDB = scriptedSQLIdentity(state)
@@ -407,6 +419,7 @@ func TestSQLIdentityRemainingWriteAndMenuStages(t *testing.T) {
 	if err := store.UpsertIdentityUsersAtomically(t.Context(), "tenant-primary", []identitymodel.IdentityUser{{UserID: "user"}}); err != nil {
 		t.Fatal(err)
 	}
+	state.querySteps = []identitySQLQueryStep{{columns: []string{"count"}, rows: [][]driver.Value{{int64(0)}}}}
 	if err := store.RemoveIdentityUser(t.Context(), "tenant-primary", "user"); err != nil {
 		t.Fatal(err)
 	}

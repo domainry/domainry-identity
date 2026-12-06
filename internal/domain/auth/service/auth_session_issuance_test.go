@@ -53,6 +53,7 @@ func TestSessionIssuance(t *testing.T) {
 				UserID: user.UserID, Known: true, AuthorizationRevision: "current-revision",
 				Role: identitymodel.RoleSchema{Key: "sales", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "runtime.operations.list_operations", "identity.users.list")},
 			},
+			permissions: []string{"runtime.operations.list_operations", "identity.users.list"},
 		}
 		authRepository.credentials = map[string]identitymodel.IdentityCredential{
 			user.UserID: {UserID: user.UserID, MustChangePassword: true},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/domainry/domainry-foundation/entityid"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
@@ -258,6 +259,30 @@ func newExternalAuthFixture(t *testing.T) (*authdomain.AuthDomainService, *ident
 type externalAuthRepository struct {
 	accounts      map[string]identitymodel.IdentityExternalAccount
 	refreshTokens map[string]identitymodel.AuthRefreshToken
+}
+
+func (r *externalAuthRepository) ListAuthEnterpriseDomains(context.Context, string) ([]authmodel.AuthEnterpriseDomain, error) {
+	return nil, nil
+}
+
+func (r *externalAuthRepository) GetAuthEnterpriseDomain(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error) {
+	return authmodel.AuthEnterpriseDomain{}, false, nil
+}
+
+func (r *externalAuthRepository) GetAuthEnterpriseDomainByName(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error) {
+	return authmodel.AuthEnterpriseDomain{}, false, nil
+}
+
+func (r *externalAuthRepository) UpsertAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain) error {
+	return nil
+}
+
+func (r *externalAuthRepository) TenantEnterpriseDomainPolicyConfigured(context.Context, string) (bool, error) {
+	return false, nil
+}
+
+func (r *externalAuthRepository) TenantDomainVerified(context.Context, string, string, time.Time) (bool, error) {
+	return false, nil
 }
 
 func (r *externalAuthRepository) GetIdentityCredential(context.Context, string, string) (identitymodel.IdentityCredential, bool, error) {

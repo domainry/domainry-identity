@@ -345,40 +345,40 @@ func TestExternalIdentitySuccessAndValidationEdges(t *testing.T) {
 
 func TestExternalIdentityCreationAndRoleMappingEdges(t *testing.T) {
 	auth, identities, _ := newFaultAuthDomainService()
-	if _, err := auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject"}, authmodel.AuthExternalLoginPolicy{}); err == nil {
+	if _, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "subject"}, authmodel.AuthExternalLoginPolicy{}); err == nil {
 		t.Fatal("external identity created without email")
 	}
-	if _, err := auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{Provider: "wechat_mini_program", Subject: "open-id"}, authmodel.AuthExternalLoginPolicy{}); err == nil {
+	if _, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "wechat_mini_program", Subject: "open-id"}, authmodel.AuthExternalLoginPolicy{}); err == nil {
 		t.Fatal("unverified wechat subject created without email")
 	}
-	createdFromWeChat, err := auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{Provider: "wechat_mini_program", Subject: "open-id", ProviderSubjectVerified: true}, authmodel.AuthExternalLoginPolicy{})
+	createdFromWeChat, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "wechat_mini_program", Subject: "open-id", ProviderSubjectVerified: true}, authmodel.AuthExternalLoginPolicy{})
 	if err != nil || createdFromWeChat.Email != verifiedSubjectPlaceholderEmail("wechat_mini_program", "open-id") || !strings.HasSuffix(createdFromWeChat.Email, "@external.invalid") {
 		t.Fatalf("verified wechat identity=%+v err=%v", createdFromWeChat, err)
 	}
-	createdFromLINE, err := auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{Provider: "line", Subject: "line-user", ProviderSubjectVerified: true}, authmodel.AuthExternalLoginPolicy{})
+	createdFromLINE, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "line", Subject: "line-user", ProviderSubjectVerified: true}, authmodel.AuthExternalLoginPolicy{})
 	if err != nil || !strings.HasPrefix(createdFromLINE.Email, "line-liff-") || !strings.HasSuffix(createdFromLINE.Email, "@external.invalid") {
 		t.Fatalf("verified LINE identity=%+v err=%v", createdFromLINE, err)
 	}
 	identities.users = []identitymodel.IdentityUser{activeExternalIdentityUser("oidc_subject", "existing@example.test")}
-	created, err := auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{
+	created, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{
 		Provider: "OIDC", Subject: "Subject", Email: "new@example.test", DisplayName: "Named User",
 	}, authmodel.AuthExternalLoginPolicy{})
 	if err != nil || entityid.Validate("user", created.UserID) != nil || created.UserID == "oidc_subject" || created.Name != "Named User" {
 		t.Fatalf("collision create=%+v err=%v", created, err)
 	}
-	created, err = auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{
+	created, err = auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{
 		Provider: "!!", Subject: "@@", Email: "fallback@example.test",
 	}, authmodel.AuthExternalLoginPolicy{})
 	if err != nil || entityid.Validate("user", created.UserID) != nil || created.Name != "fallback@example.test" {
 		t.Fatalf("fallback create=%+v err=%v", created, err)
 	}
-	created, err = auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{
+	created, err = auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{
 		Provider: "oidc", Subject: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz0123456789", Email: "long@example.test",
 	}, authmodel.AuthExternalLoginPolicy{})
 	if err != nil || entityid.Validate("user", created.UserID) != nil {
 		t.Fatalf("long create=%+v err=%v", created, err)
 	}
-	if _, err := auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "brace{", Email: "brace@example.test"}, authmodel.AuthExternalLoginPolicy{}); err != nil {
+	if _, err := auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "brace{", Email: "brace@example.test"}, authmodel.AuthExternalLoginPolicy{}); err != nil {
 		t.Fatalf("punctuation identity creation: %v", err)
 	}
 
@@ -396,7 +396,7 @@ func TestExternalIdentityCreationAndRoleMappingEdges(t *testing.T) {
 	if err != nil || !ok || role.Key != "sales" {
 		t.Fatalf("mapped role=%+v ok=%v err=%v", role, ok, err)
 	}
-	created, err = auth.createExternalIdentityUser(t.Context(), authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "assigned", Email: "assigned@example.test", Claims: map[string]string{"group": "seller"}}, authmodel.AuthExternalLoginPolicy{RoleMappings: []authmodel.AuthExternalRoleMapping{{Claim: "group", Match: "seller", RoleKey: "sales"}}})
+	created, err = auth.createExternalIdentityUser(t.Context(), "tenant-primary", authmodel.AuthExternalIdentityAssertion{Provider: "oidc", Subject: "assigned", Email: "assigned@example.test", Claims: map[string]string{"group": "seller"}}, authmodel.AuthExternalLoginPolicy{RoleMappings: []authmodel.AuthExternalRoleMapping{{Claim: "group", Match: "seller", RoleKey: "sales"}}})
 	if err != nil || created.UserID == "" {
 		t.Fatalf("assigned identity=%+v err=%v", created, err)
 	}

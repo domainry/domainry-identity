@@ -34,8 +34,8 @@ func TestAccessTokenVerification(t *testing.T) {
 	if _, err := auth.VerifyAccessToken(t.Context(), mustSignClaims(t, auth, authmodel.AuthClaims{ExpiresAt: time.Now().Add(time.Hour).Unix()})); err == nil {
 		t.Fatal("expected missing subject to fail")
 	}
-	if _, err := auth.VerifySignedAccessToken(t.Context(), mustSignClaims(t, auth, authmodel.AuthClaims{Subject: "user", TenantID: "tenant-primary", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix()})); err == nil {
-		t.Fatal("expected user token without an active role to fail")
+	if claims, err := auth.VerifySignedAccessToken(t.Context(), mustSignClaims(t, auth, authmodel.AuthClaims{Subject: "user", TenantID: "tenant-primary", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix()})); err != nil || claims.Subject != "user" {
+		t.Fatalf("role-free signed token verification: claims=%#v err=%v", claims, err)
 	}
 	if _, err := auth.VerifyAccessToken(t.Context(), mustSignClaims(t, auth, authmodel.AuthClaims{Subject: "user", ExpiresAt: time.Now().Add(-time.Minute).Unix()})); err == nil {
 		t.Fatal("expected expired token to fail")

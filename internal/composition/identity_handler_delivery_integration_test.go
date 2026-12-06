@@ -307,6 +307,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	if err != nil || !found || credentialBefore.PasswordHash == "" {
 		t.Fatalf("created credential found=%v credential=%+v err=%v", found, credentialBefore, err)
 	}
+	credentialPasswordHash := credentialBefore.PasswordHash
 	update := create
 	update.IdempotencyKey, update.User.Operation, update.User.LoginMode = "employee-update-1", identitysdk.HandlerUserUpdate, ""
 	update.User.ExpectedVersion, update.User.User.Name = created.User.Version, "Employee One Updated"
@@ -326,9 +327,9 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	if state, err := core.AuthStore.AuthSessionState(t.Context(), cfg.IdentityTenantID, "employee-1", string(employeeSession.SessionID), time.Now()); err != nil || state != authrepository.AuthSessionStateRevoked {
 		t.Fatalf("session state=%q err=%v", state, err)
 	}
-	credentialAfter, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-1")
-	if err != nil || !found || credentialAfter.PasswordHash != credentialBefore.PasswordHash {
-		t.Fatalf("update/disable changed credential found=%v before=%+v after=%+v err=%v", found, credentialBefore, credentialAfter, err)
+	credentialAfter := handlerDeliveryCredentialHash(t, core, "employee-1")
+	if credentialAfter != credentialPasswordHash {
+		t.Fatalf("update/disable changed credential before=%q after=%q", credentialPasswordHash, credentialAfter)
 	}
 
 	if err := core.CloseContext(t.Context()); err != nil {
@@ -341,11 +342,20 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 	if err != nil || !restartReplay.Replayed || restartReplay.DeliveryID != created.DeliveryID || restartReplay.InitialCredential != nil {
 		t.Fatalf("restart replay=%+v err=%v", restartReplay, err)
 	}
-	credentialAfterRestart, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-1")
-	if err != nil || !found || credentialAfterRestart.PasswordHash != credentialBefore.PasswordHash {
-		t.Fatalf("restart replay rotated credential found=%v before=%+v after=%+v err=%v", found, credentialBefore, credentialAfterRestart, err)
+	credentialAfterRestart := handlerDeliveryCredentialHash(t, core, "employee-1")
+	if credentialAfterRestart != credentialPasswordHash {
+		t.Fatalf("restart replay rotated credential before=%q after=%q", credentialPasswordHash, credentialAfterRestart)
 	}
 	if _, found, err := core.AuthStore.GetIdentityCredential(t.Context(), cfg.IdentityTenantID, "employee-no-login"); err != nil || found {
 		t.Fatalf("restart synthesized no-login credential found=%v err=%v", found, err)
 	}
+}
+
+func handlerDeliveryCredentialHash(t *testing.T, core *Core, subjectID string) string {
+	t.Helper()
+	var passwordHash string
+	if err := core.Store.DB().QueryRowContext(t.Context(), `SELECT password_hash FROM _identity_credentials WHERE subject_id = ?`, subjectID).Scan(&passwordHash); err != nil {
+		t.Fatal(err)
+	}
+	return passwordHash
 }
