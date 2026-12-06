@@ -144,22 +144,71 @@ func (s *AuthDomainService) IssueTenantSelectionCredential(ctx context.Context, 
 	if subjectID == "" || applicationKey == "" {
 		return authmodel.TenantSelection{}, badRequest("identity.tenant_selection_invalid")
 	}
-	memberships, ok := s.identityStore.(authrepository.AuthTenantMembershipRepository)
-	if !ok {
-		return authmodel.TenantSelection{}, internalError("installation subject membership repository is unavailable", nil)
-	}
-	applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
-	if !ok {
-		return authmodel.TenantSelection{}, internalError("target Tenant application repository is unavailable", nil)
-	}
 	selectionStore, ok := s.identityStore.(authrepository.AuthTenantSelectionRepository)
 	if !ok {
 		return authmodel.TenantSelection{}, internalError("Tenant selection credential repository is unavailable", nil)
 	}
 	authentication = normalizeAuthenticationContext(authentication, time.Now().UTC())
-	active, err := memberships.ListActiveIdentityTenantMemberships(ctx, subjectID)
+	candidates, err := s.tenantMembershipCandidates(ctx, subjectID, applicationKey, authentication)
 	if err != nil {
 		return authmodel.TenantSelection{}, err
+	}
+	if len(candidates) < 2 {
+		return authmodel.TenantSelection{}, forbidden("identity.tenant_selection_not_required")
+	}
+	credential, err := s.randomToken()
+	if err != nil {
+		return authmodel.TenantSelection{}, internalError("generate Tenant selection credential", err)
+	}
+	now := time.Now().UTC()
+	expiresAt := now.Add(authTenantSelectionTTL)
+	if err := selectionStore.CreateAuthTenantSelectionCredential(ctx, authmodel.AuthTenantSelectionCredential{
+		TokenHash: hashRefreshToken(credential), SubjectID: subjectID, ApplicationKey: applicationKey,
+		AuthenticationTime: authentication.AuthenticationTime, AuthenticationMethods: append([]string(nil), authentication.Methods...), AssuranceLevel: authentication.AssuranceLevel,
+		ExpiresAt: expiresAt.Format(time.RFC3339), CreatedAt: now.Format(time.RFC3339),
+	}); err != nil {
+		return authmodel.TenantSelection{}, err
+	}
+	return authmodel.TenantSelection{Credential: credential, Memberships: candidates, ExpiresAt: expiresAt.Format(time.RFC3339)}, nil
+}
+
+// TenantMembershipsForSession projects the same safe Tenant candidates used
+// by first-login selection for an existing authenticated session.
+func (s *AuthDomainService) TenantMembershipsForSession(ctx context.Context, tenantID, userID, applicationKey string, authentication authmodel.AuthenticationContext) ([]authmodel.TenantMembership, error) {
+	tenant, err := identitymodel.NewTenantID(tenantID)
+	if err != nil {
+		return nil, forbidden("auth.tenant_scope_required")
+	}
+	userID, applicationKey = strings.TrimSpace(userID), strings.TrimSpace(applicationKey)
+	if userID == "" || applicationKey == "" {
+		return nil, badRequest("identity.session_tenant_switch_invalid")
+	}
+	memberships, ok := s.identityStore.(authrepository.AuthTenantMembershipRepository)
+	if !ok {
+		return nil, internalError("installation subject membership repository is unavailable", nil)
+	}
+	subjectID, found, err := memberships.ActiveIdentitySubjectForUser(requestcontext.WithTenantID(ctx, tenant.String()), tenant.String(), userID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, forbidden("identity.tenant_membership_unavailable")
+	}
+	return s.tenantMembershipCandidates(ctx, subjectID, applicationKey, normalizeAuthenticationContext(authentication, time.Now().UTC()))
+}
+
+func (s *AuthDomainService) tenantMembershipCandidates(ctx context.Context, subjectID, applicationKey string, authentication authmodel.AuthenticationContext) ([]authmodel.TenantMembership, error) {
+	memberships, ok := s.identityStore.(authrepository.AuthTenantMembershipRepository)
+	if !ok {
+		return nil, internalError("installation subject membership repository is unavailable", nil)
+	}
+	applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
+	if !ok {
+		return nil, internalError("target Tenant application repository is unavailable", nil)
+	}
+	active, err := memberships.ListActiveIdentityTenantMemberships(ctx, subjectID)
+	if err != nil {
+		return nil, err
 	}
 	candidates := make([]authmodel.TenantMembership, 0, len(active))
 	for _, membership := range active {
@@ -170,7 +219,7 @@ func (s *AuthDomainService) IssueTenantSelectionCredential(ctx context.Context, 
 		tenantID := tenant.String()
 		application, found, lookupErr := applications.GetAuthApplication(ctx, tenantID, applicationKey)
 		if lookupErr != nil {
-			return authmodel.TenantSelection{}, lookupErr
+			return nil, lookupErr
 		}
 		if !found || application.Status != authmodel.AuthApplicationActive {
 			continue
@@ -178,7 +227,7 @@ func (s *AuthDomainService) IssueTenantSelectionCredential(ctx context.Context, 
 		tenantContext := requestcontext.WithTenantID(ctx, tenantID)
 		user, found, lookupErr := s.identity.UserByID(tenantContext, membership.UserID)
 		if lookupErr != nil {
-			return authmodel.TenantSelection{}, lookupErr
+			return nil, lookupErr
 		}
 		if !found || user.Status != identitymodel.IdentityStatusActive {
 			continue
@@ -191,12 +240,12 @@ func (s *AuthDomainService) IssueTenantSelectionCredential(ctx context.Context, 
 			case "auth.password_login_disabled", "identity.session_tenant_assurance_required":
 				continue
 			default:
-				return authmodel.TenantSelection{}, policyErr
+				return nil, policyErr
 			}
 		}
 		roles, lookupErr := s.identity.ActiveRolesForUser(tenantContext, user.UserID)
 		if lookupErr != nil {
-			return authmodel.TenantSelection{}, lookupErr
+			return nil, lookupErr
 		}
 		roleKeys := make([]string, 0, len(roles))
 		for _, role := range roles {
@@ -214,24 +263,8 @@ func (s *AuthDomainService) IssueTenantSelectionCredential(ctx context.Context, 
 			DefaultRole: identitypolicy.SelectDefaultRole(roles), RoleKeys: roleKeys,
 		})
 	}
-	if len(candidates) < 2 {
-		return authmodel.TenantSelection{}, forbidden("identity.tenant_selection_not_required")
-	}
 	sort.Slice(candidates, func(left, right int) bool { return candidates[left].TenantID < candidates[right].TenantID })
-	credential, err := s.randomToken()
-	if err != nil {
-		return authmodel.TenantSelection{}, internalError("generate Tenant selection credential", err)
-	}
-	now := time.Now().UTC()
-	expiresAt := now.Add(authTenantSelectionTTL)
-	if err := selectionStore.CreateAuthTenantSelectionCredential(ctx, authmodel.AuthTenantSelectionCredential{
-		TokenHash: hashRefreshToken(credential), SubjectID: subjectID, ApplicationKey: applicationKey,
-		AuthenticationTime: authentication.AuthenticationTime, AuthenticationMethods: append([]string(nil), authentication.Methods...), AssuranceLevel: authentication.AssuranceLevel,
-		ExpiresAt: expiresAt.Format(time.RFC3339), CreatedAt: now.Format(time.RFC3339),
-	}); err != nil {
-		return authmodel.TenantSelection{}, err
-	}
-	return authmodel.TenantSelection{Credential: credential, Memberships: candidates, ExpiresAt: expiresAt.Format(time.RFC3339)}, nil
+	return candidates, nil
 }
 
 // CompleteTenantSelectionForApplication consumes one selection credential and

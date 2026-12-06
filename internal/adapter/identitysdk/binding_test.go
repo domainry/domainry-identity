@@ -9,6 +9,7 @@ import (
 	"github.com/domainry/domainry-foundation/apperror"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	identityevaluator "github.com/domainry/domainry-identity-sdk/authorization/evaluator"
+	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
@@ -27,6 +28,30 @@ func TestSDKBoundaryNormalizesDomainErrors(t *testing.T) {
 	}
 	if sdkBoundaryError(nil) != nil {
 		t.Fatal("nil error was not preserved")
+	}
+}
+
+func TestSDKAuthenticationOutcomePreservesTenantSelection(t *testing.T) {
+	outcome := sdkAuthenticationOutcome(authmodel.AuthenticationOutcome{
+		Status: authmodel.AuthenticationStatusTenantSelectionRequired,
+		TenantSelection: &authmodel.TenantSelection{
+			Credential: "selection-secret",
+			Memberships: []authmodel.TenantMembership{{
+				TenantID: "tenant-primary", UserID: "user-primary", Label: "Primary", DefaultRole: "engineer", RoleKeys: []string{"engineer", "reviewer"},
+			}},
+			ExpiresAt: "2030-01-01T00:00:00Z",
+		},
+	})
+	if outcome.Status != identitysdk.AuthenticationStatusTenantSelectionRequired || outcome.TenantSelection == nil {
+		t.Fatalf("Tenant selection outcome=%#v", outcome)
+	}
+	selection := outcome.TenantSelection
+	if selection.Credential != "selection-secret" || selection.ExpiresAt != "2030-01-01T00:00:00Z" || len(selection.Memberships) != 1 {
+		t.Fatalf("Tenant selection projection=%#v", selection)
+	}
+	membership := selection.Memberships[0]
+	if membership.TenantID != "tenant-primary" || membership.UserID != "user-primary" || !reflect.DeepEqual(membership.RoleKeys, []string{"engineer", "reviewer"}) {
+		t.Fatalf("Tenant membership projection=%#v", membership)
 	}
 }
 

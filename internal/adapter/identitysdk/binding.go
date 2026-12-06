@@ -298,7 +298,10 @@ func (adapter sdkAuthentication) LoginWithProviderPassword(ctx context.Context, 
 		string(request.TenantID), request.Provider, request.Login, request.Password,
 		string(request.ApplicationKey), adapter.binding.providerPassword,
 	)
-	return sdkAuthSession(session), sdkBoundaryError(err)
+	if err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	}
+	return adapter.sessionWithTenantMemberships(ctx, session, string(request.ApplicationKey))
 }
 
 func (adapter sdkAuthentication) LoginWithPasswordOutcome(ctx context.Context, request identitysdk.PasswordLoginRequest) (identitysdk.AuthenticationOutcome, error) {
@@ -324,7 +327,7 @@ func (adapter sdkAuthentication) LoginWithPasswordOutcome(ctx context.Context, r
 		return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 	}
 	outcome, err := adapter.binding.flows.LoginWithPasswordOutcome(requestcontext.WithTenantID(ctx, string(request.TenantID)), string(request.TenantID), request.Login, request.Password, string(request.ApplicationKey))
-	return sdkAuthenticationOutcome(outcome), sdkBoundaryError(err)
+	return adapter.authenticationOutcome(ctx, outcome, string(request.ApplicationKey), err)
 }
 
 func (adapter sdkAuthentication) BeginFederatedLogin(ctx context.Context, request identitysdk.BeginFederatedLoginRequest) (identitysdk.ProviderChallenge, error) {
@@ -360,7 +363,7 @@ func (adapter sdkAuthentication) ExchangeAuthorizationCode(ctx context.Context, 
 	if err := adapter.binding.validateApplicationRedirect(requestcontext.WithTenantID(ctx, string(tenantID)), identitysdk.ApplicationRef{TenantID: tenantID, ApplicationKey: request.ApplicationKey}, request.ReturnURL); err != nil {
 		return identitysdk.AuthSession{}, sdkBoundaryError(err)
 	}
-	return sdkAuthSession(session), nil
+	return adapter.sessionWithTenantMemberships(ctx, session, string(request.ApplicationKey))
 }
 
 func (adapter sdkAuthentication) CompleteFederatedLogin(ctx context.Context, request identitysdk.CompleteFederatedLoginRequest) (identitysdk.FederatedLoginCompletion, error) {
@@ -408,7 +411,7 @@ func (adapter sdkAuthentication) VerifyOTPOutcome(ctx context.Context, request i
 		return identitysdk.AuthenticationOutcome{}, err
 	}
 	outcome, err := adapter.binding.flows.VerifyOTPOutcome(requestcontext.WithTenantID(ctx, string(request.TenantID)), string(request.TenantID), request.Provider, request.State, request.Code)
-	return sdkAuthenticationOutcome(outcome), sdkBoundaryError(err)
+	return adapter.authenticationOutcome(ctx, outcome, "", err)
 }
 
 func (adapter sdkAuthentication) RefreshSession(ctx context.Context, request identitysdk.RefreshRequest) (identitysdk.AuthSession, error) {
@@ -430,7 +433,64 @@ func (adapter sdkAuthentication) RefreshSession(ctx context.Context, request ide
 		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
 	}
 	session, err := adapter.binding.auth.RefreshForApplication(requestcontext.WithTenantID(ctx, string(request.TenantID)), string(request.TenantID), request.RefreshToken, string(request.ApplicationKey))
-	return sdkAuthSession(session), sdkBoundaryError(err)
+	if err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	}
+	return adapter.sessionWithTenantMemberships(ctx, session, string(request.ApplicationKey))
+}
+
+func (adapter sdkAuthentication) CompleteTenantSelection(ctx context.Context, request identitysdk.CompleteTenantSelectionRequest) (identitysdk.AuthSession, error) {
+	if !request.TenantID.Valid() || !request.ApplicationKey.Valid() || strings.TrimSpace(request.SelectionCredential) == "" {
+		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.session_tenant_switch_invalid"}
+	}
+	if err := adapter.binding.requireMutableTenant(ctx, request.TenantID); err != nil {
+		return identitysdk.AuthSession{}, err
+	}
+	application := identitysdk.ApplicationRef{TenantID: request.TenantID, ApplicationKey: request.ApplicationKey}
+	if found, err := adapter.binding.applicationRegistered(ctx, application); err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	} else if !found {
+		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
+	}
+	session, err := adapter.binding.auth.CompleteTenantSelectionForApplication(ctx, string(request.TenantID), request.SelectionCredential, string(request.ApplicationKey))
+	if err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	}
+	return adapter.sessionWithTenantMemberships(ctx, session, string(request.ApplicationKey))
+}
+
+func (adapter sdkAuthentication) SwitchSessionTenant(ctx context.Context, request identitysdk.SwitchTenantRequest) (identitysdk.AuthSession, error) {
+	if !request.TenantID.Valid() || !request.ApplicationKey.Valid() || strings.TrimSpace(request.AccessToken) == "" || strings.TrimSpace(request.RefreshToken) == "" {
+		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.session_tenant_switch_invalid"}
+	}
+	claims, err := adapter.binding.auth.VerifyAccessToken(ctx, request.AccessToken)
+	if err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	}
+	currentTenantID := identitysdk.TenantID(claims.TenantID)
+	if !currentTenantID.Valid() || claims.Audience != string(request.ApplicationKey) {
+		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_mismatch"}
+	}
+	if err := adapter.binding.requireMutableTenant(ctx, currentTenantID); err != nil {
+		return identitysdk.AuthSession{}, err
+	}
+	if err := adapter.binding.requireMutableTenant(ctx, request.TenantID); err != nil {
+		return identitysdk.AuthSession{}, err
+	}
+	application := identitysdk.ApplicationRef{TenantID: request.TenantID, ApplicationKey: request.ApplicationKey}
+	if found, err := adapter.binding.applicationRegistered(ctx, application); err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	} else if !found {
+		return identitysdk.AuthSession{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
+	}
+	session, err := adapter.binding.auth.SwitchSessionTenantForApplication(
+		requestcontext.WithTenantID(ctx, claims.TenantID), claims.TenantID, string(request.TenantID),
+		request.AccessToken, request.RefreshToken, string(request.ApplicationKey),
+	)
+	if err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	}
+	return adapter.sessionWithTenantMemberships(ctx, session, string(request.ApplicationKey))
 }
 
 func (adapter sdkAuthentication) LogoutSession(ctx context.Context, request identitysdk.LogoutRequest) error {
@@ -462,7 +522,13 @@ func (adapter sdkAuthentication) CurrentSession(ctx context.Context, request ide
 	for _, role := range me.Roles {
 		roles = append(roles, identitysdk.Role{RoleID: role.RoleID, Key: role.Key, Label: role.Label})
 	}
-	return identitysdk.SessionView{SessionID: identitysdk.SessionID(claims.SessionID), TenantID: identitysdk.TenantID(claims.TenantID), SubjectID: identitysdk.SubjectID(claims.Subject), AuthorizationRevision: identitysdk.AuthorizationRevision(me.AuthorizationRevision), ScopeRevision: me.ScopeRevision, User: identitysdk.User{UserID: me.User.UserID, Name: me.User.Name, Email: me.User.Email, Locale: me.User.Locale, Version: me.User.Version, Status: string(me.User.Status)}, Roles: roles, DefaultRole: me.DefaultRole, Permissions: append([]string(nil), me.Permissions...), MustChangePassword: me.MustChangePassword}, nil
+	memberships, err := adapter.binding.auth.TenantMembershipsForSession(ctx, claims.TenantID, claims.Subject, claims.Audience, authmodel.AuthenticationContext{
+		AuthenticationTime: claims.AuthenticationTime, Methods: claims.AuthenticationMethods, AssuranceLevel: claims.AssuranceLevel,
+	})
+	if err != nil {
+		return identitysdk.SessionView{}, sdkBoundaryError(err)
+	}
+	return identitysdk.SessionView{SessionID: identitysdk.SessionID(claims.SessionID), TenantID: identitysdk.TenantID(claims.TenantID), SubjectID: identitysdk.SubjectID(claims.Subject), AuthorizationRevision: identitysdk.AuthorizationRevision(me.AuthorizationRevision), ScopeRevision: me.ScopeRevision, User: identitysdk.User{UserID: me.User.UserID, Name: me.User.Name, Email: me.User.Email, Locale: me.User.Locale, Version: me.User.Version, Status: string(me.User.Status)}, Roles: roles, DefaultRole: me.DefaultRole, Permissions: append([]string(nil), me.Permissions...), MustChangePassword: me.MustChangePassword, TenantMemberships: sdkTenantMemberships(memberships)}, nil
 }
 
 type sdkTokenVerifier struct{ binding *sdkBinding }
@@ -663,7 +729,10 @@ func (adapter sdkCredentials) ChangePassword(ctx context.Context, request identi
 	}
 	key := strings.TrimSpace(request.IdempotencyKey)
 	session, _, err := adapter.binding.auth.ChangePasswordAndReissueSessionForAudience(ctx, principal, key, request.CurrentPassword, request.NewPassword, claims.Audience)
-	return sdkAuthSession(session), sdkBoundaryError(err)
+	if err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	}
+	return (sdkAuthentication{binding: adapter.binding}).sessionWithTenantMemberships(ctx, session, claims.Audience)
 }
 func (adapter sdkCredentials) ResetPassword(ctx context.Context, request identitysdk.ResetPasswordRequest) error {
 	principal, err := adapter.binding.auth.PrincipalFromBearer(ctx, "Bearer "+request.AccessToken, "")
@@ -723,6 +792,53 @@ func sdkAuthSession(session authmodel.AuthSession) identitysdk.AuthSession {
 	return identitysdk.AuthSession{SessionID: identitysdk.SessionID(session.SessionID), TenantID: session.TenantID, AccessToken: session.AccessToken, RefreshToken: session.RefreshToken, TokenType: session.TokenType, ExpiresAt: session.ExpiresAt, User: identitysdk.User{UserID: session.User.UserID, Name: session.User.Name, Email: session.User.Email, Locale: session.User.Locale, Version: session.User.Version, Status: string(session.User.Status)}, Roles: roles, DefaultRole: session.DefaultRole, Permissions: append([]string(nil), session.Permissions...), MustChangePassword: session.MustChangePassword, AuthenticationTime: session.AuthenticationTime, AuthenticationMethods: append([]string(nil), session.AuthenticationMethods...), AssuranceLevel: session.AssuranceLevel}
 }
 
+func (adapter sdkAuthentication) sessionWithTenantMemberships(ctx context.Context, session authmodel.AuthSession, applicationKey string) (identitysdk.AuthSession, error) {
+	applicationKey = strings.TrimSpace(applicationKey)
+	if applicationKey == "" {
+		claims, err := adapter.binding.auth.VerifySignedAccessToken(ctx, session.AccessToken)
+		if err != nil {
+			return identitysdk.AuthSession{}, sdkBoundaryError(err)
+		}
+		applicationKey = claims.Audience
+	}
+	memberships, err := adapter.binding.auth.TenantMembershipsForSession(ctx, session.TenantID, session.User.UserID, applicationKey, authmodel.AuthenticationContext{
+		AuthenticationTime: session.AuthenticationTime, Methods: session.AuthenticationMethods, AssuranceLevel: session.AssuranceLevel,
+	})
+	if err != nil {
+		return identitysdk.AuthSession{}, sdkBoundaryError(err)
+	}
+	result := sdkAuthSession(session)
+	result.TenantMemberships = sdkTenantMemberships(memberships)
+	return result, nil
+}
+
+func (adapter sdkAuthentication) authenticationOutcome(ctx context.Context, outcome authmodel.AuthenticationOutcome, applicationKey string, err error) (identitysdk.AuthenticationOutcome, error) {
+	if err != nil {
+		return identitysdk.AuthenticationOutcome{}, sdkBoundaryError(err)
+	}
+	result := sdkAuthenticationOutcome(outcome)
+	if outcome.Session == nil {
+		return result, nil
+	}
+	session, sessionErr := adapter.sessionWithTenantMemberships(ctx, *outcome.Session, applicationKey)
+	if sessionErr != nil {
+		return identitysdk.AuthenticationOutcome{}, sessionErr
+	}
+	result.Session = &session
+	return result, nil
+}
+
+func sdkTenantMemberships(memberships []authmodel.TenantMembership) []identitysdk.TenantMembership {
+	result := make([]identitysdk.TenantMembership, 0, len(memberships))
+	for _, membership := range memberships {
+		result = append(result, identitysdk.TenantMembership{
+			TenantID: identitysdk.TenantID(membership.TenantID), UserID: membership.UserID, Label: membership.Label,
+			DefaultRole: membership.DefaultRole, RoleKeys: append([]string(nil), membership.RoleKeys...),
+		})
+	}
+	return result
+}
+
 func sdkAuthenticationOutcome(outcome authmodel.AuthenticationOutcome) identitysdk.AuthenticationOutcome {
 	result := identitysdk.AuthenticationOutcome{Status: identitysdk.AuthenticationStatus(outcome.Status)}
 	if outcome.Session != nil {
@@ -732,6 +848,12 @@ func sdkAuthenticationOutcome(outcome authmodel.AuthenticationOutcome) identitys
 	if outcome.Challenge != nil {
 		challenge := identitysdk.ProviderChallenge{Provider: outcome.Challenge.Provider, State: outcome.Challenge.State, Type: outcome.Challenge.Type, Purpose: outcome.Challenge.Purpose, Status: identitysdk.ChallengeStatus(outcome.Challenge.Status), Nonce: outcome.Challenge.Nonce, Code: outcome.Challenge.Code, MaskedDestination: outcome.Challenge.MaskedDestination, RetryAt: outcome.Challenge.RetryAt, ExpiresAt: outcome.Challenge.ExpiresAt}
 		result.Challenge = &challenge
+	}
+	if outcome.TenantSelection != nil {
+		selection := identitysdk.TenantSelection{
+			Credential: outcome.TenantSelection.Credential, Memberships: sdkTenantMemberships(outcome.TenantSelection.Memberships), ExpiresAt: outcome.TenantSelection.ExpiresAt,
+		}
+		result.TenantSelection = &selection
 	}
 	return result
 }
@@ -1008,6 +1130,7 @@ func sdkMapStrings(value map[string]any, key string) []string {
 
 var _ identitysdk.Binding = (*sdkBinding)(nil)
 var _ identitysdk.Authentication = sdkAuthentication{}
+var _ identitysdk.SessionTenantAuthentication = sdkAuthentication{}
 var _ identitysdk.TokenVerifier = sdkTokenVerifier{}
 var _ identitysdk.Authorization = sdkAuthorization{}
 var _ identitysdk.PrincipalResolver = sdkPrincipalResolver{}

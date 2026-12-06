@@ -92,6 +92,33 @@ func TestTenantSelectionCredentialCreatesExactlyOneFirstTenantSession(t *testing
 	}
 }
 
+func TestTenantMembershipsForSessionUsesTenantSelectionPolicy(t *testing.T) {
+	auth, repository, _ := tenantSwitchFixture(t)
+	authentication := authmodel.AuthenticationContext{
+		AuthenticationTime: time.Now().Add(-time.Minute).Unix(), Methods: []string{"pwd"}, AssuranceLevel: "urn:domainry:acr:1",
+	}
+
+	memberships, err := auth.TenantMembershipsForSession(t.Context(), "tenant-primary", "source-user", "orders-runtime", authentication)
+	if err != nil {
+		t.Fatalf("project session Tenant memberships: %v", err)
+	}
+	if len(memberships) != 2 || memberships[0].TenantID != "tenant-primary" || memberships[1].TenantID != "tenant-target" {
+		t.Fatalf("unexpected session Tenant memberships: %#v", memberships)
+	}
+	if repository.selection.TokenHash != "" {
+		t.Fatal("session membership projection created a one-time selection credential")
+	}
+
+	repository.policies["tenant-target"] = authmodel.AuthTenantLoginPolicy{TenantID: "tenant-target", LocalPasswordEnabled: false}
+	memberships, err = auth.TenantMembershipsForSession(t.Context(), "tenant-primary", "source-user", "orders-runtime", authentication)
+	if err != nil {
+		t.Fatalf("project policy-filtered Tenant memberships: %v", err)
+	}
+	if len(memberships) != 1 || memberships[0].TenantID != "tenant-primary" {
+		t.Fatalf("target Tenant policy was not applied to session memberships: %#v", memberships)
+	}
+}
+
 func assertTenantSwitchDidNotMutate(t *testing.T, repository *tenantSwitchAuthRepository) {
 	t.Helper()
 	if len(repository.refreshTokens) != 1 || repository.refreshTokens[0].RevokedAt != "" || repository.currentTenantID != "" || repository.targetTenantID != "" {
