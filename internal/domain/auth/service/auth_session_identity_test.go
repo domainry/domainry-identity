@@ -95,7 +95,7 @@ func TestCurrentSessionIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolve current session identity: %v", err)
 		}
-		if response.User.UserID != "user" || response.User.Locale != "en-US" || response.User.Version != 1 || response.DefaultRole != "sales" || response.ActiveRole != "sales" || !response.MustChangePassword || len(response.Permissions) != 2 || response.Permissions[0] != "identity.users.list" || response.AuthorizationRevision != "current-revision" {
+		if response.User.UserID != "user" || response.User.Locale != "en-US" || response.User.Version != 1 || response.DefaultRole != "sales" || !response.MustChangePassword || len(response.Permissions) != 2 || response.Permissions[0] != "identity.users.list" || response.AuthorizationRevision != "current-revision" {
 			t.Fatalf("unexpected current identity: %#v", response)
 		}
 	})
@@ -167,8 +167,8 @@ func currentIdentityFixture() (*AuthDomainService, *faultExternalIdentityReposit
 func validIdentityAccessToken(t *testing.T, auth *AuthDomainService, userID string, tenantID string) string {
 	t.Helper()
 	repository := auth.identityStore.(*faultExternalAuthRepository)
-	repository.refreshTokens = append(repository.refreshTokens, identitymodel.AuthRefreshToken{UserID: userID, SessionID: "session", Audience: auth.audience, ActiveRole: "sales", ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339)})
-	return mustSignClaims(t, auth, authmodel.AuthClaims{Subject: userID, TenantID: tenantID, SessionID: "session", ActiveRole: "sales", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	repository.refreshTokens = append(repository.refreshTokens, identitymodel.AuthRefreshToken{UserID: userID, SessionID: "session", Audience: auth.audience, ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339)})
+	return mustSignClaims(t, auth, authmodel.AuthClaims{Subject: userID, TenantID: tenantID, SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 }
 
 type faultSessionAuthorization struct {

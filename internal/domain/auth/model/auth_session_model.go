@@ -11,7 +11,6 @@ type AuthSession struct {
 	User                  AuthUser   `json:"user"`
 	Roles                 []AuthRole `json:"roles"`
 	DefaultRole           string     `json:"default_role"`
-	ActiveRole            string     `json:"active_role"`
 	Permissions           []string   `json:"permissions"`
 	MustChangePassword    bool       `json:"must_change_password"`
 	AuthenticationTime    int64      `json:"auth_time,omitempty"`

@@ -189,11 +189,10 @@ func validRefreshFixture() (*AuthDomainService, *faultExternalIdentityRepository
 
 func validRefreshRecord(rawToken string, userID string) identitymodel.AuthRefreshToken {
 	return identitymodel.AuthRefreshToken{
-		UserID:     userID,
-		SessionID:  "session",
-		Audience:   "domainry-runtime",
-		ActiveRole: "sales",
-		TokenHash:  hashRefreshToken(rawToken),
-		ExpiresAt:  time.Now().Add(time.Hour).Format(time.RFC3339),
+		UserID:    userID,
+		SessionID: "session",
+		Audience:  "domainry-runtime",
+		TokenHash: hashRefreshToken(rawToken),
+		ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339),
 	}
 }

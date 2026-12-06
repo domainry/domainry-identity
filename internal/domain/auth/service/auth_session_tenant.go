@@ -21,7 +21,7 @@ const authTenantSelectionTTL = 10 * time.Minute
 // one owned by another active Tenant membership of the same installation
 // subject. Access and refresh credentials must describe the same current
 // session; the repository performs the cross-Tenant replacement atomically.
-func (s *AuthDomainService) SwitchSessionTenantForApplication(ctx context.Context, currentTenantID, targetTenantID, accessToken, refreshToken, applicationKey, roleKey string) (authmodel.AuthSession, error) {
+func (s *AuthDomainService) SwitchSessionTenantForApplication(ctx context.Context, currentTenantID, targetTenantID, accessToken, refreshToken, applicationKey string) (authmodel.AuthSession, error) {
 	currentTenant, err := identitymodel.NewTenantID(currentTenantID)
 	if err != nil {
 		return authmodel.AuthSession{}, forbidden("auth.tenant_scope_required")
@@ -35,7 +35,7 @@ func (s *AuthDomainService) SwitchSessionTenantForApplication(ctx context.Contex
 		return authmodel.AuthSession{}, badRequest("identity.session_tenant_switch_same_tenant")
 	}
 	accessToken, refreshToken = strings.TrimSpace(accessToken), strings.TrimSpace(refreshToken)
-	applicationKey, roleKey = strings.TrimSpace(applicationKey), strings.TrimSpace(roleKey)
+	applicationKey = strings.TrimSpace(applicationKey)
 	if accessToken == "" || refreshToken == "" || applicationKey == "" {
 		return authmodel.AuthSession{}, badRequest("identity.session_tenant_switch_invalid")
 	}
@@ -56,7 +56,7 @@ func (s *AuthDomainService) SwitchSessionTenantForApplication(ctx context.Contex
 	if !found || tokenExpired(current.ExpiresAt) {
 		return authmodel.AuthSession{}, forbidden("auth.session_expired")
 	}
-	if current.Audience != applicationKey || current.UserID != claims.Subject || current.SessionID != claims.SessionID || current.ActiveRole != claims.ActiveRole ||
+	if current.Audience != applicationKey || current.UserID != claims.Subject || current.SessionID != claims.SessionID ||
 		current.AuthenticationTime != claims.AuthenticationTime || !slices.Equal(current.AuthenticationMethods, claims.AuthenticationMethods) || current.AssuranceLevel != claims.AssuranceLevel {
 		return authmodel.AuthSession{}, forbidden("identity.session_credential_mismatch")
 	}
@@ -112,7 +112,7 @@ func (s *AuthDomainService) SwitchSessionTenantForApplication(ctx context.Contex
 	if err := s.validateTenantSwitchAuthentication(targetContext, targetTenantID, targetUser.UserID, current); err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	result, replacement, err := s.prepareSessionForAudienceWithIDRoleAndAuthentication(targetContext, targetTenantID, targetUser, "", applicationKey, roleKey, authmodel.AuthenticationContext{
+	result, replacement, err := s.prepareSessionForAudienceWithIDAndAuthentication(targetContext, targetTenantID, targetUser, "", applicationKey, authmodel.AuthenticationContext{
 		AuthenticationTime: current.AuthenticationTime,
 		Methods:            current.AuthenticationMethods,
 		AssuranceLevel:     current.AssuranceLevel,
@@ -236,13 +236,13 @@ func (s *AuthDomainService) IssueTenantSelectionCredential(ctx context.Context, 
 
 // CompleteTenantSelectionForApplication consumes one selection credential and
 // creates the first Tenant session in the same owner transaction.
-func (s *AuthDomainService) CompleteTenantSelectionForApplication(ctx context.Context, targetTenantID, selectionCredential, applicationKey, roleKey string) (authmodel.AuthSession, error) {
+func (s *AuthDomainService) CompleteTenantSelectionForApplication(ctx context.Context, targetTenantID, selectionCredential, applicationKey string) (authmodel.AuthSession, error) {
 	tenant, err := identitymodel.NewTenantID(targetTenantID)
 	if err != nil {
 		return authmodel.AuthSession{}, badRequest("identity.session_tenant_switch_invalid")
 	}
 	targetTenantID = tenant.String()
-	selectionCredential, applicationKey, roleKey = strings.TrimSpace(selectionCredential), strings.TrimSpace(applicationKey), strings.TrimSpace(roleKey)
+	selectionCredential, applicationKey = strings.TrimSpace(selectionCredential), strings.TrimSpace(applicationKey)
 	if selectionCredential == "" || applicationKey == "" {
 		return authmodel.AuthSession{}, badRequest("identity.session_tenant_switch_invalid")
 	}
@@ -304,7 +304,7 @@ func (s *AuthDomainService) CompleteTenantSelectionForApplication(ctx context.Co
 	}); err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	result, replacement, err := s.prepareSessionForAudienceWithIDRoleAndAuthentication(targetContext, targetTenantID, user, "", applicationKey, roleKey, authentication)
+	result, replacement, err := s.prepareSessionForAudienceWithIDAndAuthentication(targetContext, targetTenantID, user, "", applicationKey, authentication)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}

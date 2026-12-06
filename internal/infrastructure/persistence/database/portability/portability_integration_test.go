@@ -295,8 +295,8 @@ func seedPortableTenant(t *testing.T, store *database.IdentityStore, now time.Ti
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO _identity_auth_refresh_tokens
-		(tenant_id, user_id, session_id, audience, active_role, token_hash, expires_at, revoked_at, replaced_by_hash, last_used_at, created_at, updated_at)
-		VALUES (?, ?, ?, 'runtime', 'engineer', ?, ?, 0, NULL, 0, ?, ?)`,
+		(tenant_id, user_id, session_id, audience, token_hash, expires_at, revoked_at, replaced_by_hash, last_used_at, created_at, updated_at)
+		VALUES (?, ?, ?, 'runtime', ?, ?, 0, NULL, 0, ?, ?)`,
 		"tenant-a", "user-1", "session-1", "refresh-token-secret", now.Add(time.Hour).UnixMilli(), timestamp, timestamp); err != nil {
 		t.Fatal(err)
 	}

@@ -45,18 +45,6 @@ func TestSessionIssuance(t *testing.T) {
 		assertExternalAuthFault(t, err, fault)
 	})
 
-	t.Run("role resolver cannot substitute another role", func(t *testing.T) {
-		auth, identityRepository, _ := newFaultAuthDomainService()
-		identityRepository.roleAssignments = []identitymodel.IdentityUserRoleAssignment{{UserID: user.UserID, RoleID: "role-sales"}}
-		auth.authorization = &faultSessionAuthorization{principal: identitymodel.Principal{
-			UserID: user.UserID, Known: true, AuthorizationRevision: "current-revision",
-			Role: identitymodel.RoleSchema{Key: "admin", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.roles.list")},
-		}}
-		if _, err := auth.issueSession(t.Context(), "tenant-primary", user); err == nil {
-			t.Fatal("role resolver substituted a different role")
-		}
-	})
-
 	t.Run("success with active roles", func(t *testing.T) {
 		auth, identityRepository, authRepository := newFaultAuthDomainService()
 		identityRepository.roleAssignments = []identitymodel.IdentityUserRoleAssignment{{UserID: user.UserID, RoleID: "role-sales"}}
@@ -73,7 +61,7 @@ func TestSessionIssuance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("issue session: %v", err)
 		}
-		if session.AccessToken == "" || session.RefreshToken == "" || session.DefaultRole != "sales" || session.ActiveRole != "sales" || !session.MustChangePassword ||
+		if session.AccessToken == "" || session.RefreshToken == "" || session.DefaultRole != "sales" || !session.MustChangePassword ||
 			len(session.Permissions) != 2 || len(authRepository.refreshTokens) != 1 {
 			t.Fatalf("unexpected issued session: %#v", session)
 		}

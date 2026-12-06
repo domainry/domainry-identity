@@ -14,7 +14,6 @@ func (h *AuthHandler) authSessionTenant(w http.ResponseWriter, r *http.Request) 
 		ApplicationKey      string `json:"application_key"`
 		RefreshToken        string `json:"refresh_token"`
 		SelectionCredential string `json:"selection_credential"`
-		RoleKey             string `json:"role_key"`
 	}
 	if !h.decodeJSON(w, r, &request) {
 		return
@@ -46,9 +45,9 @@ func (h *AuthHandler) authSessionTenant(w http.ResponseWriter, r *http.Request) 
 			h.writeServiceError(w, r, verifyErr)
 			return
 		}
-		session, err = h.passwords.SwitchSessionTenantForApplication(requestcontext.WithTenantID(r.Context(), claims.TenantID), claims.TenantID, targetTenantID, accessToken, refreshToken, applicationKey, request.RoleKey)
+		session, err = h.passwords.SwitchSessionTenantForApplication(requestcontext.WithTenantID(r.Context(), claims.TenantID), claims.TenantID, targetTenantID, accessToken, refreshToken, applicationKey)
 	case selectionCredential != "":
-		session, err = h.passwords.CompleteTenantSelectionForApplication(r.Context(), targetTenantID, selectionCredential, applicationKey, request.RoleKey)
+		session, err = h.passwords.CompleteTenantSelectionForApplication(r.Context(), targetTenantID, selectionCredential, applicationKey)
 	default:
 		h.writeError(w, r, http.StatusUnauthorized, "auth.tenant_selection_required")
 		return

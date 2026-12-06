@@ -9,7 +9,6 @@ type AuthClaims struct {
 
 	TenantID              string             `json:"tenant_id"`
 	SessionID             string             `json:"sid"`
-	ActiveRole            string             `json:"active_role,omitempty"`
 	AuthorizationRevision string             `json:"authz_revision"`
 	AuthenticationTime    int64              `json:"auth_time,omitempty"`
 	AuthenticationMethods []string           `json:"amr,omitempty"`
@@ -23,9 +22,6 @@ type AuthClaims struct {
 	ServiceCredentialID   string             `json:"service_credential_id,omitempty"`
 	ServiceGrants         []AuthServiceGrant `json:"service_grants,omitempty"`
 	TokenPurpose          string             `json:"token_purpose,omitempty"`
-	// RoleKeys remains source-compatible for callers during the protocol
-	// transition, but is deliberately never serialized into access tokens.
-	RoleKeys []string `json:"-"`
 }
 
 type AuthServiceGrant struct {

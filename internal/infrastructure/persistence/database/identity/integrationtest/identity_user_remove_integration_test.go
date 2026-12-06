@@ -30,8 +30,8 @@ func TestRemoveIdentityUserRollsBackEveryOwnedSecurityFact(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `INSERT INTO _identity_auth_refresh_tokens
-		(tenant_id, user_id, session_id, active_role, token_hash, expires_at, created_at, updated_at)
-		VALUES ('tenant-primary','user-1','session-1','engineer','hash',32503680000000,1,1)`); err != nil {
+		(tenant_id, user_id, session_id, token_hash, expires_at, created_at, updated_at)
+		VALUES ('tenant-primary','user-1','session-1','hash',32503680000000,1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `CREATE TRIGGER fail_identity_user_delete BEFORE DELETE ON _identity_users

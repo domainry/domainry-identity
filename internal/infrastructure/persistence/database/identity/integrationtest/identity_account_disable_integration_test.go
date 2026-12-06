@@ -34,11 +34,11 @@ func TestDisableIdentityAccountRevokesSessionsAtomicallyAndPreservesBusinessFact
 		t.Fatal(err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `INSERT INTO _identity_auth_refresh_tokens
-		(tenant_id, user_id, session_id, active_role, token_hash, expires_at, created_at, updated_at)
+		(tenant_id, user_id, session_id, token_hash, expires_at, created_at, updated_at)
 		VALUES
-		('tenant-primary','user-1','b-console-session','engineer','hash-b',32503680000000,1,1),
-		('tenant-primary','user-1','c-portal-session','engineer','hash-c',32503680000000,1,1),
-		('tenant-primary','other-user','other-session','engineer','hash-other',32503680000000,1,1)`); err != nil {
+		('tenant-primary','user-1','b-console-session','hash-b',32503680000000,1,1),
+		('tenant-primary','user-1','c-portal-session','hash-c',32503680000000,1,1),
+		('tenant-primary','other-user','other-session','hash-other',32503680000000,1,1)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identityStore.DB().ExecContext(t.Context(), `CREATE TRIGGER fail_account_session_revoke BEFORE UPDATE ON _identity_auth_refresh_tokens

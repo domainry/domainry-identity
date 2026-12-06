@@ -5,10 +5,8 @@ import authprojection "github.com/domainry/domainry-identity/internal/domain/aut
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/domainry/domainry-foundation/requestcontext"
-	authcontract "github.com/domainry/domainry-identity/internal/domain/auth/contract"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 	identitypolicy "github.com/domainry/domainry-identity/internal/domain/identity/policy"
 )
@@ -29,16 +27,12 @@ func (s *AuthDomainService) Me(ctx context.Context, accessToken string) (authpro
 	if err != nil {
 		return authprojection.AuthMeResponse{}, err
 	}
-	roleAuthorization, ok := s.authorization.(authcontract.AuthRoleAuthorization)
-	if !ok {
-		return authprojection.AuthMeResponse{}, internalError("role-bounded session authorization is unavailable", nil)
-	}
-	principal, err := roleAuthorization.ResolvePrincipalForRole(ctx, user.UserID, claims.ActiveRole)
+	principal, err := s.authorization.ResolvePrincipal(ctx, user.UserID)
 	if err != nil {
 		return authprojection.AuthMeResponse{}, err
 	}
-	if !principal.Known || strings.TrimSpace(principal.Role.Key) != claims.ActiveRole || principal.AuthorizationRevision == "" {
-		return authprojection.AuthMeResponse{}, forbidden("identity.session_role_unavailable")
+	if !principal.Known || principal.AuthorizationRevision == "" {
+		return authprojection.AuthMeResponse{}, forbidden("auth.user_disabled")
 	}
 	// Permissions, their bearer revision, and the independently changing scope
 	// revision must come from the same current principal.
@@ -53,7 +47,6 @@ func (s *AuthDomainService) Me(ctx context.Context, accessToken string) (authpro
 		User:                  s.authUser(user),
 		Roles:                 authRoles(roles),
 		DefaultRole:           identitypolicy.SelectDefaultRole(roles),
-		ActiveRole:            principal.Role.Key,
 		Permissions:           permissions,
 		AuthorizationRevision: principal.AuthorizationRevision,
 		ScopeRevision:         principal.ScopeRevision,
@@ -76,16 +69,9 @@ func (s *AuthDomainService) PrincipalFromBearer(ctx context.Context, authorizati
 	}
 	tenantID := tenant.String()
 	ctx = requestcontext.WithTenantID(ctx, tenantID)
-	roleAuthorization, ok := s.authorization.(authcontract.AuthRoleAuthorization)
-	if !ok {
-		return identitymodel.Principal{}, internalError("role-bounded session authorization is unavailable", nil)
-	}
-	principal, err := roleAuthorization.ResolvePrincipalForRole(ctx, claims.Subject, claims.ActiveRole)
+	principal, err := s.authorization.ResolvePrincipal(ctx, claims.Subject)
 	if err != nil {
 		return identitymodel.Principal{}, err
-	}
-	if !principal.Known || strings.TrimSpace(principal.Role.Key) != claims.ActiveRole || principal.AuthorizationRevision == "" {
-		return identitymodel.Principal{}, forbidden("identity.session_role_unavailable")
 	}
 	principal.TenantID = tenantID
 	principal.RequestID = requestID

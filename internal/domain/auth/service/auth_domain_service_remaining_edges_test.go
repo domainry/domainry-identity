@@ -26,7 +26,7 @@ func TestAccessTokenHeaderPayloadAndCancellationEdges(t *testing.T) {
 	}
 
 	repository.refreshTokens = []identitymodel.AuthRefreshToken{{UserID: "user", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339)}}
-	validClaims, err := json.Marshal(authmodel.AuthClaims{Subject: "user", TenantID: "tenant-primary", SessionID: "session", ActiveRole: "sales", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	validClaims, err := json.Marshal(authmodel.AuthClaims{Subject: "user", TenantID: "tenant-primary", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}

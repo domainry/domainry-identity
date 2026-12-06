@@ -241,8 +241,8 @@ func TestIdentitySubjectEraseRollsBackAtEveryOwnedFactStage(t *testing.T) {
 					(mfa_factor_id, tenant_id, user_id, factor_type, status, verified_at, created_at, updated_at)
 					VALUES ('factor','tenant-primary','user','totp','active',1,1,1)`,
 				`INSERT INTO _identity_auth_refresh_tokens
-					(tenant_id, user_id, session_id, active_role, token_hash, expires_at, created_at, updated_at)
-					VALUES ('tenant-primary','user','session','engineer','hash',32503680000000,1,1)`,
+					(tenant_id, user_id, session_id, token_hash, expires_at, created_at, updated_at)
+					VALUES ('tenant-primary','user','session','hash',32503680000000,1,1)`,
 				`INSERT INTO _identity_scim_users
 					(tenant_id,user_id,external_id,user_name,user_name_key,department,version,created_at,updated_at,deleted_at)
 					VALUES ('tenant-primary','user','directory-user','user@example.test','user@example.test','Directory Engineering',1,1,1,0)`,

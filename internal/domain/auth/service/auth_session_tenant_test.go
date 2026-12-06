@@ -13,11 +13,11 @@ import (
 func TestSwitchSessionTenantRotatesAcrossOneInstallationSubject(t *testing.T) {
 	auth, repository, accessToken := tenantSwitchFixture(t)
 
-	session, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime", "admin")
+	session, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime")
 	if err != nil {
 		t.Fatalf("switch session Tenant: %v", err)
 	}
-	if session.TenantID != "tenant-target" || session.User.UserID != "target-user" || session.ActiveRole != "admin" || session.SessionID == "session" {
+	if session.TenantID != "tenant-target" || session.User.UserID != "target-user" || session.SessionID == "session" {
 		t.Fatalf("unexpected target Tenant session: %#v", session)
 	}
 	if repository.currentTenantID != "tenant-primary" || repository.targetTenantID != "tenant-target" {
@@ -41,7 +41,7 @@ func TestSwitchSessionTenantRejectsUnrelatedTargetMembershipWithoutMutation(t *t
 		SubjectID: "another-subject", TenantID: "tenant-target", UserID: "target-user", Status: identitymodel.IdentityStatusActive,
 	}
 
-	if _, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime", "admin"); apperror.CodeOf(err) != "identity.tenant_membership_unavailable" {
+	if _, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime"); apperror.CodeOf(err) != "identity.tenant_membership_unavailable" {
 		t.Fatalf("unrelated membership error=%v", err)
 	}
 	assertTenantSwitchDidNotMutate(t, repository)
@@ -51,7 +51,7 @@ func TestSwitchSessionTenantEnforcesTargetLoginPolicyBeforeRotation(t *testing.T
 	auth, repository, accessToken := tenantSwitchFixture(t)
 	repository.policies["tenant-target"] = authmodel.AuthTenantLoginPolicy{TenantID: "tenant-target", LocalPasswordEnabled: false}
 
-	if _, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime", "admin"); apperror.CodeOf(err) != "auth.password_login_disabled" {
+	if _, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime"); apperror.CodeOf(err) != "auth.password_login_disabled" {
 		t.Fatalf("target password policy error=%v", err)
 	}
 	assertTenantSwitchDidNotMutate(t, repository)
@@ -62,7 +62,7 @@ func TestSwitchSessionTenantRequiresTargetMFAAssuranceBeforeRotation(t *testing.
 	repository.policies["tenant-target"] = authmodel.AuthTenantLoginPolicy{TenantID: "tenant-target", LocalPasswordEnabled: true, RequireMFAWhenEnrolled: true}
 	repository.factors["tenant-target"] = []identitymodel.IdentityMFAFactor{{UserID: "target-user", Status: "active", VerifiedAt: time.Now().UTC().Format(time.RFC3339)}}
 
-	if _, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime", "admin"); apperror.CodeOf(err) != "identity.session_tenant_assurance_required" {
+	if _, err := auth.SwitchSessionTenantForApplication(t.Context(), "tenant-primary", "tenant-target", accessToken, "refresh-token", "orders-runtime"); apperror.CodeOf(err) != "identity.session_tenant_assurance_required" {
 		t.Fatalf("target MFA assurance error=%v", err)
 	}
 	assertTenantSwitchDidNotMutate(t, repository)
@@ -80,14 +80,14 @@ func TestTenantSelectionCredentialCreatesExactlyOneFirstTenantSession(t *testing
 	if selection.Credential == "" || len(selection.Memberships) != 2 || selection.Memberships[0].TenantID != "tenant-primary" || selection.Memberships[1].TenantID != "tenant-target" {
 		t.Fatalf("unexpected Tenant selection: %#v", selection)
 	}
-	session, err := auth.CompleteTenantSelectionForApplication(t.Context(), "tenant-target", selection.Credential, "orders-runtime", "admin")
+	session, err := auth.CompleteTenantSelectionForApplication(t.Context(), "tenant-target", selection.Credential, "orders-runtime")
 	if err != nil {
 		t.Fatalf("complete Tenant selection: %v", err)
 	}
-	if session.TenantID != "tenant-target" || session.User.UserID != "target-user" || session.ActiveRole != "admin" || !repository.selectionConsumed {
+	if session.TenantID != "tenant-target" || session.User.UserID != "target-user" || !repository.selectionConsumed {
 		t.Fatalf("unexpected selected session: session=%#v consumed=%v", session, repository.selectionConsumed)
 	}
-	if _, err := auth.CompleteTenantSelectionForApplication(t.Context(), "tenant-primary", selection.Credential, "orders-runtime", "sales"); apperror.CodeOf(err) != "auth.tenant_selection_reused" {
+	if _, err := auth.CompleteTenantSelectionForApplication(t.Context(), "tenant-primary", selection.Credential, "orders-runtime"); apperror.CodeOf(err) != "auth.tenant_selection_reused" {
 		t.Fatalf("selection replay error=%v", err)
 	}
 }
@@ -135,7 +135,7 @@ func tenantSwitchFixture(t *testing.T) (*AuthDomainService, *tenantSwitchAuthRep
 	auth := NewAuthDomainService(identities, repository, "test-secret", "Password@2026", 0, 0, 0, 0, 0, 0, base.passwordPolicy)
 	accessToken := mustSignClaims(t, auth, authmodel.AuthClaims{
 		Audience: "orders-runtime", Subject: "source-user", TenantID: "tenant-primary",
-		SessionID: "session", ActiveRole: "sales", ExpiresAt: time.Now().Add(time.Hour).Unix(),
+		SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix(),
 		AuthenticationTime: record.AuthenticationTime, AuthenticationMethods: record.AuthenticationMethods, AssuranceLevel: record.AssuranceLevel,
 	})
 	return auth, repository, accessToken

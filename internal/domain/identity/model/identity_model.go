@@ -306,7 +306,6 @@ type AuthRefreshToken struct {
 	UserID                string   `json:"user_id"`
 	SessionID             string   `json:"session_id"`
 	Audience              string   `json:"audience"`
-	ActiveRole            string   `json:"active_role"`
 	AuthenticationTime    int64    `json:"auth_time,omitempty"`
 	AuthenticationMethods []string `json:"amr,omitempty"`
 	AssuranceLevel        string   `json:"acr,omitempty"`

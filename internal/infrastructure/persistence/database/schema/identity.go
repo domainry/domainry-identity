@@ -272,7 +272,6 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 			"user_id " + text + " NOT NULL",
 			"session_id " + text + " NOT NULL",
 			"audience " + text + " NOT NULL DEFAULT ''",
-			"active_role " + text + " NOT NULL",
 			"authentication_time BIGINT NOT NULL DEFAULT 0",
 			"authentication_methods TEXT NOT NULL DEFAULT '[]'",
 			"assurance_level " + text + " NOT NULL DEFAULT ''",

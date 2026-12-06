@@ -38,7 +38,7 @@ func (s AuthStore) Ready() bool {
 	return s.store != nil && s.db != nil
 }
 
-var authRefreshTokenColumns = []string{"user_id", "session_id", "audience", "active_role", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at"}
+var authRefreshTokenColumns = []string{"user_id", "session_id", "audience", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at"}
 
 var _ authrepository.AuthRepository = AuthStore{}
 var _ authrepository.AuthMFARepository = AuthStore{}
@@ -94,8 +94,8 @@ func authRefreshTokenSelect(s AuthStore, tenantID string) *query.SelectBuilder {
 func authRefreshTokenInsert(s AuthStore, tenantID string, token identitymodel.AuthRefreshToken, updatedAt string) *query.InsertBuilder {
 	methods, _ := json.Marshal(token.AuthenticationMethods)
 	return query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
-		Columns("user_id", "session_id", "audience", "active_role", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at", "updated_at").
-		Values(token.UserID, token.SessionID, token.Audience, token.ActiveRole, token.AuthenticationTime*1000, string(methods), token.AssuranceLevel, token.TokenHash, identitypersistence.TimeMillis(token.ExpiresAt), identitypersistence.TimeMillis(token.RevokedAt), database.NullableText(token.ReplacedByHash), identitypersistence.TimeMillis(token.LastUsedAt), identitypersistence.TimeMillis(token.CreatedAt), identitypersistence.TimeMillis(updatedAt))
+		Columns("user_id", "session_id", "audience", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at", "updated_at").
+		Values(token.UserID, token.SessionID, token.Audience, token.AuthenticationTime*1000, string(methods), token.AssuranceLevel, token.TokenHash, identitypersistence.TimeMillis(token.ExpiresAt), identitypersistence.TimeMillis(token.RevokedAt), database.NullableText(token.ReplacedByHash), identitypersistence.TimeMillis(token.LastUsedAt), identitypersistence.TimeMillis(token.CreatedAt), identitypersistence.TimeMillis(updatedAt))
 }
 
 func (s AuthStore) ListUserProjectionSecurityFacts(ctx context.Context, tenantID string, userIDs []string) ([]authmodel.UserProjectionSecurityFact, error) {

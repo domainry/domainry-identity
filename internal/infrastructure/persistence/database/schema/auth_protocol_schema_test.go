@@ -29,7 +29,7 @@ func TestAuthenticationProtocolsKeepDedicatedStoresAndSecurityIndexes(t *testing
 	for table, requiredColumns := range map[string][]string{
 		"_identity_subjects":                          {"subject_id", "login_name_key", "status", "version"},
 		"_identity_tenant_memberships":                {"subject_id", "tenant_id", "user_id", "status"},
-		"_identity_auth_refresh_tokens":               {"token_hash", "session_id", "active_role", "revoked_at", "replaced_by_hash", "expires_at"},
+		"_identity_auth_refresh_tokens":               {"token_hash", "session_id", "revoked_at", "replaced_by_hash", "expires_at"},
 		"_identity_auth_tenant_selection_credentials": {"token_hash", "subject_id", "application_key", "authentication_methods", "expires_at", "consumed_at"},
 		"_identity_auth_authorization_codes":          {"code_hash", "session_json", "redirect_url", "code_challenge", "code_challenge_method", "consumed_at", "expires_at"},
 		"_identity_auth_assertion_replays":            {"replay_hash", "provider_key", "expires_at"},
