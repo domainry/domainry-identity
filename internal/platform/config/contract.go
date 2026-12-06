@@ -85,6 +85,10 @@ func Definitions() []Definition {
 // LoadContract merges defaults < file/provider < environment < remote. It is
 // also useful in tests and production adapters because no source is global.
 func LoadContract(sources ...Source) (Config, Snapshot, error) {
+	return loadContract(Config.Validate, sources...)
+}
+
+func loadContract(validate func(Config) error, sources ...Source) (Config, Snapshot, error) {
 	cfg := FromEnv()
 	definitions := Definitions()
 	byName := make(map[string]Definition, len(definitions))
@@ -116,7 +120,7 @@ func LoadContract(sources ...Source) (Config, Snapshot, error) {
 			entries[name] = Provenance{Name: name, Source: source.Name, Version: version, Redacted: definition.Secret}
 		}
 	}
-	if err := cfg.Validate(); err != nil {
+	if err := validate(cfg); err != nil {
 		return Config{}, Snapshot{}, err
 	}
 	revision := snapshotRevision(entries)
@@ -131,6 +135,16 @@ func Load() (Config, Snapshot, error) {
 // defaults and all operator-owned sources. The project file may override only
 // known, non-secret settings; an absent file means use Runtime defaults.
 func LoadWithProjectFile(projectFile string) (Config, Snapshot, error) {
+	return loadWithProjectFile(projectFile, Config.Validate)
+}
+
+// LoadModuleWithProjectFile applies the same layered configuration contract
+// while leaving HTTP listener ownership to the embedding host.
+func LoadModuleWithProjectFile(projectFile string) (Config, Snapshot, error) {
+	return loadWithProjectFile(projectFile, Config.ValidateModule)
+}
+
+func loadWithProjectFile(projectFile string, validate func(Config) error) (Config, Snapshot, error) {
 	environmentValues, fileValues := map[string]string{}, map[string]string{}
 	projectValues, projectVersion, err := readOptionalProjectConfigFile(projectFile)
 	if err != nil {
@@ -179,7 +193,8 @@ func LoadWithProjectFile(projectFile string) (Config, Snapshot, error) {
 		}
 	}
 	sort.Strings(unknown)
-	cfg, snapshot, err := LoadContract(
+	cfg, snapshot, err := loadContract(
+		validate,
 		Source{Name: "project-configuration", Version: projectVersion, Priority: 50, Values: projectValues},
 		Source{Name: "configuration-file", Version: staticFileVersion, Priority: 100, Values: staticFileValues},
 		Source{Name: "secret-file", Priority: 200, Values: fileValues},
@@ -218,11 +233,18 @@ func (s Snapshot) StartupReport() []Provenance {
 }
 
 func (c Config) Validate() error {
-	if err := c.ValidateSecurity(); err != nil {
+	return c.validate(true)
+}
+
+// ValidateModule keeps Identity's production application, credential,
+// telemetry, and persistence gates while the embedding host owns HTTP.
+func (c Config) ValidateModule() error {
+	return c.validate(false)
+}
+
+func (c Config) validate(standaloneHTTP bool) error {
+	if err := c.validateSecurity(standaloneHTTP); err != nil {
 		return err
-	}
-	if c.HTTPReadHeaderTimeout <= 0 || c.HTTPReadTimeout <= 0 || c.HTTPWriteTimeout <= 0 || c.HTTPIdleTimeout <= 0 || c.HTTPShutdownTimeout <= 0 {
-		return fmt.Errorf("HTTP timeouts must be positive")
 	}
 	if c.AuthAccessTTL <= 0 || c.AuthRefreshTTL <= c.AuthAccessTTL {
 		return fmt.Errorf("AUTH_REFRESH_TTL must be greater than positive AUTH_ACCESS_TTL")
@@ -230,23 +252,28 @@ func (c Config) Validate() error {
 	if err := c.validateRuntimeActionUsageConfiguration(); err != nil {
 		return err
 	}
-	if strings.TrimSpace(c.Port) == "" {
-		return fmt.Errorf("PORT is required")
-	}
-	port := strings.TrimPrefix(strings.TrimSpace(c.Port), ":")
-	parsedPort, err := strconv.Atoi(port)
-	if err != nil || parsedPort < 1 || parsedPort > 65535 {
-		return fmt.Errorf("PORT must be between 1 and 65535")
-	}
-	if host := strings.Trim(strings.TrimSpace(c.HTTPBindHost), "[]"); host != "" &&
-		!strings.EqualFold(host, "localhost") && net.ParseIP(host) == nil {
-		return fmt.Errorf("HTTP_BIND_HOST must be localhost or an IP address")
-	}
-	if c.HTTPMaxJSONBodyBytes < 1024 || c.HTTPMaxJSONBodyBytes > 64<<20 {
-		return fmt.Errorf("HTTP_MAX_JSON_BODY_BYTES must be between 1KiB and 64MiB")
-	}
-	if c.HTTPMaxHeaderBytes < 8<<10 || c.HTTPMaxHeaderBytes > 4<<20 {
-		return fmt.Errorf("HTTP_MAX_HEADER_BYTES must be between 8KiB and 4MiB")
+	if standaloneHTTP {
+		if c.HTTPReadHeaderTimeout <= 0 || c.HTTPReadTimeout <= 0 || c.HTTPWriteTimeout <= 0 || c.HTTPIdleTimeout <= 0 || c.HTTPShutdownTimeout <= 0 {
+			return fmt.Errorf("HTTP timeouts must be positive")
+		}
+		if strings.TrimSpace(c.Port) == "" {
+			return fmt.Errorf("PORT is required")
+		}
+		port := strings.TrimPrefix(strings.TrimSpace(c.Port), ":")
+		parsedPort, err := strconv.Atoi(port)
+		if err != nil || parsedPort < 1 || parsedPort > 65535 {
+			return fmt.Errorf("PORT must be between 1 and 65535")
+		}
+		if host := strings.Trim(strings.TrimSpace(c.HTTPBindHost), "[]"); host != "" &&
+			!strings.EqualFold(host, "localhost") && net.ParseIP(host) == nil {
+			return fmt.Errorf("HTTP_BIND_HOST must be localhost or an IP address")
+		}
+		if c.HTTPMaxJSONBodyBytes < 1024 || c.HTTPMaxJSONBodyBytes > 64<<20 {
+			return fmt.Errorf("HTTP_MAX_JSON_BODY_BYTES must be between 1KiB and 64MiB")
+		}
+		if c.HTTPMaxHeaderBytes < 8<<10 || c.HTTPMaxHeaderBytes > 4<<20 {
+			return fmt.Errorf("HTTP_MAX_HEADER_BYTES must be between 8KiB and 4MiB")
+		}
 	}
 	if c.TelemetrySampleRatio < 0 || c.TelemetrySampleRatio > 1 {
 		return fmt.Errorf("TELEMETRY_SAMPLE_RATIO must be between 0 and 1")

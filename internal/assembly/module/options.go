@@ -62,7 +62,7 @@ func OptionsFromEnvironment() Options {
 var defaultManifestJSON []byte
 
 func loadModuleConfig(options Options) (config.Config, config.Snapshot, error) {
-	cfg, snapshot, err := config.LoadWithProjectFile(strings.TrimSpace(options.ProjectConfigurationPath))
+	cfg, snapshot, err := config.LoadModuleWithProjectFile(strings.TrimSpace(options.ProjectConfigurationPath))
 	if err != nil {
 		return config.Config{}, config.Snapshot{}, err
 	}
@@ -76,6 +76,9 @@ func loadModuleConfig(options Options) (config.Config, config.Snapshot, error) {
 	cfg.DatabaseMigrationDSN = strings.TrimSpace(options.DatabaseMigrationDSN)
 	cfg.DatabaseSchema = strings.TrimSpace(options.DatabaseSchema)
 	cfg.DBPath = moduleOptionValue(options.DatabasePath, "data/runtime.db")
+	if err := cfg.ValidateModule(); err != nil {
+		return config.Config{}, config.Snapshot{}, err
+	}
 	return cfg, snapshot, nil
 }
 

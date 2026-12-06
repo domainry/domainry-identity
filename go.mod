@@ -9,11 +9,11 @@ require (
 	github.com/domainry/domainry-audit v0.1.52
 	github.com/domainry/domainry-audit-sdk v0.1.25
 	github.com/domainry/domainry-data-exchange-sdk v0.3.24
-	github.com/domainry/domainry-foundation v0.2.39
-	github.com/domainry/domainry-identity-sdk v0.1.50
+	github.com/domainry/domainry-foundation v0.2.40
+	github.com/domainry/domainry-identity-sdk v0.1.52
 	github.com/domainry/domainry-metadata v0.1.45
 	github.com/domainry/domainry-metadata-sdk v0.1.22
-	github.com/domainry/domainry-monitoring-sdk v0.2.9
+	github.com/domainry/domainry-monitoring-sdk v0.2.10
 	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0

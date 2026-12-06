@@ -288,6 +288,10 @@ func (c Config) EffectiveDatabaseMigrationMode() string {
 }
 
 func (c Config) ValidateSecurity() error {
+	return c.validateSecurity(true)
+}
+
+func (c Config) validateSecurity(standaloneHTTP bool) error {
 	if !c.IsProduction() {
 		return nil
 	}
@@ -439,16 +443,18 @@ func (c Config) ValidateSecurity() error {
 	if passwordMinLength < 8 {
 		return fmt.Errorf("AUTH_PASSWORD_MIN_LENGTH must be at least 8 in production")
 	}
-	for _, origin := range c.CORSAllowedOrigins {
-		if strings.TrimSpace(origin) == "*" {
-			return fmt.Errorf("CORS_ALLOWED_ORIGINS must not contain * in production")
+	if standaloneHTTP {
+		for _, origin := range c.CORSAllowedOrigins {
+			if strings.TrimSpace(origin) == "*" {
+				return fmt.Errorf("CORS_ALLOWED_ORIGINS must not contain * in production")
+			}
 		}
-	}
-	if err := c.validateProductionListenerGroups(); err != nil {
-		return err
-	}
-	if err := c.validateProductionHTTPControls(); err != nil {
-		return err
+		if err := c.validateProductionListenerGroups(); err != nil {
+			return err
+		}
+		if err := c.validateProductionHTTPControls(); err != nil {
+			return err
+		}
 	}
 	if strings.TrimSpace(c.TelemetryEndpoint) != "" && c.TelemetryInsecure {
 		return fmt.Errorf("TELEMETRY_INSECURE must be false in production")
