@@ -132,7 +132,11 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusUnauthorized, "identity.application_service_credential_invalid")
 			return
 		}
-		decision := credentials.AuthorizeApplicationServiceRequest(r.Header.Get("Authorization"), request)
+		decision, err := credentials.AuthorizeApplicationServiceRequestContext(r.Context(), r.Header.Get("Authorization"), request)
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
 		writeApplicationCredentialRateLimit(w, decision)
 		if !decision.Authenticated {
 			support.writeError(w, r, http.StatusUnauthorized, "identity.application_service_credential_invalid")
@@ -206,7 +210,12 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusUnauthorized, "identity.application_service_verifier_scope_mismatch")
 			return
 		}
-		if !credentials.Active(identitysdk.ApplicationScope{TenantID: principal.Application.TenantID, ApplicationKey: principal.Application.ApplicationKey}, principal.CredentialID) {
+		active, activeErr := credentials.ActiveContext(r.Context(), identitysdk.ApplicationScope{TenantID: principal.Application.TenantID, ApplicationKey: principal.Application.ApplicationKey}, principal.CredentialID)
+		if activeErr != nil {
+			support.writeServiceError(w, r, activeErr)
+			return
+		}
+		if !active {
 			support.writeError(w, r, http.StatusUnauthorized, "identity.application_service_credential_rotated")
 			return
 		}

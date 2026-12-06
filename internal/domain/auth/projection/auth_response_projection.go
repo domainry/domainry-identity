@@ -7,6 +7,7 @@ type AuthMeResponse struct {
 	User                  authmodel.AuthUser   `json:"user"`
 	Roles                 []authmodel.AuthRole `json:"roles"`
 	DefaultRole           string               `json:"default_role"`
+	ActiveRole            string               `json:"active_role"`
 	Permissions           []string             `json:"permissions"`
 	AuthorizationRevision string               `json:"authorization_revision"`
 	ScopeRevision         string               `json:"scope_revision"`

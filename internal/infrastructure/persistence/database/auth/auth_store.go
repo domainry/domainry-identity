@@ -38,7 +38,7 @@ func (s AuthStore) Ready() bool {
 	return s.store != nil && s.db != nil
 }
 
-var authRefreshTokenColumns = []string{"user_id", "session_id", "audience", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at"}
+var authRefreshTokenColumns = []string{"user_id", "session_id", "audience", "active_role", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at"}
 
 var _ authrepository.AuthRepository = AuthStore{}
 var _ authrepository.AuthMFARepository = AuthStore{}
@@ -49,8 +49,13 @@ var _ authrepository.AuthPasswordResetDataScopeRepository = AuthStore{}
 var _ authrepository.AuthRefreshTokenDataScopeRepository = AuthStore{}
 var _ authrepository.AuthMFADataScopeRepository = AuthStore{}
 var _ authrepository.AuthRefreshRotationRepository = AuthStore{}
+var _ authrepository.AuthCrossTenantRefreshRotationRepository = AuthStore{}
+var _ authrepository.AuthTenantMembershipRepository = AuthStore{}
+var _ authrepository.AuthTenantSelectionRepository = AuthStore{}
 var _ authrepository.AuthLoginAttemptRepository = AuthStore{}
 var _ authrepository.AuthProviderCredentialRepository = AuthStore{}
+var _ authrepository.AuthTenantLoginPolicyRepository = AuthStore{}
+var _ authrepository.AuthEnterpriseDomainRepository = AuthStore{}
 var _ authrepository.AuthLoginTransactionRepository = AuthStore{}
 var _ authrepository.AuthOTPTransactionRepository = AuthStore{}
 var _ authrepository.AuthAuthorizationCodeRepository = AuthStore{}
@@ -89,8 +94,8 @@ func authRefreshTokenSelect(s AuthStore, tenantID string) *query.SelectBuilder {
 func authRefreshTokenInsert(s AuthStore, tenantID string, token identitymodel.AuthRefreshToken, updatedAt string) *query.InsertBuilder {
 	methods, _ := json.Marshal(token.AuthenticationMethods)
 	return query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
-		Columns("user_id", "session_id", "audience", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at", "updated_at").
-		Values(token.UserID, token.SessionID, token.Audience, token.AuthenticationTime*1000, string(methods), token.AssuranceLevel, token.TokenHash, identitypersistence.TimeMillis(token.ExpiresAt), identitypersistence.TimeMillis(token.RevokedAt), database.NullableText(token.ReplacedByHash), identitypersistence.TimeMillis(token.LastUsedAt), identitypersistence.TimeMillis(token.CreatedAt), identitypersistence.TimeMillis(updatedAt))
+		Columns("user_id", "session_id", "audience", "active_role", "authentication_time", "authentication_methods", "assurance_level", "token_hash", "expires_at", "revoked_at", "replaced_by_hash", "last_used_at", "created_at", "updated_at").
+		Values(token.UserID, token.SessionID, token.Audience, token.ActiveRole, token.AuthenticationTime*1000, string(methods), token.AssuranceLevel, token.TokenHash, identitypersistence.TimeMillis(token.ExpiresAt), identitypersistence.TimeMillis(token.RevokedAt), database.NullableText(token.ReplacedByHash), identitypersistence.TimeMillis(token.LastUsedAt), identitypersistence.TimeMillis(token.CreatedAt), identitypersistence.TimeMillis(updatedAt))
 }
 
 func (s AuthStore) ListUserProjectionSecurityFacts(ctx context.Context, tenantID string, userIDs []string) ([]authmodel.UserProjectionSecurityFact, error) {
@@ -131,7 +136,7 @@ func (s AuthStore) ListUserProjectionSecurityFacts(ctx context.Context, tenantID
 
 func (s AuthStore) queryUserProjectionSecurityFacts(ctx context.Context, tenantID string, userIDs []string) (*sql.Rows, error) {
 	outerUserID := query.QualifiedColumn("u", "user_id")
-	credentialPredicate := query.And(query.Equal("tenant_id", tenantID), query.EqualExpressions(query.Column("user_id"), outerUserID))
+	credentialPredicate := query.EqualExpressions(query.Column("subject_id"), outerUserID)
 	refreshPredicate := query.And(query.Equal("tenant_id", tenantID), query.EqualExpressions(query.Column("user_id"), outerUserID), query.Equal("revoked_at", int64(0)), query.GreaterThan("expires_at", identitypersistence.TimeMillis(identitypersistence.NowString())))
 	mfaPredicate := query.And(query.Equal("tenant_id", tenantID), query.EqualExpressions(query.Column("user_id"), outerUserID), query.Equal("status", "active"), query.NotEqual("verified_at", int64(0)))
 	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).Alias("u").
@@ -182,9 +187,13 @@ func (s AuthStore) GetIdentityCredential(ctx context.Context, tenantID, userID s
 	if err != nil {
 		return identitymodel.IdentityCredential{}, false, err
 	}
-	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
-		Columns("user_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password").
-		Where(query.Equal("user_id", userID)).Build()
+	subjectID, found, err := s.activeCredentialSubjectID(ctx, s.db, tenantID, userID)
+	if err != nil || !found {
+		return identitymodel.IdentityCredential{}, false, err
+	}
+	statement, arguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		Columns("subject_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password").
+		Where(query.Equal("subject_id", subjectID)).Build()
 	if err != nil {
 		return identitymodel.IdentityCredential{}, false, fmt.Errorf("build identity credential query: %w", err)
 	}
@@ -208,6 +217,7 @@ func (s AuthStore) UpsertIdentityCredential(ctx context.Context, tenantID string
 
 func (s AuthStore) UpsertIdentityCredentialWithExecutor(ctx context.Context, execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, tenantID string, credential identitymodel.IdentityCredential) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -219,14 +229,21 @@ func (s AuthStore) UpsertIdentityCredentialWithExecutor(ctx context.Context, exe
 	if credential.UserID == "" || credential.PasswordHash == "" {
 		return fmt.Errorf("credential user id and password hash are required")
 	}
+	subjectID, found, err := s.activeCredentialSubjectID(ctx, execer, tenantID, credential.UserID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("active Identity Tenant membership for credential subject %q not found", credential.UserID)
+	}
 	now := identitypersistence.NowString()
 	if credential.PasswordUpdatedAt == "" {
 		credential.PasswordUpdatedAt = now
 	}
-	insert := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
-		Columns("user_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
-		Values(credential.UserID, credential.PasswordHash, identitypersistence.TimeMillis(credential.PasswordUpdatedAt), credential.FailedLoginCount, identitypersistence.TimeMillis(credential.LockedUntil), identitypersistence.TimeMillis(credential.LastLoginAt), credential.MustChangePassword, identitypersistence.TimeMillis(now), identitypersistence.TimeMillis(now))
-	s.store.ApplyUpsert(insert, []string{"tenant_id", "user_id"}, "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "updated_at")
+	insert := query.NewInsertBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		Columns("subject_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
+		Values(subjectID, credential.PasswordHash, identitypersistence.TimeMillis(credential.PasswordUpdatedAt), credential.FailedLoginCount, identitypersistence.TimeMillis(credential.LockedUntil), identitypersistence.TimeMillis(credential.LastLoginAt), credential.MustChangePassword, identitypersistence.TimeMillis(now), identitypersistence.TimeMillis(now))
+	s.store.ApplyUpsert(insert, []string{"subject_id"}, "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "updated_at")
 	statement, arguments, err := insert.Build()
 	if err != nil {
 		return fmt.Errorf("build identity credential upsert: %w", err)
@@ -243,8 +260,15 @@ func (s AuthStore) RecordIdentityLoginSuccess(ctx context.Context, tenantID, use
 	if at == "" {
 		at = identitypersistence.NowString()
 	}
-	statement, arguments, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
-		Set("failed_login_count", 0).Set("locked_until", int64(0)).Set("last_login_at", identitypersistence.TimeMillis(at)).Set("updated_at", identitypersistence.TimeMillis(at)).Where(query.Equal("user_id", userID)).Build()
+	subjectID, found, err := s.activeCredentialSubjectID(ctx, s.db, tenantID, userID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("active Identity Tenant membership for credential subject %q not found", userID)
+	}
+	statement, arguments, err := query.NewUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		Set("failed_login_count", 0).Set("locked_until", int64(0)).Set("last_login_at", identitypersistence.TimeMillis(at)).Set("updated_at", identitypersistence.TimeMillis(at)).Where(query.Equal("subject_id", subjectID)).Build()
 	if err != nil {
 		return fmt.Errorf("build identity login success update: %w", err)
 	}
@@ -264,7 +288,14 @@ func (s AuthStore) RecordIdentityLoginFailure(ctx context.Context, tenantID, use
 	if at == "" {
 		at = identitypersistence.NowString()
 	}
-	update := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
+	subjectID, found, err := s.activeCredentialSubjectID(ctx, s.db, tenantID, userID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("active Identity Tenant membership for credential subject %q not found", userID)
+	}
+	update := query.NewUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials").
 		SetExpression("failed_login_count", query.Add(query.Column("failed_login_count"), query.Value(1)))
 	if maxFailures > 0 {
 		if strings.TrimSpace(lockedUntil) == "" {
@@ -275,7 +306,7 @@ func (s AuthStore) RecordIdentityLoginFailure(ctx context.Context, tenantID, use
 			identitypersistence.TimeMillis(lockedUntil),
 		).Else(query.Column("locked_until")))
 	}
-	statement, arguments, err := update.Set("updated_at", identitypersistence.TimeMillis(at)).Where(query.Equal("user_id", userID)).Build()
+	statement, arguments, err := update.Set("updated_at", identitypersistence.TimeMillis(at)).Where(query.Equal("subject_id", subjectID)).Build()
 	if err != nil {
 		return fmt.Errorf("build identity login failure update: %w", err)
 	}
@@ -291,6 +322,29 @@ func (s AuthStore) RecordIdentityLoginFailure(ctx context.Context, tenantID, use
 		return fmt.Errorf("credential login failure update affected %d rows", changed)
 	}
 	return nil
+}
+
+func (s AuthStore) activeCredentialSubjectID(ctx context.Context, queryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, tenantID, userID string) (string, bool, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return "", false, nil
+	}
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_tenant_memberships", tenantID).
+		Columns("subject_id").
+		Where(query.And(query.Equal("user_id", userID), query.Equal("status", string(identitymodel.IdentityStatusActive)))).
+		Limit(1).Build()
+	if err != nil {
+		return "", false, fmt.Errorf("build active credential membership query: %w", err)
+	}
+	var subjectID string
+	if err := queryer.QueryRowContext(ctx, statement, arguments...).Scan(&subjectID); err == sql.ErrNoRows {
+		return "", false, nil
+	} else if err != nil {
+		return "", false, err
+	}
+	return subjectID, true, nil
 }
 
 func (s AuthStore) CreateAuthRefreshToken(ctx context.Context, tenantID string, token identitymodel.AuthRefreshToken) error {
@@ -444,6 +498,99 @@ func (s AuthStore) RotateAuthRefreshToken(ctx context.Context, tenantID, tokenHa
 		return false, err
 	}
 	return true, nil
+}
+
+func (s AuthStore) RotateAuthRefreshTokenAcrossTenants(ctx context.Context, currentTenantID, targetTenantID, tokenHash, revokedAt string, replacement identitymodel.AuthRefreshToken) (bool, error) {
+	currentTenantID, err := authTenantID(currentTenantID)
+	if err != nil {
+		return false, err
+	}
+	targetTenantID, err = authTenantID(targetTenantID)
+	if err != nil {
+		return false, err
+	}
+	if currentTenantID == targetTenantID {
+		return s.RotateAuthRefreshToken(ctx, currentTenantID, tokenHash, revokedAt, replacement)
+	}
+	if tokenHash == "" || replacement.UserID == "" || replacement.SessionID == "" || replacement.TokenHash == "" || replacement.ExpiresAt == "" {
+		return false, fmt.Errorf("old and replacement refresh token identities are required")
+	}
+	if revokedAt == "" {
+		revokedAt = identitypersistence.NowString()
+	}
+	if replacement.CreatedAt == "" {
+		replacement.CreatedAt = revokedAt
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_refresh_tokens", currentTenantID).
+		Set("revoked_at", identitypersistence.TimeMillis(revokedAt)).
+		Set("replaced_by_hash", replacement.TokenHash).
+		Set("last_used_at", identitypersistence.TimeMillis(revokedAt)).
+		Set("updated_at", identitypersistence.TimeMillis(revokedAt)).
+		Where(query.And(query.Equal("token_hash", tokenHash), query.Equal("revoked_at", int64(0)))).Build()
+	if err != nil {
+		return false, fmt.Errorf("build cross-Tenant auth refresh token rotation claim: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, statement, arguments...)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if changed != 1 {
+		return false, nil
+	}
+	statement, arguments, err = authRefreshTokenInsert(s, targetTenantID, replacement, revokedAt).Build()
+	if err != nil {
+		return false, fmt.Errorf("build cross-Tenant replacement auth refresh token insert: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s AuthStore) ActiveIdentitySubjectForUser(ctx context.Context, tenantID, userID string) (string, bool, error) {
+	tenantID, err := authTenantID(tenantID)
+	if err != nil {
+		return "", false, err
+	}
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return "", false, nil
+	}
+	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_tenant_memberships", tenantID).
+		Columns("subject_id").
+		Where(query.And(query.Equal("user_id", userID), query.Equal("status", string(identitymodel.IdentityStatusActive)))).
+		Limit(1).Build()
+	if err != nil {
+		return "", false, fmt.Errorf("build active Identity subject membership lookup: %w", err)
+	}
+	var subjectID string
+	if err := s.db.QueryRowContext(ctx, statement, arguments...).Scan(&subjectID); err == sql.ErrNoRows {
+		return "", false, nil
+	} else if err != nil {
+		return "", false, err
+	}
+	subjectID = strings.TrimSpace(subjectID)
+	return subjectID, subjectID != "", nil
+}
+
+func (s AuthStore) GetActiveIdentityTenantMembership(ctx context.Context, tenantID, subjectID string) (identitymodel.IdentityTenantMembership, bool, error) {
+	return s.store.GetActiveIdentityTenantMembership(ctx, tenantID, subjectID)
+}
+
+func (s AuthStore) ListActiveIdentityTenantMemberships(ctx context.Context, subjectID string) ([]identitymodel.IdentityTenantMembership, error) {
+	return s.store.ListActiveIdentityTenantMemberships(ctx, subjectID)
 }
 
 func (s AuthStore) ListAuthRefreshTokensForUser(ctx context.Context, tenantID, userID string) ([]identitymodel.AuthRefreshToken, error) {
@@ -735,17 +882,32 @@ func (s AuthStore) GlobalLoginTenant(ctx context.Context, login string) (string,
 	if loginKey == nil {
 		return "", false, nil
 	}
-	statement, arguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_users").
-		Columns("tenant_id").
+	statement, arguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_subjects").
+		Columns("subject_id").
 		Where(query.Or(
 			query.Equal("login_name_key", loginKey),
-			query.Equal("user_id", strings.TrimSpace(login)),
+			query.Equal("subject_id", strings.TrimSpace(login)),
 		)).
+		Where(query.Equal("status", string(identitymodel.IdentityStatusActive))).
+		Limit(1).
+		Build()
+	if err != nil {
+		return "", false, fmt.Errorf("build global login subject query: %w", err)
+	}
+	var subjectID string
+	if err := s.db.QueryRowContext(ctx, statement, arguments...).Scan(&subjectID); err == sql.ErrNoRows {
+		return "", false, nil
+	} else if err != nil {
+		return "", false, err
+	}
+	statement, arguments, err = query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_tenant_memberships").
+		Columns("tenant_id").
+		Where(query.And(query.Equal("subject_id", subjectID), query.Equal("status", string(identitymodel.IdentityStatusActive)))).
 		OrderBy(query.Ascending("tenant_id")).
 		Limit(2).
 		Build()
 	if err != nil {
-		return "", false, fmt.Errorf("build global login tenant query: %w", err)
+		return "", false, fmt.Errorf("build global login membership query: %w", err)
 	}
 	rows, err := s.db.QueryContext(ctx, statement, arguments...)
 	if err != nil {

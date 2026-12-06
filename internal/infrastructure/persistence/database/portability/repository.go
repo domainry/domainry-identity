@@ -47,14 +47,20 @@ func (repository *SQLRepository) Inventory(ctx context.Context, tenantID string)
 		ProviderKeys:   []string{},
 	}
 	for _, spec := range portableDatasetSpecs {
-		count, err := repository.tenantCount(ctx, repository.store.DB(), spec.table, spec.tenant, tenantID)
+		count, err := repository.datasetCount(ctx, repository.store.DB(), spec, tenantID)
 		if err != nil {
 			return portabilitymodel.Inventory{}, err
 		}
 		inventory.DatasetCounts[spec.name] = count
 	}
 	for name, table := range excludedTenantTables {
-		count, err := repository.tenantCount(ctx, repository.store.DB(), table, "tenant_id", tenantID)
+		var count int64
+		var err error
+		if name == "credentials" {
+			count, err = repository.installationCredentialCount(ctx, repository.store.DB(), tenantID)
+		} else {
+			count, err = repository.tenantCount(ctx, repository.store.DB(), table, "tenant_id", tenantID)
+		}
 		if err != nil {
 			return portabilitymodel.Inventory{}, err
 		}
@@ -78,6 +84,24 @@ func (repository *SQLRepository) Inventory(ctx context.Context, tenantID string)
 		inventory.ProviderKeys = append(inventory.ProviderKeys, provider)
 	}
 	return inventory, rows.Err()
+}
+
+func (repository *SQLRepository) installationCredentialCount(ctx context.Context, queryer datasetQueryer, tenantID string) (int64, error) {
+	credentialSubjectID := query.QualifiedColumn("credential", "subject_id")
+	statement, arguments, err := query.NewSelectBuilder(repository.store.SQLRenderer, "_identity_credentials").Alias("credential").
+		Projections(query.Project(query.CountAll())).
+		Where(query.Exists("_identity_tenant_memberships", query.And(
+			query.Equal("tenant_id", tenantID),
+			query.EqualExpressions(query.Column("subject_id"), credentialSubjectID),
+		))).Build()
+	if err != nil {
+		return 0, fmt.Errorf("build installation credential inventory: %w", err)
+	}
+	var count int64
+	if err := queryer.QueryRowContext(ctx, statement, arguments...).Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 func (repository *SQLRepository) MetadataSchemaSHA256(ctx context.Context) (string, error) {
@@ -183,7 +207,7 @@ func (repository *SQLRepository) Import(ctx context.Context, bundle portabilitym
 	defer tx.Rollback()
 	targetPopulated := false
 	for _, spec := range portableDatasetSpecs {
-		count, countErr := repository.tenantCount(ctx, tx, spec.table, spec.tenant, bundle.TenantID)
+		count, countErr := repository.datasetCount(ctx, tx, spec, bundle.TenantID)
 		if countErr != nil {
 			return portabilitymodel.ImportReceipt{}, countErr
 		}
@@ -239,6 +263,9 @@ func (repository *SQLRepository) importDataset(ctx context.Context, tx *sql.Tx, 
 	if len(records) == 0 {
 		return 0, nil
 	}
+	if spec.installationSubjects {
+		return repository.importInstallationSubjects(ctx, tx, spec, records, tenantID)
+	}
 	rows := make([][]any, len(records))
 	var columns []string
 	for index, record := range records {
@@ -280,6 +307,9 @@ func (repository *SQLRepository) exportDataset(ctx context.Context, spec dataset
 }
 
 func (repository *SQLRepository) exportDatasetFrom(ctx context.Context, queryer datasetQueryer, spec datasetSpec, tenantID string) (portabilitymodel.Dataset, error) {
+	if spec.installationSubjects {
+		return repository.exportInstallationSubjects(ctx, queryer, spec, tenantID)
+	}
 	if spec.tenant != query.TenantIDColumn {
 		return portabilitymodel.Dataset{}, fmt.Errorf("Identity portability dataset %s has unsupported tenant column %s", spec.name, spec.tenant)
 	}
@@ -321,6 +351,181 @@ func (repository *SQLRepository) exportDatasetFrom(ctx context.Context, queryer 
 		dataset.Records = append(dataset.Records, record)
 	}
 	return dataset, rows.Err()
+}
+
+func (repository *SQLRepository) exportInstallationSubjects(ctx context.Context, queryer datasetQueryer, spec datasetSpec, tenantID string) (portabilitymodel.Dataset, error) {
+	subjectID := query.QualifiedColumn("subject", "subject_id")
+	selectBuilder := query.NewSelectBuilder(repository.store.SQLRenderer, spec.table).Alias("subject").
+		Columns(spec.columns...).
+		Where(query.Exists("_identity_tenant_memberships", query.And(
+			query.Equal("tenant_id", tenantID),
+			query.EqualExpressions(query.Column("subject_id"), subjectID),
+		)))
+	if len(spec.orderBy) > 0 {
+		orders := make([]query.Order, 0, len(spec.orderBy))
+		for _, column := range spec.orderBy {
+			orders = append(orders, query.Ascending(column))
+		}
+		selectBuilder.OrderBy(orders...)
+	}
+	statement, arguments, err := selectBuilder.Build()
+	if err != nil {
+		return portabilitymodel.Dataset{}, fmt.Errorf("build Identity installation subject export: %w", err)
+	}
+	rows, err := queryer.QueryContext(ctx, statement, arguments...)
+	if err != nil {
+		return portabilitymodel.Dataset{}, fmt.Errorf("export Identity installation subjects: %w", err)
+	}
+	defer rows.Close()
+	dataset := portabilitymodel.Dataset{Name: spec.name, Records: []portabilitymodel.Record{}}
+	for rows.Next() {
+		record, err := scanPortableRecord(rows, spec)
+		if err != nil {
+			return portabilitymodel.Dataset{}, err
+		}
+		dataset.Records = append(dataset.Records, record)
+	}
+	return dataset, rows.Err()
+}
+
+func (repository *SQLRepository) importInstallationSubjects(ctx context.Context, tx *sql.Tx, spec datasetSpec, records []portabilitymodel.Record, tenantID string) (int64, error) {
+	type subjectRow struct {
+		subjectID string
+		values    []any
+		record    portabilitymodel.Record
+	}
+	decoded := make([]subjectRow, 0, len(records))
+	ids := make([]any, 0, len(records))
+	for _, record := range records {
+		values, err := importValues(spec, record, tenantID)
+		if err != nil {
+			return 0, err
+		}
+		subjectID := strings.TrimSpace(fmt.Sprint(values[0]))
+		if subjectID == "" {
+			return 0, fmt.Errorf("identity.portability_subject_id_required")
+		}
+		decoded = append(decoded, subjectRow{subjectID: subjectID, values: values, record: record})
+		ids = append(ids, subjectID)
+	}
+
+	existing := map[string]portabilitymodel.Record{}
+	ranges, err := (batch.Parameters{Max: repository.store.MaxParameters(), PerItem: 1, MaxItems: 500}).Ranges(len(ids))
+	if err != nil {
+		return 0, fmt.Errorf("plan Identity installation subject lookup batches: %w", err)
+	}
+	for _, batchRange := range ranges {
+		statement, arguments, err := query.NewSelectBuilder(repository.store.SQLRenderer, spec.table).
+			Columns(spec.columns...).
+			Where(query.In("subject_id", ids[batchRange.Start:batchRange.End]...)).Build()
+		if err != nil {
+			return 0, fmt.Errorf("build Identity installation subject lookup: %w", err)
+		}
+		rows, err := tx.QueryContext(ctx, statement, arguments...)
+		if err != nil {
+			return 0, fmt.Errorf("lookup Identity installation subjects: %w", err)
+		}
+		for rows.Next() {
+			record, scanErr := scanPortableRecord(rows, spec)
+			if scanErr != nil {
+				rows.Close()
+				return 0, scanErr
+			}
+			var subjectID string
+			if err := json.Unmarshal(record["subject_id"], &subjectID); err != nil {
+				rows.Close()
+				return 0, fmt.Errorf("decode existing Identity installation subject id: %w", err)
+			}
+			existing[subjectID] = record
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		rows.Close()
+	}
+
+	missing := make([][]any, 0, len(decoded))
+	for _, subject := range decoded {
+		if current, found := existing[subject.subjectID]; found {
+			if !portableRecordsEqual(spec, current, subject.record) {
+				return 0, fmt.Errorf("identity.portability_subject_conflict: %s", subject.subjectID)
+			}
+			continue
+		}
+		missing = append(missing, subject.values)
+	}
+	if len(missing) == 0 {
+		return int64(len(decoded)), nil
+	}
+	insertRanges, err := (batch.Parameters{Max: repository.store.MaxParameters(), PerItem: len(spec.columns)}).Ranges(len(missing))
+	if err != nil {
+		return 0, fmt.Errorf("plan Identity installation subject insert batches: %w", err)
+	}
+	for _, batchRange := range insertRanges {
+		insert := query.NewInsertBuilder(repository.store.SQLRenderer, spec.table).Columns(spec.columns...)
+		for _, values := range missing[batchRange.Start:batchRange.End] {
+			insert.Values(values...)
+		}
+		statement, arguments, err := insert.Build()
+		if err != nil {
+			return 0, fmt.Errorf("build Identity installation subject import: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+			return 0, fmt.Errorf("import Identity installation subjects: %w", err)
+		}
+	}
+	return int64(len(decoded)), nil
+}
+
+func scanPortableRecord(rows *sql.Rows, spec datasetSpec) (portabilitymodel.Record, error) {
+	values := make([]any, len(spec.columns))
+	destinations := make([]any, len(values))
+	for index := range values {
+		destinations[index] = &values[index]
+	}
+	if err := rows.Scan(destinations...); err != nil {
+		return nil, err
+	}
+	record := portabilitymodel.Record{}
+	for index, column := range spec.columns {
+		raw, err := portableValue(values[index])
+		if err != nil {
+			return nil, fmt.Errorf("encode %s.%s: %w", spec.name, column, err)
+		}
+		record[column] = raw
+	}
+	return record, nil
+}
+
+func portableRecordsEqual(spec datasetSpec, left, right portabilitymodel.Record) bool {
+	for _, column := range spec.columns {
+		if string(left[column]) != string(right[column]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (repository *SQLRepository) datasetCount(ctx context.Context, queryer datasetQueryer, spec datasetSpec, tenantID string) (int64, error) {
+	if !spec.installationSubjects {
+		return repository.tenantCount(ctx, queryer, spec.table, spec.tenant, tenantID)
+	}
+	subjectID := query.QualifiedColumn("subject", "subject_id")
+	statement, arguments, err := query.NewSelectBuilder(repository.store.SQLRenderer, spec.table).Alias("subject").
+		Projections(query.Project(query.CountAll())).
+		Where(query.Exists("_identity_tenant_memberships", query.And(
+			query.Equal("tenant_id", tenantID),
+			query.EqualExpressions(query.Column("subject_id"), subjectID),
+		))).Build()
+	if err != nil {
+		return 0, fmt.Errorf("build Identity installation subject inventory: %w", err)
+	}
+	var count int64
+	if err := queryer.QueryRowContext(ctx, statement, arguments...).Scan(&count); err != nil {
+		return 0, fmt.Errorf("inventory Identity installation subjects: %w", err)
+	}
+	return count, nil
 }
 
 func (repository *SQLRepository) verifyAuthorizationState(ctx context.Context, queryer datasetQueryer, bundle portabilitymodel.Bundle) error {

@@ -4,6 +4,7 @@ import authmodel "github.com/domainry/domainry-identity/internal/domain/auth/mod
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -53,6 +54,10 @@ func (s *AuthDomainService) prepareSessionForAudienceWithID(ctx context.Context,
 }
 
 func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID, audience string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
+	return s.prepareSessionForAudienceWithIDRoleAndAuthentication(ctx, tenantID, user, sessionID, audience, "", authentication)
+}
+
+func (s *AuthDomainService) prepareSessionForAudienceWithIDRoleAndAuthentication(ctx context.Context, tenantID string, user identitymodel.IdentityUser, sessionID, audience, activeRole string, authentication authmodel.AuthenticationContext) (authmodel.AuthSession, identitymodel.AuthRefreshToken, error) {
 	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
@@ -67,10 +72,26 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
 	}
-	permissions, err := s.authorization.ResolveEffectivePermissions(ctx, user.UserID)
+	defaultRole := identitypolicy.SelectDefaultRole(roles)
+	if activeRole = strings.TrimSpace(activeRole); activeRole == "" {
+		activeRole = defaultRole
+	}
+	requestedRole := activeRole
+	roleAuthorization, ok := s.authorization.(authcontract.AuthRoleAuthorization)
+	if !ok {
+		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, internalError("role-bounded session authorization is unavailable", nil)
+	}
+	principal, err := roleAuthorization.ResolvePrincipalForRole(ctx, user.UserID, activeRole)
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
 	}
+	activeRole = strings.TrimSpace(principal.Role.Key)
+	if !principal.Known || activeRole == "" || activeRole != requestedRole || principal.AuthorizationRevision == "" {
+		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, forbidden("identity.session_role_unavailable")
+	}
+	permissions := identitymodel.RolePermissionKeys(principal.Role.Permissions)
+	sort.Strings(permissions)
+	permissions = slices.Compact(permissions)
 	mustChangePassword, err := s.RequiresPasswordChange(ctx, tenantID, user.UserID)
 	if err != nil {
 		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
@@ -88,13 +109,6 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 			return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, internalError("generate session identifier", err)
 		}
 	}
-	principal, err := s.authorization.ResolvePrincipal(ctx, user.UserID)
-	if err != nil {
-		return authmodel.AuthSession{}, identitymodel.AuthRefreshToken{}, err
-	}
-	if principal.AuthorizationRevision == "" {
-		principal.AuthorizationRevision = "bootstrap-" + user.UserID
-	}
 	audience = strings.TrimSpace(audience)
 	if audience == "" {
 		audience = s.audience
@@ -105,7 +119,7 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 	}
 	claims := authmodel.AuthClaims{
 		Issuer: s.issuer, Audience: audience, Subject: user.UserID,
-		TenantID: tenantID, SessionID: sessionID,
+		TenantID: tenantID, SessionID: sessionID, ActiveRole: activeRole,
 		AuthorizationRevision: principal.AuthorizationRevision,
 		AuthenticationTime:    authentication.AuthenticationTime, AuthenticationMethods: authentication.Methods, AssuranceLevel: authentication.AssuranceLevel,
 		AuthenticatedProvider: authenticatedProvider, ProviderSubject: providerSubject,
@@ -123,6 +137,7 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 		UserID:                user.UserID,
 		SessionID:             sessionID,
 		Audience:              audience,
+		ActiveRole:            activeRole,
 		AuthenticationTime:    authentication.AuthenticationTime,
 		AuthenticationMethods: append([]string(nil), authentication.Methods...),
 		AssuranceLevel:        authentication.AssuranceLevel,
@@ -140,7 +155,8 @@ func (s *AuthDomainService) prepareSessionForAudienceWithIDAndAuthentication(ctx
 		ExpiresAt:             expiresAt.Format(time.RFC3339),
 		User:                  s.authUser(user),
 		Roles:                 authRoles(roles),
-		DefaultRole:           identitypolicy.SelectDefaultRole(roles),
+		DefaultRole:           defaultRole,
+		ActiveRole:            activeRole,
 		Permissions:           permissions,
 		MustChangePassword:    mustChangePassword,
 		AuthenticationTime:    claims.AuthenticationTime,

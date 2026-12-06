@@ -59,7 +59,7 @@ func (s *Store) ResolveSubject(ctx context.Context, tenantID, subjectType, subje
 
 func (s *Store) PreviewSubject(ctx context.Context, tenantID, userID string) (json.RawMessage, error) {
 	counts := map[string]int64{}
-	for name, table := range map[string]string{"users": "_identity_users", "credentials": "_identity_credentials", "external_accounts": "_identity_external_accounts", "mfa_factors": "_identity_mfa_factors", "refresh_tokens": "_identity_auth_refresh_tokens", "role_assignments": "_identity_user_role_assignments", "scim_resources": "_identity_scim_users", "scim_group_memberships": "_identity_scim_group_members"} {
+	for name, table := range map[string]string{"users": "_identity_users", "external_accounts": "_identity_external_accounts", "mfa_factors": "_identity_mfa_factors", "service_credentials": "_identity_service_credentials", "refresh_tokens": "_identity_auth_refresh_tokens", "role_assignments": "_identity_user_role_assignments", "scim_resources": "_identity_scim_users", "scim_group_memberships": "_identity_scim_group_members", "tenant_memberships": "_identity_tenant_memberships"} {
 		column := "user_id"
 		statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), table, tenantID).
 			Projections(query.Project(query.CountAll())).Where(query.Equal(column, userID)).Build()
@@ -72,6 +72,20 @@ func (s *Store) PreviewSubject(ctx context.Context, tenantID, userID string) (js
 		}
 		counts[name] = count
 	}
+	credentialStatement, credentialArguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		Projections(query.Project(query.CountAll())).
+		Where(query.And(
+			query.Equal("subject_id", userID),
+			query.Exists("_identity_tenant_memberships", query.And(query.Equal("tenant_id", tenantID), query.Equal("subject_id", userID), query.Equal("user_id", userID))),
+		)).Build()
+	if err != nil {
+		return nil, fmt.Errorf("build installation credential preview query: %w", err)
+	}
+	var credentialCount int64
+	if err := s.store.DB().QueryRowContext(ctx, credentialStatement, credentialArguments...).Scan(&credentialCount); err != nil {
+		return nil, err
+	}
+	counts["credentials"] = credentialCount
 	raw, _ := json.Marshal(counts)
 	return raw, nil
 }

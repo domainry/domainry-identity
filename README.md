@@ -120,7 +120,6 @@ IDENTITY_GLOBAL_APPLICATION_SERVICE_CREDENTIALS
 IDENTITY_GLOBAL_APPLICATION_SERVICE_POLICIES
 IDENTITY_APPLICATION_PERMISSION_OWNERS
 IDENTITY_APPLICATION_RATE_LIMIT_PER_MINUTE
-IDENTITY_SCIM_BEARER_TOKENS
 IDENTITY_ACTION_USAGE_RUNTIME_URL
 IDENTITY_ACTION_USAGE_REQUEST_TIMEOUT
 IDENTITY_ACTION_USAGE_APPLICATION_KEY
@@ -149,14 +148,37 @@ owner 即使使用有效应用凭证也返回 `identity.permission_source_owner_
 纯服务应用不需要伪造浏览器 Redirect URL 或注册到全局浏览器应用目录；凭据与精确
 Policy 本身就是独立的服务身份注册边界。
 
+管理员也可以为 `account_type=service|automation` 的 Identity 主体创建受管凭据：
+
+- `GET /identity/service-accounts/{userID}/credentials` 只返回非秘密元数据、到期时间和最后使用时间；
+- `POST /identity/service-accounts/{userID}/credentials` 创建凭据，明文 Token 仅在本次 `no-store` 响应出现；
+- `POST /identity/service-accounts/{userID}/credentials/{credentialID}/rotate` 原子吊销旧凭据并返回一次新 Token；
+- `DELETE /identity/service-accounts/{userID}/credentials/{credentialID}` 立即吊销凭据。
+
+受管 Token 不是用户登录 Bearer。普通应用调用方仍通过
+`POST /identity/application-service/token` 交换五分钟服务 Token；Identity 校验服务账号仍启用、
+凭据未到期、请求 Application 与账号 ID 一致，并要求 audience 和每条
+`resource.action` grant 都在创建时声明的最小作用域中。交换成功才更新 `last_used_at`。
+轮换、吊销或停用服务账号后，`/identity/application-service/verify` 的 credential-active
+检查会拒绝旧短期 Token。数据库只保存 SHA-256 摘要，主体擦除会物理删除摘要；静态环境变量凭据
+仍只用于引导和安装级应用服务，不参与 SCIM 认证。
+
+### 租户登录策略
+
+Identity 通过 `GET /identity/login-policy` 与 `PUT /identity/login-policy` 发布租户级登录策略。
+策略当前拥有本地密码登录开关和“已绑定 MFA 的用户必须完成二次验证”开关，并使用 Revision
+进行并发发布冲突检测。密码登录在校验密码之前读取当前策略；关闭本地密码不会影响 OIDC、SAML
+等外部身份源。策略变更写入 Identity Security Audit，进程环境变量不再覆盖租户策略。
+
 ### SCIM 2.0
 
-Identity 的 SCIM 协议入口由 `IDENTITY_SCIM_BEARER_TOKENS` 启用，格式为
-`tenant=token`，多个 Tenant 以逗号分隔。Bearer Token 自身解析唯一的
-Tenant，客户端不需要也不能用请求头另选 Tenant；生产 Token 至少 32 个字符，
-不得与 JWT、数据加密、运维或其他 Tenant 的 SCIM Secret 复用。独立服务和内嵌
-Runtime 都使用 `/scim/v2`；内嵌模式由 Runtime 直接挂载相同的模块路由，不另外启动
-Identity HTTP 服务。
+SCIM 只接受 Identity 受管服务账号凭据，不再读取安装环境变量。管理员先创建
+`account_type=service|automation` 的专用主体，再创建同时包含 Audience
+`domainry-identity-scim` 与 Grant `identity.scim.provision` 的凭据。明文 Token 只在创建或
+轮换响应出现一次；协议入口每次请求都实时校验摘要、到期时间、吊销状态、账号状态和精确
+Scope，成功后更新 `last_used_at`。Token 自身解析唯一 Tenant，客户端不能用请求头另选
+Tenant；轮换、吊销、到期或停用账号立即使旧 Token 失效。独立服务和内嵌 Runtime 都使用
+`/scim/v2`；内嵌模式由 Runtime 直接挂载相同的模块路由，不另外启动 Identity HTTP 服务。
 
 当前实现提供 `ServiceProviderConfig`、`ResourceTypes`、`Schemas`、`Users` 和
 `Groups`，支持分页、SCIM Filter、PUT、PATCH、弱 ETag/`If-Match`。删除 User 会停用
@@ -186,6 +208,20 @@ Runtime 用自己已配置的 verifier credential 调用 Identity 的 token veri
 PermissionDefinition，但该 owner 的 `action_usage_status` 明确为 `unavailable`；Action usage 不写入数据库，
 也不会使用上一次远程响应兜底。嵌入部署不配置这些环境变量，Runtime 直接把同一份冻结 Action registry
 以进程内 provider 绑定给 Identity。
+
+### 企业域名验证与 JIT 准入
+
+Identity 是企业域名所有权和 JIT 建号准入的唯一 Source Owner。企业管理员通过
+`GET/POST /identity/enterprise-domains` 创建或查看 DNS TXT Challenge，并通过
+`POST /identity/enterprise-domains/{domainID}/verify` 触发实时 DNS 校验。Challenge 24 小时过期；
+验证结果有效 30 天，过期后必须重新创建 Challenge，不使用历史成功状态兜底。每次创建 Challenge 和
+验证成功都会写入 Identity Security Audit。
+
+租户没有创建任何企业域名记录时，现有飞书、OIDC、SAML 等 Provider 的 JIT 行为保持不变。管理员创建
+第一条域名 Challenge 后才显式启用域名准入；此后外部身份登录只在“创建新用户”时强制校验邮箱域名
+属于当前租户且仍在有效期内。已有 External Account 和已存在用户的验证邮箱绑定不受 JIT 建号规则影响。
+经 Provider 验证的微信小程序/LINE subject-only 身份继续使用不可投递占位邮箱，不要求伪造企业域名。
+Platform 只消费上述管理契约，不保存域名副本。
 
 生产环境会额外校验监听地址、CORS、密钥、PostgreSQL TLS 和数据库能力。不要直接把开发环境默认密钥用于生产。
 

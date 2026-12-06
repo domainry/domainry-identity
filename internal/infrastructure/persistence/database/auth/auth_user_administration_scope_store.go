@@ -58,8 +58,12 @@ func (s AuthStore) UnlockIdentityCredentialWithinDataScope(ctx context.Context, 
 	if err != nil || !visible {
 		return visible, false, err
 	}
-	statement, arguments, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
-		Columns("user_id").Where(query.Equal("user_id", userID)).Build()
+	subjectID, membershipFound, err := s.activeCredentialSubjectID(ctx, tx, tenantID, userID)
+	if err != nil || !membershipFound {
+		return true, false, err
+	}
+	statement, arguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		Columns("subject_id").Where(query.Equal("subject_id", subjectID)).Build()
 	if err != nil {
 		return true, false, fmt.Errorf("build scoped credential candidate: %w", err)
 	}
@@ -69,13 +73,9 @@ func (s AuthStore) UnlockIdentityCredentialWithinDataScope(ctx context.Context, 
 	} else if err != nil {
 		return true, false, err
 	}
-	predicates := []query.Predicate{query.Equal("user_id", userID)}
-	if !scope.Unrestricted {
-		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_credentials", "user_id"), scope))
-	}
-	statement, arguments, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", tenantID).
+	statement, arguments, err = query.NewUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials").
 		Set("failed_login_count", 0).Set("locked_until", int64(0)).Set("updated_at", identitypersistence.TimeMillis(identitypersistence.NowString())).
-		Where(query.And(predicates...)).Build()
+		Where(query.Equal("subject_id", subjectID)).Build()
 	if err != nil {
 		return true, false, fmt.Errorf("build scoped credential unlock: %w", err)
 	}
@@ -128,18 +128,18 @@ func (s AuthStore) ResetIdentityCredentialWithinDataScope(ctx context.Context, t
 	} else if err != nil {
 		return false, err
 	}
-	now := identitypersistence.NowString()
-	values := []any{tenantID, userID, passwordHash, identitypersistence.TimeMillis(passwordUpdatedAt), 0, int64(0), int64(0), mustChangePassword, identitypersistence.TimeMillis(now), identitypersistence.TimeMillis(now)}
-	projections := make([]query.Projection, len(values))
-	for index := range values {
-		projections[index] = query.Project(query.Value(values[index]))
+	subjectID, membershipFound, err := s.activeCredentialSubjectID(ctx, tx, tenantID, userID)
+	if err != nil {
+		return false, err
 	}
-	source := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_users", tenantID).
-		Projections(projections...).Where(query.And(predicates...)).Limit(1)
+	if !membershipFound {
+		return false, nil
+	}
+	now := identitypersistence.NowString()
 	insert := query.NewInsertBuilder(s.store.SQLRenderer(), "_identity_credentials").
-		Columns("tenant_id", "user_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
-		FromSelect(source)
-	s.store.ApplyUpsert(insert, []string{"tenant_id", "user_id"}, "password_hash", "password_updated_at", "failed_login_count", "locked_until", "must_change_password", "updated_at")
+		Columns("subject_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
+		Values(subjectID, passwordHash, identitypersistence.TimeMillis(passwordUpdatedAt), 0, int64(0), int64(0), mustChangePassword, identitypersistence.TimeMillis(now), identitypersistence.TimeMillis(now))
+	s.store.ApplyUpsert(insert, []string{"subject_id"}, "password_hash", "password_updated_at", "failed_login_count", "locked_until", "must_change_password", "updated_at")
 	statement, arguments, err = insert.Build()
 	if err != nil {
 		return false, fmt.Errorf("build scoped password reset: %w", err)

@@ -109,7 +109,7 @@ func (s *AuthDomainService) ExternalLoginWithPolicyForApplicationAndAuthenticati
 	if !policy.AutoCreateUsers {
 		return authmodel.AuthSession{}, forbidden("auth.external_account_unlinked")
 	}
-	user, err := s.createExternalIdentityUser(ctx, assertion, policy)
+	user, err := s.createExternalIdentityUser(ctx, tenantID, assertion, policy)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
@@ -275,13 +275,42 @@ func (s *AuthDomainService) externalAccountByProviderSubject(ctx context.Context
 	return identitymodel.IdentityExternalAccount{}, false, nil
 }
 
-func (s *AuthDomainService) createExternalIdentityUser(ctx context.Context, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy) (identitymodel.IdentityUser, error) {
+func (s *AuthDomainService) createExternalIdentityUser(ctx context.Context, tenantID string, assertion authmodel.AuthExternalIdentityAssertion, policy authmodel.AuthExternalLoginPolicy) (identitymodel.IdentityUser, error) {
 	email := strings.TrimSpace(assertion.Email)
+	subjectOnlyIdentity := false
 	if email == "" {
 		if !verifiedSubjectOnlyIdentity(assertion) {
 			return identitymodel.IdentityUser{}, badRequest("auth.external_email_required")
 		}
+		subjectOnlyIdentity = true
 		email = verifiedSubjectPlaceholderEmail(assertion.Provider, assertion.Subject)
+	}
+	if !subjectOnlyIdentity {
+		separator := strings.LastIndexByte(email, '@')
+		if separator <= 0 || separator == len(email)-1 {
+			return identitymodel.IdentityUser{}, badRequest("auth.external_email_invalid")
+		}
+		domain, err := authmodel.NormalizeAuthEnterpriseDomain(email[separator+1:])
+		if err != nil {
+			return identitymodel.IdentityUser{}, badRequest("auth.external_email_invalid")
+		}
+		repository, ok := s.identityStore.(authrepository.AuthEnterpriseDomainRepository)
+		if !ok {
+			return identitymodel.IdentityUser{}, internalError("enterprise domain repository unavailable", nil)
+		}
+		configured, err := repository.TenantEnterpriseDomainPolicyConfigured(ctx, tenantID)
+		if err != nil {
+			return identitymodel.IdentityUser{}, internalError("load enterprise domain admission policy", err)
+		}
+		if configured {
+			verified, err := repository.TenantDomainVerified(ctx, tenantID, domain, time.Now().UTC())
+			if err != nil {
+				return identitymodel.IdentityUser{}, internalError("verify enterprise domain admission", err)
+			}
+			if !verified {
+				return identitymodel.IdentityUser{}, forbidden("auth.external_domain_not_verified")
+			}
+		}
 	}
 	userID, err := entityid.New("user")
 	if err != nil {

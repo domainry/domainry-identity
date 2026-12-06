@@ -65,6 +65,14 @@ func (s Store) disable(ctx context.Context, executor identitytransaction.Executo
 		return 0, fmt.Errorf("identity user %q not found", userID)
 	}
 	now := timevalue.Millis(s.now())
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_tenant_memberships", tenantID).
+		Set("status", "disabled").Set("updated_at", now).Where(query.Equal("user_id", userID)).Build()
+	if err != nil {
+		return 0, fmt.Errorf("build Identity Tenant membership disable: %w", err)
+	}
+	if _, err := executor.ExecContext(ctx, statement, arguments...); err != nil {
+		return 0, err
+	}
 	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
 		Set("revoked_at", now).
 		Set("updated_at", now).

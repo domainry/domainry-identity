@@ -23,7 +23,7 @@ func (s *AuthDomainService) VerifyAccessToken(ctx context.Context, token string)
 	if err != nil {
 		return authmodel.AuthClaims{}, err
 	}
-	if claims.ServiceApplicationKey != "" {
+	if claims.ServiceApplicationKey != "" || claims.TokenPurpose != "" {
 		return authmodel.AuthClaims{}, forbidden("auth.user_token_required")
 	}
 	now := time.Now()
@@ -93,7 +93,8 @@ func (s *AuthDomainService) VerifySignedAccessToken(ctx context.Context, token s
 	// and resource servers compare it with their expected ApplicationKey. The
 	// Identity issuer therefore validates presence here instead of incorrectly
 	// forcing every application token to the process-wide default audience.
-	if claims.Issuer != s.issuer || strings.TrimSpace(claims.Audience) == "" || claims.Subject == "" || claims.SessionID == "" || claims.AuthorizationRevision == "" || claims.JTI == "" || claims.IssuedAt > now.Add(time.Minute).Unix() || claims.ExpiresAt <= now.Unix() {
+	userRoleMissing := claims.ServiceApplicationKey == "" && claims.TokenPurpose == "" && strings.TrimSpace(claims.ActiveRole) == ""
+	if claims.Issuer != s.issuer || strings.TrimSpace(claims.Audience) == "" || claims.Subject == "" || claims.SessionID == "" || userRoleMissing || claims.AuthorizationRevision == "" || claims.JTI == "" || claims.IssuedAt > now.Add(time.Minute).Unix() || claims.ExpiresAt <= now.Unix() {
 		return claims, forbidden("auth.session_expired")
 	}
 	return claims, nil

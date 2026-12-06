@@ -23,7 +23,7 @@ func (h *Handler) serviceProviderConfig(w http.ResponseWriter, _ *http.Request) 
 		"sort":             map[string]any{"supported": false},
 		"etag":             map[string]any{"supported": true},
 		"authenticationSchemes": []map[string]any{{
-			"type": "oauthbearertoken", "name": "Bearer Token", "description": "Tenant-scoped static SCIM bearer token", "specUri": "https://www.rfc-editor.org/rfc/rfc6750", "primary": true,
+			"type": "oauthbearertoken", "name": "Bearer Token", "description": "Tenant-scoped managed SCIM service credential", "specUri": "https://www.rfc-editor.org/rfc/rfc6750", "primary": true,
 		}},
 		"meta": map[string]any{"resourceType": "ServiceProviderConfig", "location": "/scim/v2/ServiceProviderConfig"},
 	})

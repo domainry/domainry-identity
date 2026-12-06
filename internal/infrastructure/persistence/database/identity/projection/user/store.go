@@ -443,7 +443,7 @@ func (s *Store) Remove(ctx context.Context, tenantID, userID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"_identity_user_role_assignments", "_identity_credentials", "_identity_external_accounts", "_identity_mfa_factors", "_identity_auth_refresh_tokens"} {
+	for _, table := range []string{"_identity_user_role_assignments", "_identity_external_accounts", "_identity_mfa_factors", "_identity_auth_refresh_tokens", "_identity_tenant_memberships"} {
 		statement, arguments, buildErr := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
 		if buildErr != nil {
 			return fmt.Errorf("build identity user relation delete: %w", buildErr)
@@ -451,6 +451,9 @@ func (s *Store) Remove(ctx context.Context, tenantID, userID string) error {
 		if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
 			return err
 		}
+	}
+	if err := s.removeInstallationSubjectIfOrphaned(ctx, tx, userID); err != nil {
+		return err
 	}
 	statement, arguments, err := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"))).Build()
 	if err != nil {
@@ -486,7 +489,7 @@ func (s *Store) RemoveWithinDataScope(ctx context.Context, tenantID, userID stri
 	} else if err != nil {
 		return false, err
 	}
-	for _, table := range []string{"_identity_user_role_assignments", "_identity_credentials", "_identity_external_accounts", "_identity_mfa_factors", "_identity_auth_refresh_tokens"} {
+	for _, table := range []string{"_identity_user_role_assignments", "_identity_external_accounts", "_identity_mfa_factors", "_identity_auth_refresh_tokens", "_identity_tenant_memberships"} {
 		statement, arguments, buildErr := query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
 		if buildErr != nil {
 			return false, fmt.Errorf("build identity user relation delete: %w", buildErr)
@@ -494,6 +497,9 @@ func (s *Store) RemoveWithinDataScope(ctx context.Context, tenantID, userID stri
 		if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
 			return false, err
 		}
+	}
+	if err := s.removeInstallationSubjectIfOrphaned(ctx, tx, userID); err != nil {
+		return false, err
 	}
 	statement, arguments, err = query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Where(query.And(predicates...)).Build()
 	if err != nil {
@@ -516,16 +522,48 @@ func (s *Store) RemoveWithinDataScope(ctx context.Context, tenantID, userID stri
 	return true, nil
 }
 
+func (s *Store) removeInstallationSubjectIfOrphaned(ctx context.Context, tx *sql.Tx, subjectID string) error {
+	statement, arguments, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_tenant_memberships").
+		Projections(query.Project(query.CountAll())).Where(query.Equal("subject_id", subjectID)).Build()
+	if err != nil {
+		return fmt.Errorf("build installation subject membership count: %w", err)
+	}
+	var memberships int64
+	if err := tx.QueryRowContext(ctx, statement, arguments...).Scan(&memberships); err != nil {
+		return err
+	}
+	if memberships != 0 {
+		return nil
+	}
+	for _, table := range []string{"_identity_credentials", "_identity_subjects"} {
+		statement, arguments, err = query.NewDeleteBuilder(s.backend.SQLRenderer(), table).
+			Where(query.Equal("subject_id", subjectID)).Build()
+		if err != nil {
+			return fmt.Errorf("build orphaned installation subject delete: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) SetStatus(ctx context.Context, tenantID, userID string, status identitymodel.IdentityStatus) error {
 	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return err
 	}
-	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Set("status", string(status)).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", timevalue.Millis(s.now())).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"), query.NotEqual("status", "deleted"))).Build()
+	tx, err := s.backend.DB().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := timevalue.Millis(s.now())
+	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Set("status", string(status)).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", now).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"), query.NotEqual("status", "deleted"))).Build()
 	if err != nil {
 		return fmt.Errorf("build identity user status update: %w", err)
 	}
-	result, err := s.backend.DB().ExecContext(ctx, statement, arguments...)
+	result, err := tx.ExecContext(ctx, statement, arguments...)
 	if err != nil {
 		return err
 	}
@@ -533,7 +571,18 @@ func (s *Store) SetStatus(ctx context.Context, tenantID, userID string, status i
 	if err == nil && count != 1 {
 		return apperror.New(apperror.KindConflict, "backend.identity.user_deleted_or_changed", nil, nil)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_tenant_memberships", tenantID).
+		Set("status", string(status)).Set("updated_at", now).Where(query.Equal("user_id", userID)).Build()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SetStatusWithinDataScope(ctx context.Context, tenantID, userID string, status identitymodel.IdentityStatus, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
@@ -564,6 +613,14 @@ func (s *Store) SetStatusWithinDataScope(ctx context.Context, tenantID, userID s
 	}
 	count, err := result.RowsAffected()
 	if err != nil || count != 1 {
+		return false, err
+	}
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_tenant_memberships", tenantID).
+		Set("status", string(status)).Set("updated_at", timevalue.Millis(s.now())).Where(query.Equal("user_id", userID)).Build()
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -610,6 +667,14 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, tenantID, userID str
 	}
 	if changed != 1 {
 		return 0, false, nil
+	}
+	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_tenant_memberships", tenantID).
+		Set("status", string(identitymodel.IdentityStatusDisabled)).Set("updated_at", timevalue.Millis(now)).Where(query.Equal("user_id", userID)).Build()
+	if err != nil {
+		return 0, false, err
+	}
+	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+		return 0, false, err
 	}
 	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
 		Set("revoked_at", timevalue.Millis(now)).
@@ -714,49 +779,57 @@ func tenant(value string) (string, error) {
 }
 
 func loginNameWriteError(err error) error {
-	if err == nil {
-		return nil
-	}
-	text := strings.ToLower(err.Error())
-	if strings.Contains(text, "uniq_identity_users_login_name") || strings.Contains(text, "_identity_users.login_name_key") {
-		return &apperror.AppError{Kind: apperror.KindConflict, Code: "identity.login_name_conflict"}
-	}
 	return err
 }
 
-// GlobalLoginNameAvailable is an installation-level seed validation query. It
-// returns no other tenant's account details; the unique index is authoritative.
-func (s *Store) GlobalLoginNameAvailable(ctx context.Context, tenantID, userID, login string) (bool, error) {
+// GlobalLoginNameAvailable validates that a seed login either has no
+// installation subject yet or belongs to the same stable subject ID.
+func (s *Store) GlobalLoginNameAvailable(ctx context.Context, _, userID, login string) (bool, error) {
 	key := identitymodel.IdentityLoginNameKey(login)
 	if key == nil {
 		return true, nil
 	}
-	statement, args, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_users").Columns("tenant_id", "user_id").Where(query.Equal("login_name_key", key)).Limit(1).Build()
+	statement, args, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_subjects").Columns("subject_id").Where(query.Equal("login_name_key", key)).Limit(1).Build()
 	if err != nil {
 		return false, err
 	}
-	var foundTenant, foundUser string
-	err = s.backend.QueryIdentityRowContext(ctx, statement, args...).Scan(&foundTenant, &foundUser)
+	var foundSubject string
+	err = s.backend.QueryIdentityRowContext(ctx, statement, args...).Scan(&foundSubject)
 	if err == sql.ErrNoRows {
 		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return foundTenant == tenantID && foundUser == userID, nil
+	return foundSubject == strings.TrimSpace(userID), nil
 }
 
-// GlobalLoginTenant resolves the sole Tenant owning a login name before
-// authentication. Login names are installation-unique; the user ID fallback is
-// accepted only when it also identifies exactly one account.
+// GlobalLoginTenant resolves only a subject with exactly one active Tenant
+// membership. Multi-membership subjects proceed through authenticated Tenant
+// selection and are intentionally not guessed here.
 func (s *Store) GlobalLoginTenant(ctx context.Context, login string) (string, bool, error) {
 	key := identitymodel.IdentityLoginNameKey(login)
 	if key == nil {
 		return "", false, nil
 	}
-	statement, args, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_users").
+	statement, args, err := query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_subjects").
+		Columns("subject_id").
+		Where(query.Or(query.Equal("login_name_key", key), query.Equal("subject_id", strings.TrimSpace(login)))).
+		Where(query.Equal("status", string(identitymodel.IdentityStatusActive))).
+		Limit(1).
+		Build()
+	if err != nil {
+		return "", false, err
+	}
+	var subjectID string
+	if err := s.backend.QueryIdentityRowContext(ctx, statement, args...).Scan(&subjectID); err == sql.ErrNoRows {
+		return "", false, nil
+	} else if err != nil {
+		return "", false, err
+	}
+	statement, args, err = query.NewSelectBuilder(s.backend.SQLRenderer(), "_identity_tenant_memberships").
 		Columns("tenant_id").
-		Where(query.Or(query.Equal("login_name_key", key), query.Equal("user_id", strings.TrimSpace(login)))).
+		Where(query.And(query.Equal("subject_id", subjectID), query.Equal("status", string(identitymodel.IdentityStatusActive)))).
 		OrderBy(query.Ascending("tenant_id")).
 		Limit(2).
 		Build()

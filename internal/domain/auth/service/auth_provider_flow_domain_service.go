@@ -20,22 +20,14 @@ import (
 
 // AuthProviderFlowDomainService coordinates provider authorization flows.
 type AuthProviderFlowDomainService struct {
-	auth                     *AuthDomainService
-	providers                *AuthProviderDomainService
-	writeback                authcontract.AuthProviderExternalIdentityWriteback
-	delivery                 authcontract.AuthSecurityChallengeDelivery
-	totpLoginMFAWhenEnrolled bool
+	auth      *AuthDomainService
+	providers *AuthProviderDomainService
+	writeback authcontract.AuthProviderExternalIdentityWriteback
+	delivery  authcontract.AuthSecurityChallengeDelivery
 }
 
 func (s *AuthProviderFlowDomainService) UseSecurityChallengeDelivery(delivery authcontract.AuthSecurityChallengeDelivery) {
 	s.delivery = delivery
-}
-
-// RequireTOTPLoginMFAWhenEnrolled applies an installation policy: users who
-// have completed TOTP enrollment must finish that challenge after password
-// authentication. Users without a verifier can still sign in and enroll one.
-func (s *AuthProviderFlowDomainService) RequireTOTPLoginMFAWhenEnrolled(required bool) {
-	s.totpLoginMFAWhenEnrolled = required
 }
 
 func NewAuthProviderFlowDomainService(auth *AuthDomainService, providers *AuthProviderDomainService, writebacks ...authcontract.AuthProviderExternalIdentityWriteback) *AuthProviderFlowDomainService {
@@ -124,6 +116,13 @@ func providerAuthorizationScope(config authmodel.AuthProviderConfig) string {
 }
 
 func (s *AuthProviderFlowDomainService) LoginWithPasswordOutcome(ctx context.Context, tenantID, login, password, applicationKey string) (authmodel.AuthenticationOutcome, error) {
+	policy, err := s.tenantLoginPolicy(ctx, tenantID)
+	if err != nil {
+		return authmodel.AuthenticationOutcome{}, err
+	}
+	if !policy.LocalPasswordEnabled {
+		return authmodel.AuthenticationOutcome{}, forbidden("auth.password_login_disabled")
+	}
 	user, err := s.auth.AuthenticatePassword(ctx, tenantID, login, password)
 	if err != nil {
 		return authmodel.AuthenticationOutcome{}, err
@@ -132,7 +131,7 @@ func (s *AuthProviderFlowDomainService) LoginWithPasswordOutcome(ctx context.Con
 	if err != nil {
 		return authmodel.AuthenticationOutcome{}, err
 	}
-	if totp.Enabled && s.totpLoginMFAWhenEnrolled {
+	if totp.Enabled && policy.RequireMFAWhenEnrolled {
 		result, err := s.auth.beginTOTPChallenge(ctx, tenantID, user.UserID, applicationKey, authmodel.AuthChallengePurposeLoginMFA, totp.Generation, []string{"pwd"})
 		if err != nil {
 			return authmodel.AuthenticationOutcome{}, err
@@ -142,8 +141,7 @@ func (s *AuthProviderFlowDomainService) LoginWithPasswordOutcome(ctx context.Con
 	}
 	repository, mfaAvailable := s.auth.identityStore.(authrepository.AuthMFARepository)
 	if !mfaAvailable {
-		session, err := s.auth.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
-		return authenticatedOutcome(session), err
+		return s.authenticatedUserOutcome(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
 	}
 	factors, err := repository.ListIdentityMFAFactors(ctx, tenantID, user.UserID)
 	if err != nil {
@@ -156,13 +154,11 @@ func (s *AuthProviderFlowDomainService) LoginWithPasswordOutcome(ctx context.Con
 		}
 	}
 	if len(active) == 0 {
-		session, err := s.auth.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
-		return authenticatedOutcome(session), err
+		return s.authenticatedUserOutcome(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
 	}
 	config, required, available := s.verifiedOTPProviderForPurpose(ctx, active, authmodel.AuthChallengePurposeLoginMFA)
 	if !required {
-		session, err := s.auth.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
-		return authenticatedOutcome(session), err
+		return s.authenticatedUserOutcome(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
 	}
 	if totp.Enabled {
 		result, err := s.auth.beginTOTPChallenge(ctx, tenantID, user.UserID, applicationKey, authmodel.AuthChallengePurposeLoginMFA, totp.Generation, []string{"pwd"})
@@ -187,6 +183,21 @@ func (s *AuthProviderFlowDomainService) LoginWithPasswordOutcome(ctx context.Con
 	return authmodel.AuthenticationOutcome{Status: authmodel.AuthenticationStatusChallengeRequired, Challenge: &challenge}, nil
 }
 
+func (s *AuthProviderFlowDomainService) tenantLoginPolicy(ctx context.Context, tenantID string) (authmodel.AuthTenantLoginPolicy, error) {
+	repository, ok := s.auth.identityStore.(authrepository.AuthTenantLoginPolicyRepository)
+	if !ok {
+		return authmodel.AuthTenantLoginPolicy{}, internalError("load tenant login policy", errors.New("tenant login policy repository is unavailable"))
+	}
+	policy, found, err := repository.GetAuthTenantLoginPolicy(ctx, tenantID)
+	if err != nil {
+		return authmodel.AuthTenantLoginPolicy{}, internalError("load tenant login policy", err)
+	}
+	if !found {
+		return authmodel.DefaultAuthTenantLoginPolicy(strings.TrimSpace(tenantID)), nil
+	}
+	return policy, nil
+}
+
 func (s *AuthProviderFlowDomainService) VerifyOTPOutcome(ctx context.Context, tenantID, provider, state, code string) (authmodel.AuthenticationOutcome, error) {
 	if provider == authmodel.TOTPProvider {
 		_, challenge, err := s.auth.consumeOTPChallenge(ctx, tenantID, provider, state, code, []string{authmodel.AuthChallengePurposeLoginMFA}, "")
@@ -200,8 +211,7 @@ func (s *AuthProviderFlowDomainService) VerifyOTPOutcome(ctx context.Context, te
 		if !found || user.Status != identitymodel.IdentityStatusActive {
 			return authmodel.AuthenticationOutcome{}, forbidden("auth.user_disabled")
 		}
-		session, err := s.auth.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, challenge.ApplicationKey, authmodel.AuthenticationContext{Methods: []string{"pwd", "otp", "totp"}, AssuranceLevel: "urn:domainry:acr:2"})
-		return authenticatedOutcome(session), err
+		return s.authenticatedUserOutcome(ctx, tenantID, user, challenge.ApplicationKey, authmodel.AuthenticationContext{Methods: []string{"pwd", "otp", "totp"}, AssuranceLevel: "urn:domainry:acr:2"})
 	}
 	config, ok := s.providers.Enabled(ctx, provider)
 	if !ok {
@@ -214,7 +224,6 @@ func (s *AuthProviderFlowDomainService) VerifyOTPOutcome(ctx context.Context, te
 	if err != nil {
 		return authmodel.AuthenticationOutcome{}, err
 	}
-	var session authmodel.AuthSession
 	switch challenge.Purpose {
 	case authmodel.AuthChallengePurposeLoginMFA:
 		user, found, loadErr := s.auth.identity.UserByID(ctx, challenge.UserID)
@@ -225,12 +234,42 @@ func (s *AuthProviderFlowDomainService) VerifyOTPOutcome(ctx context.Context, te
 			return authmodel.AuthenticationOutcome{}, forbidden("auth.user_disabled")
 		}
 		methods := append(append([]string(nil), challenge.AuthenticationMethods...), "otp")
-		session, err = s.auth.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, challenge.ApplicationKey, authmodel.AuthenticationContext{Methods: methods, AssuranceLevel: "urn:domainry:acr:2"})
+		return s.authenticatedUserOutcome(ctx, tenantID, user, challenge.ApplicationKey, authmodel.AuthenticationContext{Methods: methods, AssuranceLevel: "urn:domainry:acr:2"})
 	case authmodel.AuthChallengePurposeLogin:
-		session, err = s.auth.ExternalLoginWithPolicyForApplicationAndAuthentication(ctx, tenantID, assertion, s.providers.AuthExternalLoginPolicy(ctx, config), challenge.ApplicationKey, authmodel.AuthenticationContext{Methods: []string{"otp"}, AssuranceLevel: "urn:domainry:acr:1"})
+		session, loginErr := s.auth.ExternalLoginWithPolicyForApplicationAndAuthentication(ctx, tenantID, assertion, s.providers.AuthExternalLoginPolicy(ctx, config), challenge.ApplicationKey, authmodel.AuthenticationContext{Methods: []string{"otp"}, AssuranceLevel: "urn:domainry:acr:1"})
+		return authenticatedOutcome(session), loginErr
 	default:
 		return authmodel.AuthenticationOutcome{}, forbidden("auth.provider_state_invalid")
 	}
+}
+
+func (s *AuthProviderFlowDomainService) authenticatedUserOutcome(ctx context.Context, tenantID string, user identitymodel.IdentityUser, applicationKey string, authentication authmodel.AuthenticationContext) (authmodel.AuthenticationOutcome, error) {
+	memberships, ok := s.auth.identityStore.(authrepository.AuthTenantMembershipRepository)
+	if !ok {
+		session, err := s.auth.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, authentication)
+		return authenticatedOutcome(session), err
+	}
+	subjectID, found, err := memberships.ActiveIdentitySubjectForUser(ctx, tenantID, user.UserID)
+	if err != nil {
+		return authmodel.AuthenticationOutcome{}, err
+	}
+	if !found {
+		return authmodel.AuthenticationOutcome{}, forbidden("identity.tenant_membership_unavailable")
+	}
+	active, err := memberships.ListActiveIdentityTenantMemberships(ctx, subjectID)
+	if err != nil {
+		return authmodel.AuthenticationOutcome{}, err
+	}
+	if len(active) > 1 {
+		selection, selectionErr := s.auth.IssueTenantSelectionCredential(ctx, subjectID, applicationKey, authentication)
+		if selectionErr == nil {
+			return authmodel.AuthenticationOutcome{Status: authmodel.AuthenticationStatusTenantSelectionRequired, TenantSelection: &selection}, nil
+		}
+		if apperror.CodeOf(selectionErr) != "identity.tenant_selection_not_required" {
+			return authmodel.AuthenticationOutcome{}, selectionErr
+		}
+	}
+	session, err := s.auth.issueSessionForAudienceWithAuthentication(ctx, tenantID, user, applicationKey, authentication)
 	return authenticatedOutcome(session), err
 }
 

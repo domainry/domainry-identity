@@ -178,6 +178,9 @@ func (s *SQLIdentityStore) InsertInstallationAdministratorWithExecutor(ctx conte
 	if err := s.userStore().CreateWithExecutor(ctx, execer, tenantID, user); err != nil {
 		return fmt.Errorf("create installation administrator: %w", err)
 	}
+	if err := s.ensureIdentitySubjectMembershipForUser(ctx, execer, tenantID, user); err != nil {
+		return fmt.Errorf("create installation administrator subject membership: %w", err)
+	}
 	statement, arguments, err := query.NewSelectBuilder(s.sqlRenderer(), "_identity_roles").Columns("role_id").Where(query.And(
 		query.Equal("scope_type", string(identitymodel.IdentityRoleScopeGlobal)),
 		query.Equal("role_key", installationAdministratorRoleKey),

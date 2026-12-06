@@ -26,6 +26,9 @@ func TestMonitoringSnapshotCountsLogicalSessionsAndLockouts(t *testing.T) {
 	}
 	repository := NewAuthStore(identityStore)
 	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	for _, userID := range []string{"user-a", "user-b"} {
+		ensureAuthTestSubject(t, repository, "tenant-primary", userID)
+	}
 	for _, token := range []identitymodel.AuthRefreshToken{
 		{UserID: "user-a", SessionID: "session-a", TokenHash: "token-a1", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339Nano)},
 		{UserID: "user-a", SessionID: "session-a", TokenHash: "token-a2", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339Nano)},

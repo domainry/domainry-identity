@@ -293,7 +293,7 @@ func TestHandlerDeliveryIsAtomicIdempotentGovernedAndRestartSafe(t *testing.T) {
 		t.Fatalf("host rollback left receipt=%d audit=%d", rollbackReceipts, rollbackAudits)
 	}
 	var rollbackCredentials int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_credentials WHERE tenant_id = ? AND user_id = ?`, cfg.IdentityTenantID, "employee-rollback").Scan(&rollbackCredentials); err != nil || rollbackCredentials != 0 {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_credentials WHERE subject_id = ?`, "employee-rollback").Scan(&rollbackCredentials); err != nil || rollbackCredentials != 0 {
 		t.Fatalf("host rollback left credential=%d err=%v", rollbackCredentials, err)
 	}
 

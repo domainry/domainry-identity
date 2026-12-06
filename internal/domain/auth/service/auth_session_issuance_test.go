@@ -29,24 +29,42 @@ func TestSessionIssuance(t *testing.T) {
 	})
 
 	t.Run("refresh token write failure", func(t *testing.T) {
-		auth, _, authRepository := newFaultAuthDomainService()
+		auth, identityRepository, authRepository := newFaultAuthDomainService()
+		identityRepository.users = []identitymodel.IdentityUser{user}
+		identityRepository.roleAssignments = []identitymodel.IdentityUserRoleAssignment{{UserID: user.UserID, RoleID: "role-sales"}}
 		authRepository.createRefreshTokenErr = fault
 		_, err := auth.issueSession(t.Context(), "tenant-primary", user)
 		assertExternalAuthFault(t, err, fault)
 	})
 
-	t.Run("permission lookup failure", func(t *testing.T) {
-		auth, _, _ := newFaultAuthDomainService()
-		auth.authorization = &faultSessionAuthorization{permissionsErr: fault}
+	t.Run("role authorization lookup failure", func(t *testing.T) {
+		auth, identityRepository, _ := newFaultAuthDomainService()
+		identityRepository.roleAssignments = []identitymodel.IdentityUserRoleAssignment{{UserID: user.UserID, RoleID: "role-sales"}}
+		auth.authorization = &faultSessionAuthorization{principalErr: fault}
 		_, err := auth.issueSession(t.Context(), "tenant-primary", user)
 		assertExternalAuthFault(t, err, fault)
+	})
+
+	t.Run("role resolver cannot substitute another role", func(t *testing.T) {
+		auth, identityRepository, _ := newFaultAuthDomainService()
+		identityRepository.roleAssignments = []identitymodel.IdentityUserRoleAssignment{{UserID: user.UserID, RoleID: "role-sales"}}
+		auth.authorization = &faultSessionAuthorization{principal: identitymodel.Principal{
+			UserID: user.UserID, Known: true, AuthorizationRevision: "current-revision",
+			Role: identitymodel.RoleSchema{Key: "admin", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "identity.roles.list")},
+		}}
+		if _, err := auth.issueSession(t.Context(), "tenant-primary", user); err == nil {
+			t.Fatal("role resolver substituted a different role")
+		}
 	})
 
 	t.Run("success with active roles", func(t *testing.T) {
 		auth, identityRepository, authRepository := newFaultAuthDomainService()
 		identityRepository.roleAssignments = []identitymodel.IdentityUserRoleAssignment{{UserID: user.UserID, RoleID: "role-sales"}}
 		auth.authorization = &faultSessionAuthorization{
-			permissions: []string{"runtime.operations.list_operations", "identity.users.list"},
+			principal: identitymodel.Principal{
+				UserID: user.UserID, Known: true, AuthorizationRevision: "current-revision",
+				Role: identitymodel.RoleSchema{Key: "sales", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "runtime.operations.list_operations", "identity.users.list")},
+			},
 		}
 		authRepository.credentials = map[string]identitymodel.IdentityCredential{
 			user.UserID: {UserID: user.UserID, MustChangePassword: true},
@@ -55,7 +73,7 @@ func TestSessionIssuance(t *testing.T) {
 		if err != nil {
 			t.Fatalf("issue session: %v", err)
 		}
-		if session.AccessToken == "" || session.RefreshToken == "" || session.DefaultRole != "sales" || !session.MustChangePassword ||
+		if session.AccessToken == "" || session.RefreshToken == "" || session.DefaultRole != "sales" || session.ActiveRole != "sales" || !session.MustChangePassword ||
 			len(session.Permissions) != 2 || len(authRepository.refreshTokens) != 1 {
 			t.Fatalf("unexpected issued session: %#v", session)
 		}

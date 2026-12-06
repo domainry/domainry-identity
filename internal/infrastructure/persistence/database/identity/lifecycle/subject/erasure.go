@@ -204,7 +204,7 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, tenantID,
 	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
 		return nil, err
 	}
-	for _, table := range []string{"_identity_auth_refresh_tokens", "_identity_credentials", "_identity_external_accounts", "_identity_mfa_factors", "_identity_user_role_assignments", "_identity_role_requests", "_identity_scim_group_members", "_identity_scim_users"} {
+	for _, table := range []string{"_identity_auth_refresh_tokens", "_identity_external_accounts", "_identity_mfa_factors", "_identity_service_credentials", "_identity_user_role_assignments", "_identity_role_requests", "_identity_scim_group_members", "_identity_scim_users", "_identity_tenant_memberships"} {
 		statement, args, err = query.NewTenantDeleteBuilder(s.store.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
 		if err != nil {
 			return nil, err
@@ -212,6 +212,10 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, tenantID,
 		if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
 			return nil, err
 		}
+	}
+	credentialsDeleted, err := s.eraseInstallationSubjectIfOrphaned(ctx, tx, userID)
+	if err != nil {
+		return nil, err
 	}
 	anonymized := identitypolicy.IdentityAnonymizedSubject(tenantID, userID)
 	now := time.Now().UTC().UnixMilli()
@@ -258,7 +262,7 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, tenantID,
 			return nil, err
 		}
 	}
-	result, err := json.Marshal(map[string]any{"subject_id": userID, "request_id": requestID, "anonymized": 1, "credentials_deleted": true})
+	result, err := json.Marshal(map[string]any{"subject_id": userID, "request_id": requestID, "anonymized": 1, "credentials_deleted": credentialsDeleted})
 	if err != nil {
 		return nil, err
 	}
@@ -269,6 +273,51 @@ func (s *Store) EraseSubjectForRequest(ctx context.Context, requestID, tenantID,
 		return nil, err
 	}
 	return result, nil
+}
+
+func (s *Store) eraseInstallationSubjectIfOrphaned(ctx context.Context, tx *sql.Tx, subjectID string) (bool, error) {
+	statement, args, err := query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_tenant_memberships").
+		Projections(query.Project(query.CountAll())).Where(query.Equal("subject_id", subjectID)).Build()
+	if err != nil {
+		return false, err
+	}
+	var memberships int64
+	if err := tx.QueryRowContext(ctx, statement, args...).Scan(&memberships); err != nil {
+		return false, err
+	}
+	if memberships != 0 {
+		return false, nil
+	}
+	statement, args, err = query.NewDeleteBuilder(s.store.SQLRenderer(), "_identity_auth_tenant_selection_credentials").
+		Where(query.Equal("subject_id", subjectID)).Build()
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
+		return false, err
+	}
+	statement, args, err = query.NewDeleteBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		Where(query.Equal("subject_id", subjectID)).Build()
+	if err != nil {
+		return false, err
+	}
+	deleted, err := tx.ExecContext(ctx, statement, args...)
+	if err != nil {
+		return false, err
+	}
+	credentialCount, err := deleted.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	statement, args, err = query.NewDeleteBuilder(s.store.SQLRenderer(), "_identity_subjects").
+		Where(query.Equal("subject_id", subjectID)).Build()
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, statement, args...); err != nil {
+		return false, err
+	}
+	return credentialCount != 0, nil
 }
 
 func (s *Store) redactSubjectReceipts(ctx context.Context, tx *sql.Tx, tenantID, userID string) error {

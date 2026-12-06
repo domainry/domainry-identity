@@ -100,15 +100,33 @@ func (s *SQLIdentityStore) GetIdentityUserWithinDataScope(ctx context.Context, t
 }
 
 func (s *SQLIdentityStore) UpsertIdentityUser(ctx context.Context, tenantID string, user identitymodel.IdentityUser) error {
-	execer := identityUserExecer(s.db)
 	if transactionExecutor := transaction.ExecutorFromContext(ctx); transactionExecutor != nil {
-		execer = transactionExecutor
+		return s.writeIdentityUser(ctx, transactionExecutor, tenantID, user)
 	}
-	return s.writeIdentityUser(ctx, execer, tenantID, user)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.writeIdentityUser(ctx, tx, tenantID, user); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLIdentityStore) CreateIdentityUser(ctx context.Context, tenantID string, user identitymodel.IdentityUser) error {
-	return s.userStore().Create(ctx, tenantID, user)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.userStore().CreateWithExecutor(ctx, tx, tenantID, user); err != nil {
+		return err
+	}
+	if err := s.ensureIdentitySubjectMembershipForUser(ctx, tx, tenantID, user); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLIdentityStore) UpdateIdentityUserLocale(ctx context.Context, tenantID, userID, locale string, expectedVersion int64) (identitymodel.IdentityUser, bool, error) {
@@ -116,7 +134,25 @@ func (s *SQLIdentityStore) UpdateIdentityUserLocale(ctx context.Context, tenantI
 }
 
 func (s *SQLIdentityStore) UpsertIdentityUsersAtomically(ctx context.Context, tenantID string, users []identitymodel.IdentityUser) error {
-	return s.userStore().UpsertMany(ctx, tenantID, users)
+	if transactionExecutor := transaction.ExecutorFromContext(ctx); transactionExecutor != nil {
+		for _, user := range users {
+			if err := s.writeIdentityUser(ctx, transactionExecutor, tenantID, user); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, user := range users {
+		if err := s.writeIdentityUser(ctx, tx, tenantID, user); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *SQLIdentityStore) UpdateIdentityUsersWithinDataScopeAtomically(ctx context.Context, tenantID string, users []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
@@ -129,7 +165,10 @@ type identityUserExecer interface {
 }
 
 func (s *SQLIdentityStore) writeIdentityUser(ctx context.Context, execer identityUserExecer, tenantID string, user identitymodel.IdentityUser) error {
-	return s.userStore().Upsert(ctx, execer, tenantID, user)
+	if err := s.userStore().Upsert(ctx, execer, tenantID, user); err != nil {
+		return err
+	}
+	return s.ensureIdentitySubjectMembershipForUser(ctx, execer, tenantID, user)
 }
 
 func (s *SQLIdentityStore) UpsertIdentityUserWithRoleAssignmentsAtomically(

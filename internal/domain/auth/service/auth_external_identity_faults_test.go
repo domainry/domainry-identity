@@ -274,6 +274,35 @@ func (r *faultExternalIdentityRepository) ResolvePrincipal(ctx context.Context, 
 	return principal, nil
 }
 
+func (r *faultExternalIdentityRepository) ResolvePrincipalForRole(ctx context.Context, userID, roleKey string) (identitymodel.Principal, error) {
+	user, found, err := r.UserByID(ctx, userID)
+	if err != nil || !found {
+		return identitymodel.Principal{}, err
+	}
+	roles, err := r.ActiveRolesForUser(ctx, userID)
+	if err != nil {
+		return identitymodel.Principal{}, err
+	}
+	roleKey = strings.TrimSpace(roleKey)
+	for _, role := range roles {
+		if role.Key != roleKey {
+			continue
+		}
+		definition, published := r.PublishedRoleDefinition(ctx, role.Key)
+		if !published {
+			return identitymodel.Principal{}, nil
+		}
+		return identitymodel.Principal{
+			UserID:                user.UserID,
+			Known:                 true,
+			Role:                  definition,
+			AuthorizationRevision: "test-authorization-" + role.Key,
+			ScopeRevision:         "test-scope-" + role.Key,
+		}, nil
+	}
+	return identitymodel.Principal{}, nil
+}
+
 func (r *faultExternalIdentityRepository) ListIdentityUsers(context.Context) ([]identitymodel.IdentityUser, error) {
 	if r.listUsersErr != nil {
 		return nil, r.listUsersErr

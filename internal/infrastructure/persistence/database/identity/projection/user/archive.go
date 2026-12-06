@@ -70,14 +70,21 @@ func (s *Store) ArchiveWithinDataScope(ctx context.Context, tenantID, userID str
 	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
 		return 0, false, err
 	}
-	for _, table := range []string{"_identity_credentials", "_identity_mfa_factors"} {
-		statement, args, err = query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), table, tenantID).Where(query.Equal("user_id", userID)).Build()
-		if err != nil {
-			return 0, false, err
-		}
-		if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
-			return 0, false, err
-		}
+	statement, args, err = query.NewTenantDeleteBuilder(s.backend.SQLRenderer(), "_identity_mfa_factors", tenantID).Where(query.Equal("user_id", userID)).Build()
+	if err != nil {
+		return 0, false, err
+	}
+	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
+		return 0, false, err
+	}
+	statement, args, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_tenant_memberships", tenantID).
+		Set("status", string(identitymodel.IdentityStatusDisabled)).Set("updated_at", now).
+		Where(query.Equal("user_id", userID)).Build()
+	if err != nil {
+		return 0, false, err
+	}
+	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
+		return 0, false, err
 	}
 	statement, args, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).Set("revoked_at", now).Set("updated_at", now).Where(query.And(query.Equal("user_id", userID), query.Equal("revoked_at", int64(0)))).Build()
 	if err != nil {

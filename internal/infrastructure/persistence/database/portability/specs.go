@@ -1,14 +1,19 @@
 package portability
 
 type datasetSpec struct {
-	name    string
-	table   string
-	columns []string
-	orderBy []string
-	tenant  string
+	name                 string
+	table                string
+	columns              []string
+	orderBy              []string
+	tenant               string
+	installationSubjects bool
 }
 
 var portableDatasetSpecs = []datasetSpec{
+	{
+		name: "subjects", table: "_identity_subjects", orderBy: []string{"subject_id"}, installationSubjects: true,
+		columns: []string{"subject_id", "login_name", "login_name_key", "status", "version", "created_at", "updated_at"},
+	},
 	{
 		name: "applications", table: "_identity_applications", tenant: "tenant_id", orderBy: []string{"application_key", "application_id"},
 		columns: []string{"application_id", "tenant_id", "application_key", "redirect_urls_json", "status", "created_at", "updated_at"},
@@ -36,6 +41,10 @@ var portableDatasetSpecs = []datasetSpec{
 	{
 		name: "users", table: "_identity_users", tenant: "tenant_id", orderBy: []string{"user_id"},
 		columns: []string{"user_id", "tenant_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at"},
+	},
+	{
+		name: "tenant_memberships", table: "_identity_tenant_memberships", tenant: "tenant_id", orderBy: []string{"subject_id", "user_id"},
+		columns: []string{"subject_id", "tenant_id", "user_id", "status", "created_at", "updated_at"},
 	},
 	{
 		name: "scim_users", table: "_identity_scim_users", tenant: "tenant_id", orderBy: []string{"user_id"},

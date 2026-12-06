@@ -122,7 +122,11 @@ func assertHandlerDeliveryCounts(t *testing.T, store *IdentityStore, users, assi
 		"_identity_credentials": credentials,
 	} {
 		var actual int
-		if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE tenant_id = 'tenant-primary'").Scan(&actual); err != nil {
+		statement := "SELECT COUNT(*) FROM " + table + " WHERE tenant_id = 'tenant-primary'"
+		if table == "_identity_credentials" {
+			statement = "SELECT COUNT(*) FROM _identity_credentials WHERE subject_id = 'employee-1'"
+		}
+		if err := store.DB().QueryRowContext(t.Context(), statement).Scan(&actual); err != nil {
 			t.Fatal(err)
 		}
 		if actual != expected {

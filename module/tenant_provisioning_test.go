@@ -227,7 +227,7 @@ func TestTenantIdentityBootstrapCanDisableInitialCredentialRotationOutsideProduc
 		t.Fatalf("credential=%#v", credential)
 	}
 	var mustChangePassword bool
-	if err := db.QueryRowContext(t.Context(), `SELECT must_change_password FROM _identity_credentials WHERE tenant_id=? AND user_id=?`, request.TenantID, request.InitialAdminUserID).Scan(&mustChangePassword); err != nil {
+	if err := db.QueryRowContext(t.Context(), `SELECT must_change_password FROM _identity_credentials WHERE subject_id=?`, request.InitialAdminUserID).Scan(&mustChangePassword); err != nil {
 		t.Fatal(err)
 	}
 	if mustChangePassword {
@@ -752,7 +752,12 @@ func assertTableAbsent(t *testing.T, db *sql.DB, table string) {
 func assertIdentityRowCount(t *testing.T, db *sql.DB, table, tenantID string, want int) {
 	t.Helper()
 	var count int
-	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM "`+table+`" WHERE "tenant_id" = ?`, tenantID).Scan(&count); err != nil {
+	statement := `SELECT COUNT(*) FROM "` + table + `" WHERE "tenant_id" = ?`
+	if table == "_identity_credentials" {
+		statement = `SELECT COUNT(*) FROM _identity_credentials AS credential WHERE EXISTS (` +
+			`SELECT 1 FROM _identity_tenant_memberships AS membership WHERE membership.tenant_id = ? AND membership.subject_id = credential.subject_id)`
+	}
+	if err := db.QueryRowContext(t.Context(), statement, tenantID).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	if count != want {

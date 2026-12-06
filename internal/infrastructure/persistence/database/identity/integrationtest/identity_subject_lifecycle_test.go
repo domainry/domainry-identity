@@ -58,7 +58,7 @@ func TestIdentitySubjectLifecycleContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	nowMillis := time.Now().UTC().UnixMilli()
-	if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO _identity_credentials (user_id, tenant_id, password_hash, password_updated_at, failed_login_count, must_change_password, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", "user", "tenant-primary", "hash", nowMillis, 0, false, nowMillis, nowMillis); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO _identity_credentials (subject_id, password_hash, password_updated_at, failed_login_count, must_change_password, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", "user", "hash", nowMillis, 0, false, nowMillis, nowMillis); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), "INSERT INTO _identity_mfa_factors (mfa_factor_id, tenant_id, user_id, factor_type, status, verified_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", "factor", "tenant-primary", "user", "totp", "active", nowMillis, nowMillis, nowMillis); err != nil {
@@ -232,8 +232,8 @@ func TestIdentitySubjectEraseRollsBackAtEveryOwnedFactStage(t *testing.T) {
 			}
 			for _, statement := range []string{
 				`INSERT INTO _identity_credentials
-					(user_id, tenant_id, password_hash, password_updated_at, failed_login_count, must_change_password, created_at, updated_at)
-					VALUES ('user','tenant-primary','hash',1,0,0,1,1)`,
+					(subject_id, password_hash, password_updated_at, failed_login_count, must_change_password, created_at, updated_at)
+					VALUES ('user','hash',1,0,0,1,1)`,
 				`INSERT INTO _identity_external_accounts
 					(external_account_id, tenant_id, user_id, provider, provider_subject, email, phone, display_name, avatar_url, metadata, linked_at, created_at, updated_at)
 					VALUES ('external','tenant-primary','user','oidc','subject','original@example.test','100','Original','','{}',1,1,1)`,
@@ -241,8 +241,8 @@ func TestIdentitySubjectEraseRollsBackAtEveryOwnedFactStage(t *testing.T) {
 					(mfa_factor_id, tenant_id, user_id, factor_type, status, verified_at, created_at, updated_at)
 					VALUES ('factor','tenant-primary','user','totp','active',1,1,1)`,
 				`INSERT INTO _identity_auth_refresh_tokens
-					(tenant_id, user_id, session_id, token_hash, expires_at, created_at, updated_at)
-					VALUES ('tenant-primary','user','session','hash',32503680000000,1,1)`,
+					(tenant_id, user_id, session_id, active_role, token_hash, expires_at, created_at, updated_at)
+					VALUES ('tenant-primary','user','session','engineer','hash',32503680000000,1,1)`,
 				`INSERT INTO _identity_scim_users
 					(tenant_id,user_id,external_id,user_name,user_name_key,department,version,created_at,updated_at,deleted_at)
 					VALUES ('tenant-primary','user','directory-user','user@example.test','user@example.test','Directory Engineering',1,1,1,0)`,
@@ -273,7 +273,11 @@ func TestIdentitySubjectEraseRollsBackAtEveryOwnedFactStage(t *testing.T) {
 				"_identity_auth_refresh_tokens", "_identity_user_role_assignments", "_identity_scim_users", "_identity_scim_group_members",
 			} {
 				var count int
-				if err := store.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table+" WHERE tenant_id='tenant-primary' AND user_id='user'").Scan(&count); err != nil || count != 1 {
+				statement := "SELECT COUNT(*) FROM " + table + " WHERE tenant_id='tenant-primary' AND user_id='user'"
+				if table == "_identity_credentials" {
+					statement = "SELECT COUNT(*) FROM _identity_credentials WHERE subject_id='user'"
+				}
+				if err := store.DB().QueryRowContext(t.Context(), statement).Scan(&count); err != nil || count != 1 {
 					t.Fatalf("table=%s count=%d err=%v", table, count, err)
 				}
 			}

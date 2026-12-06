@@ -46,6 +46,7 @@ type SQLIdentityStore struct {
 }
 
 var _ identityrepository.IdentityRepository = (*SQLIdentityStore)(nil)
+var _ identityrepository.IdentitySubjectMembershipRepository = (*SQLIdentityStore)(nil)
 
 // BindSubjectLifecyclePersistence enables the owner-side subject lifecycle
 // path only after the host has installed the shared Lifecycle tables.

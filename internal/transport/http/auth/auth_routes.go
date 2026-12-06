@@ -24,6 +24,7 @@ func (h *AuthHandler) RegisterRoutes(mux routeRegistrar) {
 	h.registerAuthAction(mux, "auth.guest", h.authGuest)
 	h.registerAuthAction(mux, "auth.refresh", h.authRefresh)
 	h.registerAuthAction(mux, "auth.logout", h.authLogout)
+	h.registerAuthAction(mux, "auth.session.tenant", h.authSessionTenant)
 	h.registerAuthAction(mux, "auth.sessions.revoke_others", h.authRevokeOtherSessions)
 	h.registerAuthAction(mux, "auth.change_password", h.authChangePassword)
 	h.registerAuthAction(mux, identitycontract.IdentityActionAuthResetPassword, h.authResetPassword)

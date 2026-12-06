@@ -230,6 +230,18 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 	if err = applicationCredentials.ConfigureGlobalApplicationServices(cfg.IdentityGlobalApplicationServiceCredentials, cfg.IdentityGlobalApplicationServicePolicies); err != nil {
 		return nil, fmt.Errorf("configure Identity global application service credentials: %w", err)
 	}
+	if core.ServiceCredentials != nil {
+		applicationCredentials.BindManagedCredentials(
+			func(ctx context.Context, authorization string, request identitysdk.ExchangeApplicationServiceTokenRequest) (remotesdkhttp.ApplicationCredentialDecision, error) {
+				decision, authorizeErr := core.ServiceCredentials.AuthorizeApplicationServiceRequest(ctx, authorization, request)
+				return remotesdkhttp.ApplicationCredentialDecision{
+					Authenticated: decision.Authenticated, ServicePolicyAllowed: decision.ServicePolicyAllowed,
+					CredentialID: decision.CredentialID, TenantID: decision.TenantID, ApplicationKey: decision.ApplicationKey,
+				}, authorizeErr
+			},
+			core.ServiceCredentials.Active,
+		)
+	}
 	authoringProjection, err := core.IdentityActions.ProjectAuthoringDomain(identitycontract.IdentityAuthoringDomain())
 	if err != nil {
 		return nil, fmt.Errorf("resolve Identity authoring Actions: %w", err)
@@ -365,7 +377,7 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		return nil, fmt.Errorf("assemble SCIM application service: %w", scimErr)
 	}
 	scimHandler, scimErr := scimhttp.NewHandler(scimhttp.Dependencies{
-		Service: scimService, BearerTokens: cfg.IdentitySCIMBearerTokens,
+		Service: scimService, AuthorizeBearer: core.ServiceCredentials.AuthorizeSCIMRequest,
 		WritesFrozen: core.Store.IdentityWritesFrozen, MaxBodyBytes: int64(cfg.HTTPPublicMaxJSONBodyBytes),
 		Audit: func(request *http.Request, event, summary string, metadata map[string]any) {
 			anonymousSecurityAudit(request, event, summary, metadata)
@@ -394,7 +406,8 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 	identityHandler := identityhttp.NewIdentityHandler(identityhttp.IdentityDependencies{
 		Users: core.Identity, Roles: core.Identity, Policies: core.Identity, Menus: core.Identity, Authorization: core.Identity,
 		EffectiveAccess: core.EffectiveAccess, AccessReviews: accessReviews, Governance: governance,
-		Localization: core.Metadata, UserSecurity: core.Auth, Audit: core.Audit, ProfileBindings: core.ProfileBindings,
+		Localization: core.Metadata, UserSecurity: core.Auth, Audit: core.Audit, ProfileBindings: core.ProfileBindings, ServiceCredentials: core.ServiceCredentials,
+		LoginPolicies: core.Auth, EnterpriseDomains: core.Auth,
 		Principal: httpSupport.principal, WriteJSON: httpSupport.writeJSON, WriteError: httpSupport.writeError,
 		WriteServiceError: httpSupport.writeServiceError, DecodeJSON: httpSupport.decodeJSON,
 		SecurityAudit: anonymousSecurityAudit, SecurityPrincipal: principalSecurityAudit,

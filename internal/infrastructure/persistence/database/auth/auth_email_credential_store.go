@@ -111,16 +111,23 @@ func (s AuthStore) CompleteEmailCredential(ctx context.Context, tenant, state, p
 	} else if err != nil {
 		return "", false, err
 	}
-	statement, args, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials", tenant).
-		SetExpression("updated_at", query.Column("updated_at")).Where(query.Equal("user_id", userID)).Build()
+	subjectID, membershipFound, err := s.activeCredentialSubjectID(ctx, tx, tenant, userID)
+	if err != nil {
+		return "", false, err
+	}
+	if !membershipFound {
+		return "", false, nil
+	}
+	statement, args, err = query.NewUpdateBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		SetExpression("updated_at", query.Column("updated_at")).Where(query.Equal("subject_id", subjectID)).Build()
 	if err != nil {
 		return "", false, err
 	}
 	if _, err = tx.ExecContext(ctx, statement, args...); err != nil {
 		return "", false, err
 	}
-	statement, args, err = query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_credentials", tenant).
-		Columns("password_hash", "last_login_at").Where(query.Equal("user_id", userID)).Build()
+	statement, args, err = query.NewSelectBuilder(s.store.SQLRenderer(), "_identity_credentials").
+		Columns("password_hash", "last_login_at").Where(query.Equal("subject_id", subjectID)).Build()
 	if err != nil {
 		return "", false, err
 	}

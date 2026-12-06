@@ -34,7 +34,7 @@ func TestSQLArchivePreservesHistoryRevokesAccessAndCannotBeReactivated(t *testin
 	// Raw SQL below is fixture/fault-injection evidence, never production DML.
 	for _, statement := range []string{
 		`INSERT INTO _identity_profile_bindings (tenant_id,binding_key,object_key,profile_id,identity_user_id,status,version,created_at,updated_at) VALUES ('tenant-primary','member','member_profile','history-1','departed','active',1,1,1)`,
-		`INSERT INTO _identity_auth_refresh_tokens (tenant_id,user_id,session_id,token_hash,expires_at,created_at,updated_at) VALUES ('tenant-primary','departed','session','hash',32503680000000,1,1)`,
+		`INSERT INTO _identity_auth_refresh_tokens (tenant_id,user_id,session_id,active_role,token_hash,expires_at,created_at,updated_at) VALUES ('tenant-primary','departed','session','engineer','hash',32503680000000,1,1)`,
 		`CREATE TRIGGER fail_archive_session BEFORE UPDATE ON _identity_auth_refresh_tokens BEGIN SELECT RAISE(ABORT,'injected archive failure'); END`,
 	} {
 		if _, err := db.DB().ExecContext(t.Context(), statement); err != nil {

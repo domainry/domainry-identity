@@ -182,15 +182,18 @@ func TestLogoutSessionRejectsAnotherApplicationBeforeRevocation(t *testing.T) {
 func validRefreshFixture() (*AuthDomainService, *faultExternalIdentityRepository, *faultExternalAuthRepository) {
 	auth, identityRepository, authRepository := newFaultAuthDomainService()
 	identityRepository.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user", "user@example.com")}
+	identityRepository.roleAssignments = []identitymodel.IdentityUserRoleAssignment{{UserID: "user", RoleID: "role-sales"}}
 	authRepository.refreshTokens = []identitymodel.AuthRefreshToken{validRefreshRecord("refresh-token", "user")}
 	return auth, identityRepository, authRepository
 }
 
 func validRefreshRecord(rawToken string, userID string) identitymodel.AuthRefreshToken {
 	return identitymodel.AuthRefreshToken{
-		UserID:    userID,
-		SessionID: "session",
-		TokenHash: hashRefreshToken(rawToken),
-		ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339),
+		UserID:     userID,
+		SessionID:  "session",
+		Audience:   "domainry-runtime",
+		ActiveRole: "sales",
+		TokenHash:  hashRefreshToken(rawToken),
+		ExpiresAt:  time.Now().Add(time.Hour).Format(time.RFC3339),
 	}
 }

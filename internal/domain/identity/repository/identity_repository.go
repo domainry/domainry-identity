@@ -37,6 +37,19 @@ type IdentityUserLookupRepository interface {
 	GetIdentityUser(context.Context, string, string) (identitymodel.IdentityUser, bool, error)
 }
 
+// IdentitySubjectMembershipRepository is installation-scoped. Subject lookup
+// is used only after credential/provider verification or by trusted bootstrap
+// flows; ordinary Tenant requests continue to resolve the Tenant-local user
+// projection through their authenticated session.
+type IdentitySubjectMembershipRepository interface {
+	CreateIdentitySubject(context.Context, identitymodel.IdentitySubject) error
+	GetIdentitySubject(context.Context, string) (identitymodel.IdentitySubject, bool, error)
+	FindIdentitySubjectByLogin(context.Context, string) (identitymodel.IdentitySubject, bool, error)
+	CreateIdentityTenantMembership(context.Context, identitymodel.IdentityTenantMembership) error
+	GetActiveIdentityTenantMembership(context.Context, string, string) (identitymodel.IdentityTenantMembership, bool, error)
+	ListActiveIdentityTenantMemberships(context.Context, string) ([]identitymodel.IdentityTenantMembership, error)
+}
+
 // IdentityWorkflowWorkloadRepository is the dedicated non-human execution
 // identity store. It never writes ordinary users, credentials, external
 // accounts, sessions, or user-role assignments.

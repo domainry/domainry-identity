@@ -26,6 +26,9 @@ type IdentityHandler struct {
 	accessReviews       IdentityAccessReviews
 	governance          *identityapplication.IdentityGovernanceApplicationService
 	profileBindings     *identityapplication.IdentityProfileBindingApplicationService
+	serviceCredentials  *identityapplication.IdentityServiceCredentialApplicationService
+	loginPolicies       IdentityLoginPolicies
+	enterpriseDomains   IdentityEnterpriseDomains
 	localization        *metadataapplication.MetadataApplicationService
 	userSecurity        IdentityUserSecurity
 	audit               *auditapplication.AuditApplicationService
@@ -55,6 +58,17 @@ type IdentityUserSecurity interface {
 	RevokeMFAFactorGoverned(context.Context, identitymodel.Principal, string, string) error
 }
 
+type IdentityLoginPolicies interface {
+	TenantLoginPolicy(context.Context, string) (authmodel.AuthTenantLoginPolicy, error)
+	PublishTenantLoginPolicy(context.Context, identitymodel.Principal, authmodel.AuthTenantLoginPolicyUpdate) (authmodel.AuthTenantLoginPolicy, error)
+}
+
+type IdentityEnterpriseDomains interface {
+	ListEnterpriseDomains(context.Context, identitymodel.Principal) ([]authmodel.AuthEnterpriseDomain, error)
+	CreateEnterpriseDomain(context.Context, identitymodel.Principal, authmodel.AuthEnterpriseDomainCreate) (authmodel.AuthEnterpriseDomain, error)
+	VerifyEnterpriseDomain(context.Context, identitymodel.Principal, string) (authmodel.AuthEnterpriseDomain, error)
+}
+
 type IdentityUserSecurityBatch interface {
 	UserProjectionSecurityProfiles(context.Context, string, []string) (map[string]authdomain.UserSecurityProfile, error)
 }
@@ -69,6 +83,9 @@ type IdentityDependencies struct {
 	AccessReviews       IdentityAccessReviews
 	Governance          *identityapplication.IdentityGovernanceApplicationService
 	ProfileBindings     *identityapplication.IdentityProfileBindingApplicationService
+	ServiceCredentials  *identityapplication.IdentityServiceCredentialApplicationService
+	LoginPolicies       IdentityLoginPolicies
+	EnterpriseDomains   IdentityEnterpriseDomains
 	Localization        *metadataapplication.MetadataApplicationService
 	UserSecurity        IdentityUserSecurity
 	Audit               *auditapplication.AuditApplicationService
@@ -101,7 +118,7 @@ func NewIdentityHandler(deps IdentityDependencies) *IdentityHandler {
 	}
 	return &IdentityHandler{
 		users: deps.Users, roles: deps.Roles, policies: deps.Policies, menus: deps.Menus,
-		authorization: deps.Authorization, effectiveAccess: deps.EffectiveAccess, accessReviews: deps.AccessReviews, governance: deps.Governance, profileBindings: deps.ProfileBindings, localization: deps.Localization,
+		authorization: deps.Authorization, effectiveAccess: deps.EffectiveAccess, accessReviews: deps.AccessReviews, governance: deps.Governance, profileBindings: deps.ProfileBindings, serviceCredentials: deps.ServiceCredentials, loginPolicies: deps.LoginPolicies, enterpriseDomains: deps.EnterpriseDomains, localization: deps.Localization,
 		userSecurity: deps.UserSecurity, audit: deps.Audit, principal: deps.Principal,
 		writeJSON: deps.WriteJSON, writeError: deps.WriteError, writeServiceError: deps.WriteServiceError,
 		decodeJSON: deps.DecodeJSON, securityAudit: deps.SecurityAudit, securityPrincipal: deps.SecurityPrincipal,

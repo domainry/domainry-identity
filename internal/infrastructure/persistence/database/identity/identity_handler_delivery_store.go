@@ -59,6 +59,9 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 		if err := s.userStore().CreateWithExecutor(ctx, executor, mutation.TenantID, mutation.User); err != nil {
 			return identitymodel.IdentityHandlerDeliveryReceipt{}, normalizeHandlerDeliveryWriteError(err)
 		}
+		if err := s.ensureIdentitySubjectMembershipForUser(ctx, executor, mutation.TenantID, mutation.User); err != nil {
+			return identitymodel.IdentityHandlerDeliveryReceipt{}, normalizeHandlerDeliveryWriteError(err)
+		}
 	case identitymodel.IdentityHandlerUserUpdate, identitymodel.IdentityHandlerUserDisable:
 		updates := append([]identitymodel.IdentityUser{mutation.User}, mutation.RelatedUserUpdates...)
 		updated, err := s.userStore().UpdateManyWithExecutorCAS(ctx, executor, mutation.TenantID, updates, mutation.DataScope)
@@ -67,6 +70,11 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 		}
 		if !updated {
 			return identitymodel.IdentityHandlerDeliveryReceipt{}, handlerDeliveryStoreError(apperror.KindConflict, "backend.identity.user_version_conflict")
+		}
+		for _, user := range updates {
+			if err := s.ensureIdentitySubjectMembershipForUser(ctx, executor, mutation.TenantID, user); err != nil {
+				return identitymodel.IdentityHandlerDeliveryReceipt{}, normalizeHandlerDeliveryWriteError(err)
+			}
 		}
 	default:
 		return identitymodel.IdentityHandlerDeliveryReceipt{}, handlerDeliveryStoreError(apperror.KindBadRequest, "backend.identity.handler_delivery_operation_invalid")
@@ -80,8 +88,8 @@ func (s *SQLIdentityStore) ExecuteIdentityHandlerDelivery(ctx context.Context, m
 		if passwordUpdatedAt == "" {
 			passwordUpdatedAt = now
 		}
-		statement, arguments, err := query.NewTenantInsertBuilder(s.sqlRenderer(), "_identity_credentials", mutation.TenantID).
-			Columns("user_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
+		statement, arguments, err := query.NewInsertBuilder(s.sqlRenderer(), "_identity_credentials").
+			Columns("subject_id", "password_hash", "password_updated_at", "failed_login_count", "locked_until", "last_login_at", "must_change_password", "created_at", "updated_at").
 			Values(mutation.Credential.UserID, mutation.Credential.PasswordHash, timeMillis(passwordUpdatedAt), 0, int64(0), int64(0), true, timeMillis(now), timeMillis(now)).Build()
 		if err != nil {
 			return identitymodel.IdentityHandlerDeliveryReceipt{}, fmt.Errorf("build handler delivery credential insert: %w", err)

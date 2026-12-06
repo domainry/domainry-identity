@@ -26,10 +26,11 @@ import (
 // Identity construction or infrastructure adapter binding.
 type AuthApplicationService struct {
 	*authdomain.AuthDomainService
-	repository authrepository.AuthRepository
-	mutations  authrepository.AuthMutationRepository
-	pepper     []byte
-	audit      AuthMutationAuditAppender
+	repository               authrepository.AuthRepository
+	mutations                authrepository.AuthMutationRepository
+	pepper                   []byte
+	audit                    AuthMutationAuditAppender
+	enterpriseDomainResolver AuthEnterpriseDomainTXTResolver
 }
 
 type AuthMutationAuditAppender func(context.Context, string, string, string, identitymodel.Principal, string, map[string]any, map[string]any, map[string]any)

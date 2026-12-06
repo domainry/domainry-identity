@@ -157,6 +157,95 @@ func TestRefreshTokenRotationIsAtomicUnderConcurrency(t *testing.T) {
 	}
 }
 
+func TestCrossTenantRefreshRotationRollsBackSourceRevocationWhenTargetInsertFails(t *testing.T) {
+	store := openStoreForGeneratedListTest(t)
+	defer store.Close()
+	if err := store.EnsureIdentitySchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := identitypersistence.NewSQLIdentityStore(t.Context(), store.DB(), store.PersistenceEngine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := NewAuthStore(identity)
+	now := time.Now().UTC()
+	source := identitymodel.AuthRefreshToken{UserID: "source-user", SessionID: "source-session", TokenHash: "source-hash", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
+	conflict := identitymodel.AuthRefreshToken{UserID: "target-user", SessionID: "existing-session", TokenHash: "target-conflict", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
+	if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-source", source); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-target", conflict); err != nil {
+		t.Fatal(err)
+	}
+	replacement := identitymodel.AuthRefreshToken{UserID: "target-user", SessionID: "target-session", TokenHash: conflict.TokenHash, ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
+	if rotated, err := repository.RotateAuthRefreshTokenAcrossTenants(t.Context(), "tenant-source", "tenant-target", source.TokenHash, now.Format(time.RFC3339), replacement); err == nil || rotated {
+		t.Fatalf("conflicting target insert rotated=%v err=%v", rotated, err)
+	}
+	loaded, found, err := repository.GetAuthRefreshTokenByHash(t.Context(), "tenant-source", source.TokenHash)
+	if err != nil || !found || loaded.RevokedAt != "" {
+		t.Fatalf("source token was not rolled back: token=%#v found=%v err=%v", loaded, found, err)
+	}
+	replacement.TokenHash = "target-replacement"
+	rotated, err := repository.RotateAuthRefreshTokenAcrossTenants(t.Context(), "tenant-source", "tenant-target", source.TokenHash, now.Format(time.RFC3339), replacement)
+	if err != nil || !rotated {
+		t.Fatalf("cross-Tenant rotation rotated=%v err=%v", rotated, err)
+	}
+	loaded, found, err = repository.GetAuthRefreshTokenByHash(t.Context(), "tenant-source", source.TokenHash)
+	if err != nil || !found || loaded.RevokedAt == "" || loaded.ReplacedByHash != replacement.TokenHash {
+		t.Fatalf("source token was not revoked: token=%#v found=%v err=%v", loaded, found, err)
+	}
+	loaded, found, err = repository.GetAuthRefreshTokenByHash(t.Context(), "tenant-target", replacement.TokenHash)
+	if err != nil || !found || loaded.UserID != replacement.UserID || loaded.SessionID != replacement.SessionID {
+		t.Fatalf("target token missing: token=%#v found=%v err=%v", loaded, found, err)
+	}
+}
+
+func TestTenantSelectionConsumeAndFirstSessionCreationAreAtomic(t *testing.T) {
+	store := openStoreForGeneratedListTest(t)
+	defer store.Close()
+	if err := store.EnsureIdentitySchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := identitypersistence.NewSQLIdentityStore(t.Context(), store.DB(), store.PersistenceEngine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := NewAuthStore(identity)
+	now := time.Now().UTC()
+	selection := authmodel.AuthTenantSelectionCredential{
+		TokenHash: "selection-hash", SubjectID: "subject", ApplicationKey: "orders-runtime",
+		AuthenticationTime: now.Unix(), AuthenticationMethods: []string{"pwd"}, AssuranceLevel: "urn:domainry:acr:1",
+		ExpiresAt: now.Add(10 * time.Minute).Format(time.RFC3339), CreatedAt: now.Format(time.RFC3339),
+	}
+	if err := repository.CreateAuthTenantSelectionCredential(t.Context(), selection); err != nil {
+		t.Fatal(err)
+	}
+	conflict := identitymodel.AuthRefreshToken{UserID: "target-user", SessionID: "existing", TokenHash: "target-conflict", ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
+	if err := repository.CreateAuthRefreshToken(t.Context(), "tenant-target", conflict); err != nil {
+		t.Fatal(err)
+	}
+	replacement := identitymodel.AuthRefreshToken{UserID: "target-user", SessionID: "selected", TokenHash: conflict.TokenHash, ExpiresAt: now.Add(time.Hour).Format(time.RFC3339)}
+	if consumed, err := repository.ConsumeAuthTenantSelectionCredentialAndCreateRefreshToken(t.Context(), selection.TokenHash, selection.ApplicationKey, now.Format(time.RFC3339), "tenant-target", replacement); err == nil || consumed {
+		t.Fatalf("conflicting first session consumed=%v err=%v", consumed, err)
+	}
+	loaded, found, err := repository.GetAuthTenantSelectionCredential(t.Context(), selection.TokenHash, selection.ApplicationKey)
+	if err != nil || !found || loaded.ConsumedAt != "" {
+		t.Fatalf("failed first-session insert consumed selection: selection=%#v found=%v err=%v", loaded, found, err)
+	}
+	replacement.TokenHash = "selected-refresh"
+	consumed, err := repository.ConsumeAuthTenantSelectionCredentialAndCreateRefreshToken(t.Context(), selection.TokenHash, selection.ApplicationKey, now.Format(time.RFC3339), "tenant-target", replacement)
+	if err != nil || !consumed {
+		t.Fatalf("consume selection consumed=%v err=%v", consumed, err)
+	}
+	if consumed, err := repository.ConsumeAuthTenantSelectionCredentialAndCreateRefreshToken(t.Context(), selection.TokenHash, selection.ApplicationKey, now.Add(time.Second).Format(time.RFC3339), "tenant-target", replacement); err != nil || consumed {
+		t.Fatalf("selection replay consumed=%v err=%v", consumed, err)
+	}
+	loaded, found, err = repository.GetAuthTenantSelectionCredential(t.Context(), selection.TokenHash, selection.ApplicationKey)
+	if err != nil || !found || loaded.ConsumedAt == "" {
+		t.Fatalf("selection consume was not persisted: selection=%#v found=%v err=%v", loaded, found, err)
+	}
+}
+
 func TestLoginFailureCounterIsAtomicUnderConcurrency(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
@@ -169,6 +258,7 @@ func TestLoginFailureCounterIsAtomicUnderConcurrency(t *testing.T) {
 	}
 	repository := NewAuthStore(identity)
 	credential := identitymodel.IdentityCredential{UserID: "login-user", PasswordHash: "hash", PasswordUpdatedAt: "2026-08-17T00:00:00Z"}
+	ensureAuthTestSubject(t, repository, "tenant-primary", credential.UserID)
 	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-primary", credential); err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +316,7 @@ func TestAuthStoreContractAndCancellation(t *testing.T) {
 	}
 	repository := NewAuthStore(identity)
 	credential := identitymodel.IdentityCredential{UserID: "auth-user", PasswordHash: "hash", PasswordUpdatedAt: "2026-07-12T00:00:00Z"}
+	ensureAuthTestSubject(t, repository, "tenant-primary", credential.UserID)
 	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-primary", credential); err != nil {
 		t.Fatalf("upsert credential: %v", err)
 	}
@@ -263,6 +354,37 @@ func TestAuthStoreReadyRejectsZeroValue(t *testing.T) {
 	}
 }
 
+func TestIdentityCredentialBelongsToInstallationSubjectAcrossTenants(t *testing.T) {
+	store := openStoreForGeneratedListTest(t)
+	defer store.Close()
+	if err := store.EnsureIdentitySchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	identities, err := identitypersistence.NewSQLIdentityStore(t.Context(), store.DB(), store.PersistenceEngine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repository := NewAuthStore(identities)
+	const subjectID = "shared-subject"
+	ensureAuthTestSubject(t, repository, "tenant-a", subjectID)
+	ensureAuthTestSubject(t, repository, "tenant-b", subjectID)
+	credential := identitymodel.IdentityCredential{UserID: subjectID, PasswordHash: "shared-hash", FailedLoginCount: 2, PasswordUpdatedAt: "2026-12-01T00:00:00Z"}
+	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-a", credential); err != nil {
+		t.Fatal(err)
+	}
+	loaded, found, err := repository.GetIdentityCredential(t.Context(), "tenant-b", subjectID)
+	if err != nil || !found || loaded.PasswordHash != credential.PasswordHash || loaded.FailedLoginCount != credential.FailedLoginCount {
+		t.Fatalf("tenant B credential=%#v found=%v err=%v", loaded, found, err)
+	}
+	if err := repository.RecordIdentityLoginFailure(t.Context(), "tenant-b", subjectID, 3, "2026-12-01T01:00:00Z", "2026-12-01T00:30:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	loaded, found, err = repository.GetIdentityCredential(t.Context(), "tenant-a", subjectID)
+	if err != nil || !found || loaded.FailedLoginCount != 3 || loaded.LockedUntil != "2026-12-01T01:00:00Z" {
+		t.Fatalf("tenant A credential after tenant B failure=%#v found=%v err=%v", loaded, found, err)
+	}
+}
+
 func TestAuthStoreTenantIsolationContract(t *testing.T) {
 	store := openStoreForGeneratedListTest(t)
 	defer store.Close()
@@ -288,6 +410,8 @@ func TestAuthStoreTenantIsolationContract(t *testing.T) {
 
 	credentialA := identitymodel.IdentityCredential{UserID: "auth-user-a", PasswordHash: "hash-a", PasswordUpdatedAt: "2026-07-19T00:00:00Z"}
 	credentialB := identitymodel.IdentityCredential{UserID: "auth-user-b", PasswordHash: "hash-b", PasswordUpdatedAt: "2026-07-19T00:00:00Z"}
+	ensureAuthTestSubject(t, repository, "tenant-a", credentialA.UserID)
+	ensureAuthTestSubject(t, repository, "tenant-b", credentialB.UserID)
 	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-a", credentialA); err != nil {
 		t.Fatalf("upsert tenant A credential: %v", err)
 	}

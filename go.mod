@@ -10,7 +10,7 @@ require (
 	github.com/domainry/domainry-audit-sdk v0.1.25
 	github.com/domainry/domainry-data-exchange-sdk v0.3.24
 	github.com/domainry/domainry-foundation v0.2.40
-	github.com/domainry/domainry-identity-sdk v0.1.52
+	github.com/domainry/domainry-identity-sdk v0.1.53
 	github.com/domainry/domainry-metadata v0.1.45
 	github.com/domainry/domainry-metadata-sdk v0.1.22
 	github.com/domainry/domainry-monitoring-sdk v0.2.10
@@ -23,6 +23,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.45.0
 	go.uber.org/zap v1.27.1
 	golang.org/x/crypto v0.55.0
+	golang.org/x/net v0.58.0
 	golang.org/x/oauth2 v0.36.0
 	modernc.org/sqlite v1.57.0
 )
@@ -59,7 +60,6 @@ require (
 	go.opentelemetry.io/otel/metric v1.45.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	golang.org/x/net v0.58.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260803160001-6ac0973c030d // indirect

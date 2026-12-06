@@ -31,3 +31,7 @@ type AuthAuthorization interface {
 	ResolveEffectivePermissions(context.Context, string) ([]string, error)
 	ResolvePrincipal(context.Context, string) (identitymodel.Principal, error)
 }
+
+type AuthRoleAuthorization interface {
+	ResolvePrincipalForRole(context.Context, string, string) (identitymodel.Principal, error)
+}

@@ -52,7 +52,7 @@ func (s *AuthDomainService) RefreshForApplication(ctx context.Context, tenantID,
 	if !ok || user.Status != identitymodel.IdentityStatusActive {
 		return authmodel.AuthSession{}, forbidden("auth.user_disabled")
 	}
-	result, replacement, err := s.prepareSessionForAudienceWithIDAndAuthentication(ctx, tenantID, user, session.SessionID, session.Audience, authmodel.AuthenticationContext{
+	result, replacement, err := s.prepareSessionForAudienceWithIDRoleAndAuthentication(ctx, tenantID, user, session.SessionID, session.Audience, session.ActiveRole, authmodel.AuthenticationContext{
 		AuthenticationTime: session.AuthenticationTime, Methods: session.AuthenticationMethods, AssuranceLevel: session.AssuranceLevel,
 	})
 	if err != nil {

@@ -63,6 +63,7 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 	}
 	for key, binding := range map[string]string{
 		"auth.session.get":                        "GET /auth/session",
+		"auth.session.tenant":                     "POST /auth/session/tenant",
 		"auth.authorize":                          "GET /auth/authorize",
 		"auth.code.exchange":                      "POST /auth/code/exchange",
 		"auth.code.remote_exchange":               "POST /identity/auth/code/exchange",

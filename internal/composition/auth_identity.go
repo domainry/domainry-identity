@@ -92,6 +92,14 @@ func (a tenantAuthIdentity) ResolvePrincipal(ctx context.Context, userID string)
 	return scoped.ResolvePrincipal(ctx, userID)
 }
 
+func (a tenantAuthIdentity) ResolvePrincipalForRole(ctx context.Context, userID, roleKey string) (identitymodel.Principal, error) {
+	scoped, err := a.scoped(ctx)
+	if err != nil {
+		return identitymodel.Principal{}, err
+	}
+	return scoped.ResolvePrincipalForRole(ctx, userID, roleKey)
+}
+
 func (a tenantAuthIdentity) ReconcileSystemManagedBusinessRoles(ctx context.Context, userID string) error {
 	scoped, err := a.scoped(ctx)
 	if err != nil {
@@ -109,3 +117,4 @@ func (a tenantAuthIdentity) UpdateUserLocale(ctx context.Context, tenantID, user
 }
 
 var _ authcontract.AuthSystemManagedRoleReconciler = tenantAuthIdentity{}
+var _ authcontract.AuthRoleAuthorization = tenantAuthIdentity{}

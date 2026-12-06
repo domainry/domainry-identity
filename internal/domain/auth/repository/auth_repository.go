@@ -49,6 +49,32 @@ type AuthRefreshRotationRepository interface {
 	RotateAuthRefreshToken(context.Context, string, string, string, identitymodel.AuthRefreshToken) (bool, error)
 }
 
+// AuthCrossTenantRefreshRotationRepository replaces a logical session across
+// Tenant boundaries in one owner transaction. The old Tenant session must be
+// revoked before the replacement in the target Tenant becomes visible.
+type AuthCrossTenantRefreshRotationRepository interface {
+	RotateAuthRefreshTokenAcrossTenants(context.Context, string, string, string, string, identitymodel.AuthRefreshToken) (bool, error)
+}
+
+// AuthTenantMembershipRepository is the installation-subject boundary used
+// by authentication session mutation. Auth must resolve the current Tenant
+// user back to one installation subject before it can admit a target Tenant.
+type AuthTenantMembershipRepository interface {
+	ActiveIdentitySubjectForUser(context.Context, string, string) (string, bool, error)
+	GetActiveIdentityTenantMembership(context.Context, string, string) (identitymodel.IdentityTenantMembership, bool, error)
+	ListActiveIdentityTenantMemberships(context.Context, string) ([]identitymodel.IdentityTenantMembership, error)
+}
+
+// AuthTenantSelectionRepository owns the short-lived installation-scoped
+// credential between completed authentication and the first Tenant session.
+// Final consume and refresh-token creation are one transaction so concurrent
+// selections can never create two first sessions.
+type AuthTenantSelectionRepository interface {
+	CreateAuthTenantSelectionCredential(context.Context, authmodel.AuthTenantSelectionCredential) error
+	GetAuthTenantSelectionCredential(context.Context, string, string) (authmodel.AuthTenantSelectionCredential, bool, error)
+	ConsumeAuthTenantSelectionCredentialAndCreateRefreshToken(context.Context, string, string, string, string, identitymodel.AuthRefreshToken) (bool, error)
+}
+
 // AuthLoginAttemptRepository owns the atomic failed-login counter update. The
 // password verifier must not implement lockout as a read-modify-upsert because
 // concurrent failures could overwrite one another and avoid the lock threshold.
@@ -58,6 +84,20 @@ type AuthLoginAttemptRepository interface {
 
 type AuthProviderCredentialRepository interface {
 	ListAuthProviderCredentials(context.Context, string) ([]authmodel.AuthProviderCredential, error)
+}
+
+type AuthTenantLoginPolicyRepository interface {
+	GetAuthTenantLoginPolicy(context.Context, string) (authmodel.AuthTenantLoginPolicy, bool, error)
+	PublishAuthTenantLoginPolicy(context.Context, authmodel.AuthTenantLoginPolicy, int64) (bool, error)
+}
+
+type AuthEnterpriseDomainRepository interface {
+	ListAuthEnterpriseDomains(context.Context, string) ([]authmodel.AuthEnterpriseDomain, error)
+	GetAuthEnterpriseDomain(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error)
+	GetAuthEnterpriseDomainByName(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error)
+	UpsertAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain) error
+	TenantEnterpriseDomainPolicyConfigured(context.Context, string) (bool, error)
+	TenantDomainVerified(context.Context, string, string, time.Time) (bool, error)
 }
 
 // AuthLoginTransactionRepository persists secret-bearing, one-time external

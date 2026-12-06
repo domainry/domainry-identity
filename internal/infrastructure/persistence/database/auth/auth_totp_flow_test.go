@@ -59,6 +59,9 @@ func authenticatorCode(t *testing.T, secret string, step int64) string {
 func TestTOTPFlowPreservesPINPolicyAndAuthenticatesWithoutPhone(t *testing.T) {
 	repository := newTOTPRepository(t)
 	user := identitymodel.IdentityUser{UserID: "totp-user", Email: "totp@example.test", Status: identitymodel.IdentityStatusActive}
+	if err := repository.store.UpsertIdentityUser(t.Context(), "tenant-primary", user); err != nil {
+		t.Fatal(err)
+	}
 	const password = "VerifiedPassword@2026"
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
 	if err != nil {
@@ -98,12 +101,22 @@ func TestTOTPFlowPreservesPINPolicyAndAuthenticatesWithoutPhone(t *testing.T) {
 	if err != nil || outcome.Status != authmodel.AuthenticationStatusAuthenticated {
 		t.Fatalf("binding changed login policy: %v", err)
 	}
-	flows.RequireTOTPLoginMFAWhenEnrolled(true)
+	policyTime := time.Now().UTC().Format(time.RFC3339Nano)
+	if changed, err := repository.PublishAuthTenantLoginPolicy(t.Context(), authmodel.AuthTenantLoginPolicy{
+		TenantID: "tenant-primary", LocalPasswordEnabled: true, RequireMFAWhenEnrolled: true,
+		UpdatedBy: "admin", CreatedAt: policyTime, UpdatedAt: policyTime,
+	}, 0); err != nil || !changed {
+		t.Fatalf("publish tenant login policy: changed=%t err=%v", changed, err)
+	}
 	outcome, err = flows.LoginWithPasswordOutcome(t.Context(), "tenant-primary", user.Email, password, "domainry-admin")
 	if err != nil || outcome.Challenge == nil || outcome.Challenge.Provider != authmodel.TOTPProvider || outcome.Challenge.Purpose != authmodel.AuthChallengePurposeLoginMFA || outcome.Session != nil {
-		t.Fatalf("installation TOTP login policy did not challenge: %+v %v", outcome, err)
+		t.Fatalf("tenant TOTP login policy did not challenge: %+v %v", outcome, err)
 	}
-	flows.RequireTOTPLoginMFAWhenEnrolled(false)
+	if changed, err := repository.PublishAuthTenantLoginPolicy(t.Context(), authmodel.AuthTenantLoginPolicy{
+		TenantID: "tenant-primary", LocalPasswordEnabled: true, UpdatedBy: "admin", CreatedAt: policyTime, UpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}, 1); err != nil || !changed {
+		t.Fatalf("update tenant login policy: changed=%t err=%v", changed, err)
+	}
 	if err := repository.UpsertIdentityMFAFactor(t.Context(), "tenant-primary", identitymodel.IdentityMFAFactor{MFAFactorID: "existing-pin", UserID: user.UserID, Type: "otp", Provider: "sms", Status: "active", VerifiedAt: time.Now().UTC().Format(time.RFC3339)}); err != nil {
 		t.Fatal(err)
 	}

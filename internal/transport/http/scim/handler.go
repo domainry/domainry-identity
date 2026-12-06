@@ -21,34 +21,33 @@ type routeRegistrar interface {
 }
 
 type Dependencies struct {
-	Service      *scimapplication.Service
-	BearerTokens map[string]string
-	WritesFrozen func(context.Context, string) (bool, error)
-	MaxBodyBytes int64
-	Audit        func(*http.Request, string, string, map[string]any)
+	Service         *scimapplication.Service
+	AuthorizeBearer func(context.Context, string) (string, bool, error)
+	WritesFrozen    func(context.Context, string) (bool, error)
+	MaxBodyBytes    int64
+	Audit           func(*http.Request, string, string, map[string]any)
 }
 
 type Handler struct {
-	service      *scimapplication.Service
-	credentials  *credentialRegistry
-	writesFrozen func(context.Context, string) (bool, error)
-	maxBodyBytes int64
-	audit        func(*http.Request, string, string, map[string]any)
+	service         *scimapplication.Service
+	authorizeBearer func(context.Context, string) (string, bool, error)
+	writesFrozen    func(context.Context, string) (bool, error)
+	maxBodyBytes    int64
+	audit           func(*http.Request, string, string, map[string]any)
 }
 
 func NewHandler(dependencies Dependencies) (*Handler, error) {
 	if dependencies.Service == nil {
 		return nil, fmt.Errorf("SCIM service is required")
 	}
-	credentials, err := newCredentialRegistry(dependencies.BearerTokens)
-	if err != nil {
-		return nil, err
+	if dependencies.AuthorizeBearer == nil {
+		return nil, fmt.Errorf("SCIM managed credential authorizer is required")
 	}
 	maxBodyBytes := dependencies.MaxBodyBytes
 	if maxBodyBytes <= 0 {
 		maxBodyBytes = 2 << 20
 	}
-	return &Handler{service: dependencies.Service, credentials: credentials, writesFrozen: dependencies.WritesFrozen, maxBodyBytes: maxBodyBytes, audit: dependencies.Audit}, nil
+	return &Handler{service: dependencies.Service, authorizeBearer: dependencies.AuthorizeBearer, writesFrozen: dependencies.WritesFrozen, maxBodyBytes: maxBodyBytes, audit: dependencies.Audit}, nil
 }
 
 func (h *Handler) RegisterRoutes(registrar routeRegistrar) {
@@ -73,7 +72,11 @@ func (h *Handler) RegisterRoutes(registrar routeRegistrar) {
 
 func (h *Handler) authenticated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, request *http.Request) {
-		tenantID, ok := h.credentials.authorize(request.Header.Get("Authorization"))
+		tenantID, ok, err := h.authorizeBearer(request.Context(), request.Header.Get("Authorization"))
+		if err != nil {
+			h.writeError(w, http.StatusServiceUnavailable, "", "SCIM credential validation is temporarily unavailable")
+			return
+		}
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="SCIM"`)
 			h.writeError(w, http.StatusUnauthorized, "", "A valid SCIM bearer token is required")

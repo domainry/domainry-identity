@@ -3,6 +3,7 @@ package composition
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 
@@ -74,6 +75,7 @@ type Core struct {
 	IdentityActions       *identityapplication.IdentityActionRegistry
 	PermissionCatalog     *identityapplication.IdentityPermissionCatalogApplicationService
 	ProfileBindings       *identityapplication.IdentityProfileBindingApplicationService
+	ServiceCredentials    *identityapplication.IdentityServiceCredentialApplicationService
 	HandlerDelivery       *identityapplication.IdentityHandlerDeliveryApplicationService
 	OrganizationUnits     *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
 	Binding               identitysdk.Binding
@@ -202,6 +204,7 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	identityApp := identityapplication.NewIdentityApplicationServiceWithPermissionSource(identityStore, permissionCatalog, identityActions)
 	identityApp.ReplaceRoleDefinitions(manifest.Roles)
 	identityApp.ReplaceAuthorizationPolicies(manifest.PermissionSets, manifest.PermissionSetGroups, manifest.Guardrails)
+	serviceCredentials := identityapplication.NewIdentityServiceCredentialApplicationService(identityStore, identityApp)
 	globalRoleCatalog, err := identityapplication.NewIdentityGlobalRoleCatalogApplicationService(identityStore, identityApp, tenantID)
 	if err != nil {
 		return fail(fmt.Errorf("assemble Identity global role catalog: %w", err))
@@ -224,6 +227,7 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		},
 	)
 	authApp.ConfigureInitialCredentialRotation(cfg.AuthInitialCredentialRotationRequired)
+	authApp.ConfigureEnterpriseDomainResolver(net.DefaultResolver)
 	if err := authApp.ConfigureCredentialEmail(options.CredentialEmail, options.CredentialSetupURL); err != nil {
 		return fail(fmt.Errorf("configure Identity credential emails: %w", err))
 	}
@@ -280,7 +284,6 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	providerConfigurations := appendAuthProviderConfigurations(cfg.AuthProviders(), options.AuthProviderConfigurations)
 	providerConfiguration := authapplication.NewAuthProviderApplicationService(authapplication.MergeTypedAuthProviderCredentials(providerConfigurations, providerCredentials), cfg.AuthExternalAutoCreateUsers, authStore)
 	providerFlows := authapplication.NewAuthProviderFlowApplicationService(authApp, providerConfiguration)
-	providerFlows.RequireTOTPLoginMFAWhenEnrolled(cfg.AuthTOTPLoginMFAWhenEnrolled)
 	providerFlows.ConfigureAuthenticationAudit(func(ctx context.Context, request authapplication.AuthenticationAuditRequest) error {
 		return auditApp.AppendAudit(ctx, auditapplication.AuditAppendRequest{
 			IdempotencyKey: request.IdempotencyKey, Family: auditcontract.EventFamilyIdentitySecurity, Event: request.Event, ObjectKey: request.ObjectKey, RecordID: request.RecordID,
@@ -335,7 +338,7 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		MetadataRuntime: metadataRuntime, Metadata: metadataApp, MetadataSchema: metadataSchemaApp,
 		ProviderConfiguration: providerConfiguration, ProviderFlows: providerFlows,
 		EffectiveAccess: effectiveAccess, IdentityActions: identityActions, PermissionCatalog: permissionCatalog,
-		ProfileBindings: profileBindings, HandlerDelivery: handlerDelivery, OrganizationUnits: organizationUnits, Binding: binding,
+		ProfileBindings: profileBindings, ServiceCredentials: serviceCredentials, HandlerDelivery: handlerDelivery, OrganizationUnits: organizationUnits, Binding: binding,
 	}, nil
 }
 

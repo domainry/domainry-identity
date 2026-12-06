@@ -9,7 +9,6 @@ import (
 	"time"
 
 	identitysdk "github.com/domainry/domainry-identity-sdk"
-	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 	"github.com/domainry/domainry-identity/internal/platform/productbrand"
 )
 
@@ -106,7 +105,6 @@ type Config struct {
 	AuthLoginLockDuration                       time.Duration
 	AuthOTPResendCooldown                       time.Duration
 	AuthOTPMaxAttempts                          int
-	AuthTOTPLoginMFAWhenEnrolled                bool
 	AuthAllowDevHeaders                         bool
 	AuthExternalAutoCreateUsers                 bool
 	AuthFeishuOffboardingEnabled                bool
@@ -122,7 +120,6 @@ type Config struct {
 	IdentityGlobalApplicationServicePolicies    map[string][]string
 	IdentityApplicationRateLimitPerMinute       int
 	IdentityOperationsAccessToken               string
-	IdentitySCIMBearerTokens                    map[string]string
 	IdentityTenantID                            string
 	IdentityBrowserApplicationKey               string
 	IdentityBrowserReturnURLs                   []string
@@ -227,7 +224,6 @@ func FromEnv() Config {
 		AuthLoginLockDuration:                       durationEnv("AUTH_LOGIN_LOCK_DURATION", 15*time.Minute),
 		AuthOTPResendCooldown:                       durationEnv("AUTH_OTP_RESEND_COOLDOWN", 60*time.Second),
 		AuthOTPMaxAttempts:                          intEnv("AUTH_OTP_MAX_ATTEMPTS", 5),
-		AuthTOTPLoginMFAWhenEnrolled:                boolEnv("AUTH_TOTP_LOGIN_MFA_WHEN_ENROLLED", false),
 		AuthAllowDevHeaders:                         boolEnv("AUTH_ALLOW_DEV_HEADERS", false),
 		AuthExternalAutoCreateUsers:                 boolEnv("AUTH_EXTERNAL_AUTO_CREATE_USERS", false),
 		AuthFeishuOffboardingEnabled:                boolEnv("AUTH_FEISHU_OFFBOARDING_ENABLED", false),
@@ -243,7 +239,6 @@ func FromEnv() Config {
 		IdentityGlobalApplicationServicePolicies:    keyListMapEnv("IDENTITY_GLOBAL_APPLICATION_SERVICE_POLICIES"),
 		IdentityApplicationRateLimitPerMinute:       intEnv("IDENTITY_APPLICATION_RATE_LIMIT_PER_MINUTE", 1200),
 		IdentityOperationsAccessToken:               strings.TrimSpace(os.Getenv("IDENTITY_OPERATIONS_ACCESS_TOKEN")),
-		IdentitySCIMBearerTokens:                    keyMapEnv("IDENTITY_SCIM_BEARER_TOKENS"),
 		IdentityTenantID:                            strings.TrimSpace(os.Getenv("IDENTITY_TENANT_ID")),
 		IdentityBrowserApplicationKey:               env("IDENTITY_BROWSER_APPLICATION_KEY", "domainry-identity-admin"),
 		IdentityBrowserReturnURLs:                   csvEnv("IDENTITY_BROWSER_RETURN_URLS", defaultIdentityBrowserReturnURLs(environment)),
@@ -318,23 +313,6 @@ func (c Config) validateSecurity(standaloneHTTP bool) error {
 	}
 	if strings.TrimSpace(c.IdentityOperationsAccessToken) == "" {
 		return fmt.Errorf("IDENTITY_OPERATIONS_ACCESS_TOKEN must be set in production")
-	}
-	seenSCIMTokens := map[string]string{}
-	for tenantID, token := range c.IdentitySCIMBearerTokens {
-		tenantID, token = strings.TrimSpace(tenantID), strings.TrimSpace(token)
-		if _, err := identitymodel.NewTenantID(tenantID); err != nil {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS tenant %q is invalid", tenantID)
-		}
-		if len(token) < 32 {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS token for %s must contain at least 32 characters in production", tenantID)
-		}
-		if previousTenant, duplicate := seenSCIMTokens[token]; duplicate {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS must not reuse one token for %s and %s", previousTenant, tenantID)
-		}
-		seenSCIMTokens[token] = tenantID
-		if token == strings.TrimSpace(c.IdentityOperationsAccessToken) || token == strings.TrimSpace(c.AuthJWTSecret) || token == strings.TrimSpace(c.IdentityDataSecretKey) {
-			return fmt.Errorf("IDENTITY_SCIM_BEARER_TOKENS token for %s must be distinct from operations, JWT, and data secrets", tenantID)
-		}
 	}
 	if c.IdentityApplicationRateLimitPerMinute <= 0 {
 		return fmt.Errorf("IDENTITY_APPLICATION_RATE_LIMIT_PER_MINUTE must be greater than zero in production")

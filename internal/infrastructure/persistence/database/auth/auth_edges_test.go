@@ -128,6 +128,7 @@ func TestAuthStoreDefaultAndValidationEdges(t *testing.T) {
 		t.Fatal("MFA revoke without factor accepted")
 	}
 	credential := identitymodel.IdentityCredential{UserID: "user", PasswordHash: "hash", LockedUntil: "locked", LastLoginAt: "last"}
+	ensureAuthTestSubject(t, repository, "tenant-primary", credential.UserID)
 	if err := repository.UpsertIdentityCredential(t.Context(), "tenant-primary", credential); err != nil {
 		t.Fatal(err)
 	}

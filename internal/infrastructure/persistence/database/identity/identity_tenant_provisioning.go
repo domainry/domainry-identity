@@ -207,7 +207,7 @@ func (s *SQLIdentityStore) TenantIdentityBootstrapStateExistsWithExecutor(ctx co
 	}
 	for _, table := range []string{
 		"_identity_organization_units", "_identity_users", "_identity_roles",
-		"_identity_user_role_assignments", "_identity_credentials",
+		"_identity_user_role_assignments",
 	} {
 		statement, arguments, err := query.NewTenantSelectBuilder(s.sqlRenderer(), table, tenantID).
 			Projections(query.Project(query.CountAll())).Build()

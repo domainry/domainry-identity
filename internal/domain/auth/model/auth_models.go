@@ -9,6 +9,7 @@ type AuthClaims struct {
 
 	TenantID              string             `json:"tenant_id"`
 	SessionID             string             `json:"sid"`
+	ActiveRole            string             `json:"active_role,omitempty"`
 	AuthorizationRevision string             `json:"authz_revision"`
 	AuthenticationTime    int64              `json:"auth_time,omitempty"`
 	AuthenticationMethods []string           `json:"amr,omitempty"`

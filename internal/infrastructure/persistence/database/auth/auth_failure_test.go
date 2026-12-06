@@ -79,7 +79,7 @@ func TestAuthStoreTransactionAndRowsFailures(t *testing.T) {
 		state *authDBState
 		call  func(AuthStore) error
 	}{
-		{name: "credential upsert", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error {
+		{name: "credential upsert", state: &authDBState{querySteps: []authMutationQueryStep{{columns: []string{"subject_id"}, rows: [][]driver.Value{{"user"}}}}, execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error {
 			return s.UpsertIdentityCredential(t.Context(), "tenant-primary", credential)
 		}},
 		{name: "external upsert", state: &authDBState{execSteps: []authExecStep{{err: wantErr}}}, call: func(s AuthStore) error {

@@ -41,6 +41,7 @@ func IdentityBuiltinAuthorizationActions() []identitymodel.IdentityActionDefinit
 		anonymousAction("auth.guest", "认证", "访客登录", "POST", "/auth/guest", "访客登录"),
 		anonymousAction("auth.refresh", "认证", "刷新会话", "POST", "/auth/refresh", "刷新访问会话"),
 		anonymousAction("auth.logout", "认证", "退出", "POST", "/auth/logout", "撤销刷新会话并退出"),
+		anonymousAction("auth.session.tenant", "浏览器会话", "选择或切换企业", "POST", "/auth/session/tenant", "消费一次性企业选择凭据，或原子切换当前会话企业"),
 		// The session handler is the token-validation boundary. Keeping an
 		// authenticated outer action here makes the host validate every bearer
 		// against its own audience before the handler can validate an
@@ -123,6 +124,15 @@ func IdentityBuiltinAuthorizationActions() []identitymodel.IdentityActionDefinit
 		permissionAction("identity.users.unlock", "账号管理", "解锁", "POST", "/identity/users/{userID}/unlock", "解锁用户", nil),
 		permissionAction(identitycontract.IdentityActionUsersForceLogout, "账号管理", "强制退出", "POST", "/identity/users/{userID}/force-logout", "强制用户退出", nil),
 		permissionAction("identity.users.mfa_revoke", "账号管理", "撤销 MFA", "DELETE", "/identity/users/{userID}/mfa/{factorID}", "撤销用户 MFA 因子", nil),
+		permissionAction("identity.service_credentials.list", "服务凭据", "列出", "GET", "/identity/service-accounts/{userID}/credentials", "列出服务账号凭据", nil),
+		permissionAction("identity.service_credentials.create", "服务凭据", "创建", "POST", "/identity/service-accounts/{userID}/credentials", "创建服务账号凭据", nil),
+		permissionAction("identity.service_credentials.rotate", "服务凭据", "轮换", "POST", "/identity/service-accounts/{userID}/credentials/{credentialID}/rotate", "轮换服务账号凭据", nil),
+		permissionAction("identity.service_credentials.revoke", "服务凭据", "吊销", "DELETE", "/identity/service-accounts/{userID}/credentials/{credentialID}", "吊销服务账号凭据", nil),
+		permissionAction("identity.login_policy.get", "登录策略", "查看", "GET", "/identity/login-policy", "查看租户登录策略", nil),
+		permissionAction("identity.login_policy.publish", "登录策略", "发布", "PUT", "/identity/login-policy", "发布租户登录策略", nil),
+		permissionAction("identity.enterprise_domains.list", "企业域名", "查看", "GET", "/identity/enterprise-domains", "查看企业域名验证状态", nil),
+		permissionAction("identity.enterprise_domains.create", "企业域名", "创建验证", "POST", "/identity/enterprise-domains", "创建或刷新企业域名 DNS 验证挑战", nil),
+		permissionAction("identity.enterprise_domains.verify", "企业域名", "执行验证", "POST", "/identity/enterprise-domains/{domainID}/verify", "验证企业域名 DNS 所有权", nil),
 		selfAction("identity.user_role_assignments.list", "用户角色", "列出", "GET", "/identity/users/{userID}/role-assignments", "列出用户角色分配", "identity.user.self"),
 		selfAction("identity.user_role_assignments.search", "用户角色", "搜索", "GET", "/identity/users/{userID}/role-assignments/search", "搜索用户角色分配", "identity.user.self"),
 		permissionAction("identity.user_role_assignments.assignable_roles", "用户角色", "可分配角色", "GET", "/identity/users/{userID}/assignable-roles", "列出用户可分配角色", nil),

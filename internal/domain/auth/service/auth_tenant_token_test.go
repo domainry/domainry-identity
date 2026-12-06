@@ -13,7 +13,7 @@ import (
 
 func TestTenantTokenIssuanceRequiresTenant(t *testing.T) {
 	auth, _, _ := newFaultAuthDomainService()
-	token := mustSignClaims(t, auth, authmodel.AuthClaims{Subject: "user", TenantID: "tenant-primary", SessionID: "session", ExpiresAt: time.Now().Add(time.Hour).Unix()})
+	token := mustSignClaims(t, auth, authmodel.AuthClaims{Subject: "user", TenantID: "tenant-primary", SessionID: "session", ActiveRole: "sales", ExpiresAt: time.Now().Add(time.Hour).Unix()})
 	parts := strings.Split(token, ".")
 	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {

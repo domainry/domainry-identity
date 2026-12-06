@@ -1,6 +1,7 @@
 package remotesdk
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
@@ -24,6 +25,19 @@ type ApplicationCredentialRegistry struct {
 	globalMu          sync.Mutex
 	requestsPerMinute int
 	clock             func() time.Time
+	managedAuthorize  func(context.Context, string, identitysdk.ExchangeApplicationServiceTokenRequest) (ApplicationCredentialDecision, error)
+	managedActive     func(context.Context, identitysdk.ApplicationScope, string) (bool, error)
+}
+
+func (registry *ApplicationCredentialRegistry) BindManagedCredentials(
+	authorize func(context.Context, string, identitysdk.ExchangeApplicationServiceTokenRequest) (ApplicationCredentialDecision, error),
+	active func(context.Context, identitysdk.ApplicationScope, string) (bool, error),
+) {
+	if registry == nil {
+		return
+	}
+	registry.managedAuthorize = authorize
+	registry.managedActive = active
 }
 
 type applicationCredential struct {
@@ -256,6 +270,21 @@ func (registry *ApplicationCredentialRegistry) AuthorizeApplicationServiceReques
 	return decision
 }
 
+func (registry *ApplicationCredentialRegistry) AuthorizeApplicationServiceRequestContext(ctx context.Context, authorization string, request identitysdk.ExchangeApplicationServiceTokenRequest) (ApplicationCredentialDecision, error) {
+	decision := registry.AuthorizeApplicationServiceRequest(authorization, request)
+	if decision.Authenticated || registry == nil || registry.managedAuthorize == nil {
+		return decision, nil
+	}
+	decision, err := registry.managedAuthorize(ctx, authorization, request)
+	if err != nil || !decision.Authenticated {
+		return decision, err
+	}
+	limiter := registry.globalApplicationLimiter(decision.TenantID, decision.ApplicationKey)
+	allowed, remaining, resetAt := limiter.Allow(registry.clock())
+	decision.RateLimited, decision.Remaining, decision.ResetAt = !allowed, remaining, resetAt
+	return decision, nil
+}
+
 func (registry *ApplicationCredentialRegistry) authorizeGlobalApplicationServiceRequest(authorization string, request identitysdk.ExchangeApplicationServiceTokenRequest) ApplicationCredentialDecision {
 	credential := sdkBearerToken(authorization)
 	if registry == nil || credential == "" || !request.Application.TenantID.Valid() || !request.Application.ApplicationKey.Valid() {
@@ -463,6 +492,16 @@ func (registry *ApplicationCredentialRegistry) Active(scope identitysdk.Applicat
 		}
 	}
 	return false
+}
+
+func (registry *ApplicationCredentialRegistry) ActiveContext(ctx context.Context, scope identitysdk.ApplicationScope, credentialID string) (bool, error) {
+	if registry.Active(scope, credentialID) {
+		return true, nil
+	}
+	if registry == nil || registry.managedActive == nil {
+		return false, nil
+	}
+	return registry.managedActive(ctx, scope, credentialID)
 }
 
 type applicationRateLimiter struct {
