@@ -10,7 +10,7 @@ require (
 	github.com/domainry/domainry-audit-sdk v0.1.25
 	github.com/domainry/domainry-data-exchange-sdk v0.3.24
 	github.com/domainry/domainry-foundation v0.2.40
-	github.com/domainry/domainry-identity-sdk v0.1.56
+	github.com/domainry/domainry-identity-sdk v0.1.57
 	github.com/domainry/domainry-metadata v0.1.45
 	github.com/domainry/domainry-metadata-sdk v0.1.22
 	github.com/domainry/domainry-monitoring-sdk v0.2.10

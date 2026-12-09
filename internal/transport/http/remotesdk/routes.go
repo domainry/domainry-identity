@@ -400,7 +400,7 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		if !support.decodeJSON(w, r, &registration) {
 			return
 		}
-		if !authorizeApplicationCredential(w, r, support, credentials, applicationScope(registration.Application)) {
+		if !authorizeRuntimeApplicationCredential(w, r, support, credentials, browserRegistry, applicationScope(registration.Application)) {
 			return
 		}
 		receipt, err := binding.Applications().Register(r.Context(), registration)
