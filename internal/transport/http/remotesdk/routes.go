@@ -80,12 +80,17 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
 			return
 		}
-		session, err := binding.Authentication().LoginWithPassword(r.Context(), request)
+		challengeBinding, ok := binding.(identitysdk.ChallengeAuthenticationBinding)
+		if !ok || challengeBinding.ChallengeAuthentication() == nil {
+			support.writeError(w, r, http.StatusNotImplemented, "identity.challenge_authentication_unavailable")
+			return
+		}
+		outcome, err := challengeBinding.ChallengeAuthentication().LoginWithPasswordOutcome(r.Context(), request)
 		if err != nil {
 			support.writeServiceError(w, r, err)
 			return
 		}
-		support.writeJSON(w, http.StatusOK, session)
+		support.writeJSON(w, http.StatusOK, outcome)
 	})
 	registrar.HandleFunc("GET /identity/browser/providers", func(w http.ResponseWriter, r *http.Request) {
 		applicationKey := identitysdk.ApplicationKey(strings.TrimSpace(r.Header.Get("X-Domainry-Application-Key")))

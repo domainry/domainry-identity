@@ -16,6 +16,28 @@ type browserAuthorizationTestBinding struct {
 	request identitysdk.BrowserAuthorizationRequest
 }
 
+type browserLoginOutcomeTestBinding struct {
+	identitysdk.Binding
+	challenge *browserLoginOutcomeTestAuthentication
+}
+
+func (binding *browserLoginOutcomeTestBinding) ChallengeAuthentication() identitysdk.ChallengeAuthentication {
+	return binding.challenge
+}
+
+type browserLoginOutcomeTestAuthentication struct {
+	identitysdk.ChallengeAuthentication
+}
+
+func (*browserLoginOutcomeTestAuthentication) LoginWithPasswordOutcome(_ context.Context, request identitysdk.PasswordLoginRequest) (identitysdk.AuthenticationOutcome, error) {
+	return identitysdk.AuthenticationOutcome{
+		Status: identitysdk.AuthenticationStatusAuthenticated,
+		Session: &identitysdk.AuthSession{
+			TenantID: "tenant-a", AccessToken: "access-a", RefreshToken: "refresh-a",
+		},
+	}, nil
+}
+
 func (binding *browserAuthorizationTestBinding) AuthorizeBrowserApplication(_ context.Context, request identitysdk.BrowserAuthorizationRequest) (identitysdk.BrowserAuthorizationResult, error) {
 	binding.request = request
 	return identitysdk.BrowserAuthorizationResult{AuthorizationCode: "code-a", ReturnURL: request.ReturnURL, State: request.State}, nil
@@ -47,6 +69,33 @@ func TestBrowserAuthorizationRequiresExactSourceApplicationCredential(t *testing
 	response = serveBrowserAuthorization(t, mux, input, "console-browser-credential")
 	if response.Code != http.StatusOK || binding.request.SourceApplicationKey != "praxis-console" || binding.request.TargetApplicationKey != "praxis-control" || binding.request.RefreshToken != "refresh-a" {
 		t.Fatalf("status=%d request=%+v", response.Code, binding.request)
+	}
+}
+
+func TestGlobalBrowserLoginReturnsAuthenticationOutcome(t *testing.T) {
+	registry, err := NewBrowserApplicationRegistry(
+		map[string][]string{"praxis-console": {"https://console.example.test/auth/callback"}},
+		map[string]string{"praxis-console": "console-browser-credential"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, &browserLoginOutcomeTestBinding{challenge: &browserLoginOutcomeTestAuthentication{}}, browserAuthorizationTestSupport(), nil, registry)
+	body, err := json.Marshal(identitysdk.PasswordLoginRequest{ApplicationKey: "praxis-console", Login: "admin@example.com", Password: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/identity/browser/login", bytes.NewReader(body))
+	request.Header.Set("Authorization", "Bearer console-browser-credential")
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	var outcome identitysdk.AuthenticationOutcome
+	if err := json.Unmarshal(response.Body.Bytes(), &outcome); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || outcome.Status != identitysdk.AuthenticationStatusAuthenticated || outcome.Session == nil || outcome.Session.RefreshToken != "refresh-a" {
+		t.Fatalf("status=%d outcome=%+v", response.Code, outcome)
 	}
 }
 
