@@ -11,12 +11,22 @@ import (
 )
 
 type applicationServiceTokenAuthority interface {
-	IssueApplicationServiceToken(context.Context, identitysdk.ExchangeApplicationServiceTokenRequest, string) (identitysdk.ApplicationServiceToken, error)
+	IssueAuthenticatedApplicationServiceToken(context.Context, identitysdk.ExchangeApplicationServiceTokenRequest, string) (identitysdk.ApplicationServiceToken, error)
 	VerifyApplicationServiceToken(context.Context, identitysdk.VerifyApplicationServiceTokenRequest) (identitysdk.ApplicationServicePrincipal, error)
 }
 
 type actionAssuranceBinding interface {
 	ActionAssurance() identitysdk.ActionAssurance
+}
+
+type browserAuthorizationRequest struct {
+	SourceApplicationKey identitysdk.ApplicationKey `json:"source_application_key"`
+	TargetApplicationKey identitysdk.ApplicationKey `json:"target_application_key"`
+	RefreshToken         string                     `json:"refresh_token"`
+	ReturnURL            string                     `json:"return_url"`
+	State                string                     `json:"state"`
+	CodeChallenge        string                     `json:"code_challenge"`
+	CodeChallengeMethod  string                     `json:"code_challenge_method"`
 }
 
 type Support struct {
@@ -123,6 +133,35 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	registrar.HandleFunc("POST /identity/browser/authorize", func(w http.ResponseWriter, r *http.Request) {
+		var wire browserAuthorizationRequest
+		if !support.decodeJSON(w, r, &wire) {
+			return
+		}
+		if browserRegistry == nil || !browserRegistry.Authorize(r.Header.Get("Authorization"), wire.SourceApplicationKey) {
+			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
+			return
+		}
+		authority, ok := binding.(identitysdk.BrowserSingleSignOn)
+		if !ok {
+			support.writeError(w, r, http.StatusNotImplemented, "identity.browser_sso_unavailable")
+			return
+		}
+		result, err := authority.AuthorizeBrowserApplication(r.Context(), identitysdk.BrowserAuthorizationRequest{
+			SourceApplicationKey: wire.SourceApplicationKey,
+			TargetApplicationKey: wire.TargetApplicationKey,
+			RefreshToken:         wire.RefreshToken,
+			ReturnURL:            wire.ReturnURL,
+			State:                wire.State,
+			CodeChallenge:        wire.CodeChallenge,
+			CodeChallengeMethod:  wire.CodeChallengeMethod,
+		})
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
+		support.writeJSON(w, http.StatusOK, result)
+	})
 	registrar.HandleFunc("POST /identity/application-service/token", func(w http.ResponseWriter, r *http.Request) {
 		var request identitysdk.ExchangeApplicationServiceTokenRequest
 		if !support.decodeJSON(w, r, &request) {
@@ -150,12 +189,16 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusForbidden, "identity.application_service_policy_denied")
 			return
 		}
+		if decision.TenantID != request.Application.TenantID || decision.ApplicationKey != request.Application.ApplicationKey {
+			support.writeError(w, r, http.StatusForbidden, "identity.application_scope_mismatch")
+			return
+		}
 		authority, ok := binding.(applicationServiceTokenAuthority)
 		if !ok {
 			support.writeError(w, r, http.StatusNotImplemented, "identity.application_service_authentication_unavailable")
 			return
 		}
-		token, err := authority.IssueApplicationServiceToken(r.Context(), request, decision.CredentialID)
+		token, err := authority.IssueAuthenticatedApplicationServiceToken(r.Context(), request, decision.CredentialID)
 		if err != nil {
 			support.writeServiceError(w, r, err)
 			return

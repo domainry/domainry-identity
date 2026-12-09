@@ -19,26 +19,36 @@ func (adapter sdkApplicationServiceVerifier) Verify(ctx context.Context, request
 	return adapter.binding.VerifyApplicationServiceToken(ctx, request)
 }
 
-// IssueApplicationServiceToken is consumed by Identity's authenticated remote
-// transport and by trusted same-process infrastructure after the registered
-// source application and exact credential rotation have both been validated.
 func (binding *sdkBinding) IssueApplicationServiceToken(ctx context.Context, request identitysdk.ExchangeApplicationServiceTokenRequest, credentialID string) (identitysdk.ApplicationServiceToken, error) {
+	return binding.issueApplicationServiceToken(ctx, request, credentialID, false)
+}
+
+// IssueAuthenticatedApplicationServiceToken is called only after the remote
+// transport has authenticated the exact source application credential and
+// authorized its audience and grants.
+func (binding *sdkBinding) IssueAuthenticatedApplicationServiceToken(ctx context.Context, request identitysdk.ExchangeApplicationServiceTokenRequest, credentialID string) (identitysdk.ApplicationServiceToken, error) {
+	return binding.issueApplicationServiceToken(ctx, request, credentialID, true)
+}
+
+func (binding *sdkBinding) issueApplicationServiceToken(ctx context.Context, request identitysdk.ExchangeApplicationServiceTokenRequest, credentialID string, servicePolicyAuthenticated bool) (identitysdk.ApplicationServiceToken, error) {
 	if binding == nil || binding.auth == nil || !request.Application.TenantID.Valid() || !request.Application.ApplicationKey.Valid() || !request.Audience.Valid() || strings.TrimSpace(credentialID) == "" || len(request.Grants) == 0 {
 		return identitysdk.ApplicationServiceToken{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_service_exchange_invalid"}
 	}
-	registered, err := binding.applicationRegistered(ctx, identitysdk.ApplicationRef{TenantID: request.Application.TenantID, ApplicationKey: request.Application.ApplicationKey})
-	if err != nil {
-		return identitysdk.ApplicationServiceToken{}, sdkBoundaryError(err)
-	}
-	if !registered {
-		return identitysdk.ApplicationServiceToken{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_service_source_not_registered"}
-	}
-	registered, err = binding.applicationRegistered(ctx, identitysdk.ApplicationRef{TenantID: request.Application.TenantID, ApplicationKey: request.Audience})
-	if err != nil {
-		return identitysdk.ApplicationServiceToken{}, sdkBoundaryError(err)
-	}
-	if !registered {
-		return identitysdk.ApplicationServiceToken{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_service_audience_not_registered"}
+	if !servicePolicyAuthenticated {
+		registered, err := binding.applicationRegistered(ctx, request.Application)
+		if err != nil {
+			return identitysdk.ApplicationServiceToken{}, sdkBoundaryError(err)
+		}
+		if !registered {
+			return identitysdk.ApplicationServiceToken{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_service_source_not_registered"}
+		}
+		registered, err = binding.applicationRegistered(ctx, identitysdk.ApplicationRef{TenantID: request.Application.TenantID, ApplicationKey: request.Audience})
+		if err != nil {
+			return identitysdk.ApplicationServiceToken{}, sdkBoundaryError(err)
+		}
+		if !registered {
+			return identitysdk.ApplicationServiceToken{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_service_audience_not_registered"}
+		}
 	}
 	grants := make([]authmodel.AuthServiceGrant, 0, len(request.Grants))
 	seen := map[string]struct{}{}
@@ -84,6 +94,7 @@ func timeFromUnix(value int64) time.Time { return time.Unix(value, 0).UTC() }
 
 var _ interface {
 	IssueApplicationServiceToken(context.Context, identitysdk.ExchangeApplicationServiceTokenRequest, string) (identitysdk.ApplicationServiceToken, error)
+	IssueAuthenticatedApplicationServiceToken(context.Context, identitysdk.ExchangeApplicationServiceTokenRequest, string) (identitysdk.ApplicationServiceToken, error)
 	VerifyApplicationServiceToken(context.Context, identitysdk.VerifyApplicationServiceTokenRequest) (identitysdk.ApplicationServicePrincipal, error)
 } = (*sdkBinding)(nil)
 
