@@ -11,9 +11,41 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/domainry/domainry-foundation/requestcontext"
 	authcontract "github.com/domainry/domainry-identity/internal/domain/auth/contract"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
+
+type tenantCapturingProviderResolver struct {
+	tenantID string
+}
+
+func (r *tenantCapturingProviderResolver) ResolveFind(ctx context.Context, _ string) (authmodel.AuthProviderConfig, bool, error) {
+	r.tenantID = requestcontext.TenantID(ctx)
+	return authmodel.AuthProviderConfig{}, false, nil
+}
+
+func (r *tenantCapturingProviderResolver) ResolveEnabled(ctx context.Context, _ string) (authmodel.AuthProviderConfig, bool, error) {
+	r.tenantID = requestcontext.TenantID(ctx)
+	return authmodel.AuthProviderConfig{}, false, nil
+}
+
+func (r *tenantCapturingProviderResolver) ResolveFirstByTypeAndPurpose(ctx context.Context, _, _ string) (authmodel.AuthProviderConfig, bool, error) {
+	r.tenantID = requestcontext.TenantID(ctx)
+	return authmodel.AuthProviderConfig{}, false, nil
+}
+
+func (*tenantCapturingProviderResolver) AuthExternalLoginPolicy(context.Context, authmodel.AuthProviderConfig) authmodel.AuthExternalLoginPolicy {
+	return authmodel.AuthExternalLoginPolicy{}
+}
+
+func TestAuthProviderFlowBindsTenantBeforeProviderResolution(t *testing.T) {
+	resolver := &tenantCapturingProviderResolver{}
+	_, _ = NewAuthProviderFlowDomainService(nil, resolver).Start(t.Context(), "tenant-a", "oidc", "GET", "")
+	if resolver.tenantID != "tenant-a" {
+		t.Fatalf("provider resolver tenant=%q", resolver.tenantID)
+	}
+}
 
 type authProviderCallbackAdapterProbe struct {
 	called bool

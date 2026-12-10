@@ -42,7 +42,7 @@ func newAuthProviderHandler(t *testing.T, writer *authProviderWriterStub) (*Auth
 		{"key": "disabled", "label": "Disabled", "type": "oidc", "enabled": false},
 	}
 	service := authapplication.NewAuthProviderApplicationService(configs, true, writer)
-	principal := identitymodel.Principal{Known: true, TenantID: "tenant-a", UserID: "admin", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "auth.providers.setup")}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-a", UserID: "admin", Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "auth.providers.setup", "auth.providers.manage_list")}}
 	capture := &authProviderHandlerCapture{}
 	handler := NewAuthHandler(AuthDependencies{
 		ProviderConfiguration: service,
@@ -82,9 +82,18 @@ func TestAuthProviderHandlersListCheckAndSaveWithoutLeakingSecrets(t *testing.T)
 	handler, capture := newAuthProviderHandler(t, writer)
 
 	providersResponse := httptest.NewRecorder()
-	handler.authProviders(providersResponse, httptest.NewRequest(http.MethodGet, "/auth/providers", nil))
+	handler.authProviders(providersResponse, httptest.NewRequest(http.MethodGet, "/auth/providers?tenant_id=tenant-a", nil))
 	if providersResponse.Code != http.StatusOK || strings.Contains(providersResponse.Body.String(), "mock-secret") || strings.Contains(providersResponse.Body.String(), "github-secret") || !strings.Contains(providersResponse.Body.String(), `"feishu"`) {
 		t.Fatalf("providers status=%d body=%s", providersResponse.Code, providersResponse.Body.String())
+	}
+	if strings.Contains(providersResponse.Body.String(), "client_id") || strings.Contains(providersResponse.Body.String(), "redirect_url") || strings.Contains(providersResponse.Body.String(), "issuer") {
+		t.Fatalf("public provider projection exposed management fields: %s", providersResponse.Body.String())
+	}
+
+	managementResponse := httptest.NewRecorder()
+	handler.authProviderManagementList(managementResponse, httptest.NewRequest(http.MethodGet, "/identity/auth-providers", nil))
+	if managementResponse.Code != http.StatusOK || !strings.Contains(managementResponse.Body.String(), "client_id") || strings.Contains(managementResponse.Body.String(), "mock-secret") {
+		t.Fatalf("management providers status=%d body=%s", managementResponse.Code, managementResponse.Body.String())
 	}
 
 	checkResponse := httptest.NewRecorder()

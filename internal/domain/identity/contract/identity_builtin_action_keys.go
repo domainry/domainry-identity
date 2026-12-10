@@ -8,6 +8,7 @@ const IdentityBuiltinAuthorizationOwner = "identity:builtin"
 // application services that retain final domain authorization checks.
 const (
 	IdentityActionAuthResetPassword            = "auth.reset_password"
+	IdentityActionAuthProvidersManageList      = "auth.providers.manage_list"
 	IdentityActionAuthProvidersSetup           = "auth.providers.setup"
 	IdentityActionUsersForceLogout             = "identity.users.force_logout"
 	IdentityActionProfileBindingsGet           = "identity.profile_bindings.get"

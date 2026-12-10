@@ -65,9 +65,24 @@ func (s *AuthProviderDomainService) Find(_ context.Context, key string) (authmod
 	value, ok := s.configs[strings.ToLower(strings.TrimSpace(key))]
 	return value.Clone(), ok
 }
+
+func (s *AuthProviderDomainService) ResolveFind(ctx context.Context, key string) (authmodel.AuthProviderConfig, bool, error) {
+	value, found := s.Find(ctx, key)
+	return value, found, nil
+}
 func (s *AuthProviderDomainService) Enabled(ctx context.Context, key string) (authmodel.AuthProviderConfig, bool) {
 	value, ok := s.Find(ctx, key)
 	return value, ok && value.Enabled
+}
+
+func (s *AuthProviderDomainService) ResolveEnabled(ctx context.Context, key string) (authmodel.AuthProviderConfig, bool, error) {
+	value, found := s.Enabled(ctx, key)
+	return value, found, nil
+}
+
+func (s *AuthProviderDomainService) ResolveFirstByTypeAndPurpose(_ context.Context, providerType, purpose string) (authmodel.AuthProviderConfig, bool, error) {
+	value, found := s.FirstByTypeAndPurpose(providerType, purpose)
+	return value, found, nil
 }
 
 func (s *AuthProviderDomainService) FirstEnabledByType(providerType string) (authmodel.AuthProviderConfig, bool) {

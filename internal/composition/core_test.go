@@ -102,7 +102,15 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 	if err := core.AuthStore.UpsertIdentityMFAFactor(t.Context(), cfg.IdentityTenantID, identitymodel.IdentityMFAFactor{MFAFactorID: "login-policy", UserID: succeeded.ActorID, Type: "otp", Provider: "sms", Status: "active", VerifiedAt: time.Now().UTC().Format(time.RFC3339)}); err != nil {
 		t.Fatal(err)
 	}
-	core.ProviderConfiguration.AddConfig(authmodel.AuthProviderConfig{Key: "sms", Type: "otp", Enabled: true, AllowedPurposes: []string{authmodel.AuthChallengePurposeLoginMFA}})
+	providerPrincipal := identitymodel.Principal{
+		Known: true, TenantID: cfg.IdentityTenantID, UserID: succeeded.ActorID,
+		Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "auth.providers.setup")},
+	}
+	if _, err := core.ProviderConfiguration.SaveSetup(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), "sms", authmodel.AuthProviderCredentialUpsertRequest{
+		Type: "otp", OTPProvider: "mock", AllowedPurposes: []string{authmodel.AuthChallengePurposeLoginMFA},
+	}, providerPrincipal); err != nil {
+		t.Fatal(err)
+	}
 	challengeCtx := requestcontext.WithRequestID(t.Context(), "login-challenge-request")
 	challenge, err := core.Binding.(identitysdk.ChallengeAuthenticationBinding).ChallengeAuthentication().LoginWithPasswordOutcome(challengeCtx, identitysdk.PasswordLoginRequest{
 		TenantID: application.TenantID, ApplicationKey: application.ApplicationKey, Login: "admin@example.com", Password: changedPassword,

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	"github.com/domainry/domainry-foundation/telemetry"
 )
 
@@ -24,12 +25,36 @@ var (
 )
 
 func (h *AuthHandler) authProviders(w http.ResponseWriter, r *http.Request) {
-	h.writeJSON(w, http.StatusOK, h.providerConfiguration.ListSafe(r.Context()))
+	tenantID, ok := h.requireTenant(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
+	values, err := h.providerConfiguration.ListPublic(requestcontext.WithTenantID(r.Context(), tenantID))
+	if err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, values)
+}
+
+func (h *AuthHandler) authProviderManagementList(w http.ResponseWriter, r *http.Request) {
+	values, err := h.providerConfiguration.ListManagement(r.Context(), h.principal(r))
+	if err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, values)
 }
 
 func (h *AuthHandler) authProviderSetupCheck(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(r.PathValue("provider"))
-	config, ok := h.authProviderConfig(r.Context(), provider)
+	principal := h.principal(r)
+	ctx := requestcontext.WithTenantID(r.Context(), principal.TenantID)
+	config, ok, err := h.providerConfiguration.ResolveFind(ctx, provider)
+	if err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
 	if !ok {
 		h.writeError(w, r, http.StatusNotFound, "auth.provider_unknown")
 		return
@@ -125,11 +150,13 @@ func (h *AuthHandler) authProviderSetupResult(ctx context.Context, config authmo
 }
 
 func (h *AuthHandler) enabledAuthProvider(ctx context.Context, provider string) (authmodel.AuthProviderConfig, bool) {
-	return h.providerConfiguration.Enabled(ctx, provider)
+	config, found, _ := h.providerConfiguration.ResolveEnabled(ctx, provider)
+	return config, found
 }
 
 func (h *AuthHandler) authProviderConfig(ctx context.Context, provider string) (authmodel.AuthProviderConfig, bool) {
-	return h.providerConfiguration.Find(ctx, provider)
+	config, found, _ := h.providerConfiguration.ResolveFind(ctx, provider)
+	return config, found
 }
 
 func (h *AuthHandler) externalLoginPolicy(ctx context.Context, config authmodel.AuthProviderConfig) authmodel.AuthExternalLoginPolicy {

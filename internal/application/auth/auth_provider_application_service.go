@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/requestcontext"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 	authdomain "github.com/domainry/domainry-identity/internal/domain/auth/service"
 	identitycontract "github.com/domainry/domainry-identity/internal/domain/identity/contract"
@@ -18,30 +19,164 @@ type AuthProviderCredentialWriter interface {
 	UpsertAuthProviderCredential(context.Context, string, authmodel.AuthProviderCredentialUpsertRequest, identitymodel.Principal) (authmodel.AuthProviderCredential, error)
 }
 
+type AuthProviderCredentialReader interface {
+	ListAuthProviderCredentials(context.Context, string) ([]authmodel.AuthProviderCredential, error)
+}
+
 type AuthProviderApplicationService struct {
-	*authdomain.AuthProviderDomainService
-	credentials AuthProviderCredentialWriter
+	baseResolver      *authdomain.AuthProviderDomainService
+	credentials       AuthProviderCredentialWriter
+	credentialReader  AuthProviderCredentialReader
+	baseConfigs       []map[string]any
+	defaultAutoCreate bool
 }
 
 func NewAuthProviderApplicationService(configs []map[string]any, defaultAutoCreate bool, credentials ...AuthProviderCredentialWriter) *AuthProviderApplicationService {
-	service := &AuthProviderApplicationService{AuthProviderDomainService: authdomain.NewAuthProviderDomainService(configs, defaultAutoCreate)}
+	baseConfigs := cloneAuthProviderConfigurations(configs)
+	service := &AuthProviderApplicationService{
+		baseResolver:      authdomain.NewAuthProviderDomainService(baseConfigs, defaultAutoCreate),
+		baseConfigs:       baseConfigs,
+		defaultAutoCreate: defaultAutoCreate,
+	}
 	if len(credentials) > 0 {
 		service.credentials = credentials[0]
+		service.credentialReader, _ = credentials[0].(AuthProviderCredentialReader)
 	}
 	return service
 }
 
-func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderConfig, error) {
+func (s *AuthProviderApplicationService) ListPublic(ctx context.Context) ([]map[string]any, error) {
+	resolver, err := s.scopedResolver(ctx)
+	if err != nil {
+		return nil, err
+	}
+	values := resolver.ListSafe(ctx)
+	out := make([]map[string]any, 0, len(values))
+	for _, value := range values {
+		enabled, _ := value["enabled"].(bool)
+		providerType, _ := value["type"].(string)
+		if !enabled || !publicLoginProviderType(providerType) {
+			continue
+		}
+		item := map[string]any{
+			"key": value["key"], "label": value["label"], "type": providerType, "enabled": true,
+		}
+		for _, key := range []string{"priority", "market", "markets", "channels"} {
+			if projected, ok := value[key]; ok {
+				item[key] = projected
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (s *AuthProviderApplicationService) ListManagement(ctx context.Context, principal identitymodel.Principal) ([]map[string]any, error) {
+	if err := authorizeAuthProviderManagement(principal, identitycontract.IdentityActionAuthProvidersManageList); err != nil {
+		return nil, err
+	}
+	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
+	resolver, err := s.scopedResolver(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return resolver.ListSafe(ctx), nil
+}
+
+func (s *AuthProviderApplicationService) ResolveFind(ctx context.Context, key string) (authmodel.AuthProviderConfig, bool, error) {
+	resolver, err := s.scopedResolver(ctx)
+	if err != nil {
+		return authmodel.AuthProviderConfig{}, false, err
+	}
+	value, found := resolver.Find(ctx, key)
+	return value, found, nil
+}
+
+func (s *AuthProviderApplicationService) ResolveEnabled(ctx context.Context, key string) (authmodel.AuthProviderConfig, bool, error) {
+	resolver, err := s.scopedResolver(ctx)
+	if err != nil {
+		return authmodel.AuthProviderConfig{}, false, err
+	}
+	value, found := resolver.Enabled(ctx, key)
+	return value, found, nil
+}
+
+func (s *AuthProviderApplicationService) ResolveFirstByTypeAndPurpose(ctx context.Context, providerType, purpose string) (authmodel.AuthProviderConfig, bool, error) {
+	resolver, err := s.scopedResolver(ctx)
+	if err != nil {
+		return authmodel.AuthProviderConfig{}, false, err
+	}
+	value, found := resolver.FirstByTypeAndPurpose(providerType, purpose)
+	return value, found, nil
+}
+
+func (s *AuthProviderApplicationService) scopedResolver(ctx context.Context) (*authdomain.AuthProviderDomainService, error) {
+	if s == nil {
+		return nil, authProviderApplicationError(apperror.KindInternal, "auth.provider_configuration_unavailable")
+	}
+	if s.credentialReader == nil {
+		return s.baseResolver, nil
+	}
+	tenantID := strings.TrimSpace(requestcontext.TenantID(ctx))
+	if _, err := identitymodel.NewTenantCommandScope(tenantID); err != nil {
+		return nil, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
+	}
+	credentials, err := s.credentialReader.ListAuthProviderCredentials(ctx, tenantID)
+	if err != nil {
+		return nil, &apperror.AppError{Kind: apperror.KindInternal, Code: "auth.provider_configuration_unavailable", Err: err}
+	}
+	configs := MergeTypedAuthProviderCredentials(s.baseConfigs, credentials)
+	return authdomain.NewAuthProviderDomainService(configs, s.defaultAutoCreate), nil
+}
+
+func (s *AuthProviderApplicationService) AuthExternalLoginPolicy(ctx context.Context, config authmodel.AuthProviderConfig) authmodel.AuthExternalLoginPolicy {
+	return s.baseResolver.AuthExternalLoginPolicy(ctx, config)
+}
+
+func authorizeAuthProviderManagement(principal identitymodel.Principal, permission string) error {
 	if !principal.Known {
-		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindForbidden, "auth.token_required")
+		return authProviderApplicationError(apperror.KindForbidden, "auth.token_required")
 	}
 	if _, err := identitymodel.NewTenantCommandScope(principal.TenantID); err != nil {
-		return authmodel.AuthProviderConfig{}, &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
+		return &apperror.AppError{Kind: apperror.KindForbidden, Code: "backend.tenant_scope_required", Err: err}
 	}
-	if !identitycontract.IdentityRoleHasPermissionKey(principal.Role, identitycontract.IdentityActionAuthProvidersSetup) {
-		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindForbidden, "auth.permission_denied")
+	if !identitycontract.IdentityRoleHasPermissionKey(principal.Role, permission) {
+		return authProviderApplicationError(apperror.KindForbidden, "auth.permission_denied")
 	}
-	config, ok := s.Find(ctx, provider)
+	return nil
+}
+
+func publicLoginProviderType(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "password", "oidc", "oauth2", "saml", "ldap", "otp", "code_exchange", "wechat_mini_program":
+		return true
+	default:
+		return false
+	}
+}
+
+func cloneAuthProviderConfigurations(values []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(values))
+	for _, value := range values {
+		item := make(map[string]any, len(value))
+		for key, field := range value {
+			item[key] = field
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderConfig, error) {
+	if err := authorizeAuthProviderManagement(principal, identitycontract.IdentityActionAuthProvidersSetup); err != nil {
+		return authmodel.AuthProviderConfig{}, err
+	}
+	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
+	resolver, err := s.scopedResolver(ctx)
+	if err != nil {
+		return authmodel.AuthProviderConfig{}, err
+	}
+	config, ok := resolver.Find(ctx, provider)
 	newProvider := false
 	if !ok {
 		provider = strings.ToLower(strings.TrimSpace(provider))
@@ -109,18 +244,7 @@ func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider
 		return authmodel.AuthProviderConfig{}, err
 	}
 	authProviderApplyCredential(&config, credential)
-	if newProvider {
-		updated, added := s.AddConfig(config)
-		if !added {
-			return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindConflict, "auth.provider_configuration_conflict")
-		}
-		return updated, nil
-	}
-	updated, ok := s.ReplaceConfig(config)
-	if !ok {
-		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindNotFound, "auth.provider_unknown")
-	}
-	return updated, nil
+	return config.Clone(), nil
 }
 
 func MergeTypedAuthProviderCredentials(configs []map[string]any, credentials []authmodel.AuthProviderCredential) []map[string]any {

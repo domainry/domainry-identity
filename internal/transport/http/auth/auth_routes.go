@@ -29,6 +29,7 @@ func (h *AuthHandler) RegisterRoutes(mux routeRegistrar) {
 	h.registerAuthAction(mux, "auth.change_password", h.authChangePassword)
 	h.registerAuthAction(mux, identitycontract.IdentityActionAuthResetPassword, h.authResetPassword)
 	h.registerAuthAction(mux, "auth.providers.list", h.authProviders)
+	h.registerAuthAction(mux, identitycontract.IdentityActionAuthProvidersManageList, h.authProviderManagementList)
 	h.registerAuthAction(mux, "auth.feishu.events", h.feishuEvent)
 	h.registerAuthAction(mux, "auth.providers.setup_check", h.authProviderSetupCheck)
 	h.registerAuthAction(mux, identitycontract.IdentityActionAuthProvidersSetup, h.authProviderSetupSave)

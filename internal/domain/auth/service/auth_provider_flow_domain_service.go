@@ -21,16 +21,23 @@ import (
 // AuthProviderFlowDomainService coordinates provider authorization flows.
 type AuthProviderFlowDomainService struct {
 	auth      *AuthDomainService
-	providers *AuthProviderDomainService
+	providers AuthProviderResolver
 	writeback authcontract.AuthProviderExternalIdentityWriteback
 	delivery  authcontract.AuthSecurityChallengeDelivery
+}
+
+type AuthProviderResolver interface {
+	ResolveFind(context.Context, string) (authmodel.AuthProviderConfig, bool, error)
+	ResolveEnabled(context.Context, string) (authmodel.AuthProviderConfig, bool, error)
+	ResolveFirstByTypeAndPurpose(context.Context, string, string) (authmodel.AuthProviderConfig, bool, error)
+	AuthExternalLoginPolicy(context.Context, authmodel.AuthProviderConfig) authmodel.AuthExternalLoginPolicy
 }
 
 func (s *AuthProviderFlowDomainService) UseSecurityChallengeDelivery(delivery authcontract.AuthSecurityChallengeDelivery) {
 	s.delivery = delivery
 }
 
-func NewAuthProviderFlowDomainService(auth *AuthDomainService, providers *AuthProviderDomainService, writebacks ...authcontract.AuthProviderExternalIdentityWriteback) *AuthProviderFlowDomainService {
+func NewAuthProviderFlowDomainService(auth *AuthDomainService, providers AuthProviderResolver, writebacks ...authcontract.AuthProviderExternalIdentityWriteback) *AuthProviderFlowDomainService {
 	service := &AuthProviderFlowDomainService{auth: auth, providers: providers}
 	if len(writebacks) > 0 {
 		service.writeback = writebacks[0]
@@ -42,7 +49,10 @@ func (s *AuthProviderFlowDomainService) Start(ctx context.Context, tenantID, pro
 }
 
 func (s *AuthProviderFlowDomainService) StartForApplication(ctx context.Context, tenantID, provider, method, phone, applicationKey, returnURL string) (authprojection.AuthProviderStartResponse, error) {
-	config, ok := s.providers.Enabled(ctx, provider)
+	config, ok, err := s.providers.ResolveEnabled(requestcontext.WithTenantID(ctx, tenantID), provider)
+	if err != nil {
+		return authprojection.AuthProviderStartResponse{}, err
+	}
 	if !ok {
 		return authprojection.AuthProviderStartResponse{}, forbidden("auth.provider_not_configured")
 	}
@@ -81,7 +91,10 @@ func (s *AuthProviderFlowDomainService) StartExternalAccountLinkForApplication(c
 	if strings.TrimSpace(returnURL) == "" {
 		return authprojection.AuthProviderStartResponse{}, badRequest("auth.external_account_link_return_url_required")
 	}
-	config, ok := s.providers.Enabled(ctx, provider)
+	config, ok, err := s.providers.ResolveEnabled(requestcontext.WithTenantID(ctx, tenantID), provider)
+	if err != nil {
+		return authprojection.AuthProviderStartResponse{}, err
+	}
 	if !ok {
 		return authprojection.AuthProviderStartResponse{}, forbidden("auth.provider_not_configured")
 	}
@@ -156,7 +169,10 @@ func (s *AuthProviderFlowDomainService) LoginWithPasswordOutcome(ctx context.Con
 	if len(active) == 0 {
 		return s.authenticatedUserOutcome(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
 	}
-	config, required, available := s.verifiedOTPProviderForPurpose(ctx, active, authmodel.AuthChallengePurposeLoginMFA)
+	config, required, available, err := s.verifiedOTPProviderForPurpose(requestcontext.WithTenantID(ctx, tenantID), active, authmodel.AuthChallengePurposeLoginMFA)
+	if err != nil {
+		return authmodel.AuthenticationOutcome{}, err
+	}
 	if !required {
 		return s.authenticatedUserOutcome(ctx, tenantID, user, applicationKey, passwordAuthenticationContext())
 	}
@@ -213,7 +229,10 @@ func (s *AuthProviderFlowDomainService) VerifyOTPOutcome(ctx context.Context, te
 		}
 		return s.authenticatedUserOutcome(ctx, tenantID, user, challenge.ApplicationKey, authmodel.AuthenticationContext{Methods: []string{"pwd", "otp", "totp"}, AssuranceLevel: "urn:domainry:acr:2"})
 	}
-	config, ok := s.providers.Enabled(ctx, provider)
+	config, ok, err := s.providers.ResolveEnabled(requestcontext.WithTenantID(ctx, tenantID), provider)
+	if err != nil {
+		return authmodel.AuthenticationOutcome{}, err
+	}
 	if !ok {
 		return authmodel.AuthenticationOutcome{}, forbidden("auth.provider_not_configured")
 	}
@@ -299,7 +318,10 @@ func (s *AuthProviderFlowDomainService) BeginActionAssurance(ctx context.Context
 	if err != nil {
 		return authprojection.AuthProviderStartResponse{}, err
 	}
-	config, required, available := s.verifiedOTPProviderForPurpose(ctx, factors, authmodel.AuthChallengePurposeAction)
+	config, required, available, err := s.verifiedOTPProviderForPurpose(requestcontext.WithTenantID(ctx, tenantID), factors, authmodel.AuthChallengePurposeAction)
+	if err != nil {
+		return authprojection.AuthProviderStartResponse{}, err
+	}
 	if !required || !available {
 		return authprojection.AuthProviderStartResponse{}, forbidden("auth.mfa_factor_unavailable")
 	}
@@ -310,7 +332,7 @@ func (s *AuthProviderFlowDomainService) BeginActionAssurance(ctx context.Context
 	return s.deliverOTPChallenge(ctx, tenantID, config, user.Phone, result)
 }
 
-func (s *AuthProviderFlowDomainService) verifiedOTPProviderForPurpose(ctx context.Context, factors []identitymodel.IdentityMFAFactor, purpose string) (authmodel.AuthProviderConfig, bool, bool) {
+func (s *AuthProviderFlowDomainService) verifiedOTPProviderForPurpose(ctx context.Context, factors []identitymodel.IdentityMFAFactor, purpose string) (authmodel.AuthProviderConfig, bool, bool, error) {
 	unboundEligible := false
 	for _, factor := range factors {
 		factorType := strings.ToLower(strings.TrimSpace(factor.Type))
@@ -322,7 +344,10 @@ func (s *AuthProviderFlowDomainService) verifiedOTPProviderForPurpose(ctx contex
 			unboundEligible = true
 			continue
 		}
-		candidate, configured := s.providers.Find(ctx, providerKey)
+		candidate, configured, err := s.providers.ResolveFind(ctx, providerKey)
+		if err != nil {
+			return authmodel.AuthProviderConfig{}, false, false, err
+		}
 		if !configured || !strings.EqualFold(candidate.Type, "otp") {
 			unboundEligible = true
 			continue
@@ -331,17 +356,20 @@ func (s *AuthProviderFlowDomainService) verifiedOTPProviderForPurpose(ctx contex
 			continue
 		}
 		if candidate.Enabled {
-			return candidate, true, true
+			return candidate, true, true, nil
 		}
-		return authmodel.AuthProviderConfig{}, true, false
+		return authmodel.AuthProviderConfig{}, true, false, nil
 	}
 	if unboundEligible {
-		candidate, configured := s.providers.FirstByTypeAndPurpose("otp", purpose)
+		candidate, configured, err := s.providers.ResolveFirstByTypeAndPurpose(ctx, "otp", purpose)
+		if err != nil {
+			return authmodel.AuthProviderConfig{}, false, false, err
+		}
 		if configured {
-			return candidate, true, candidate.Enabled
+			return candidate, true, candidate.Enabled, nil
 		}
 	}
-	return authmodel.AuthProviderConfig{}, false, false
+	return authmodel.AuthProviderConfig{}, false, false, nil
 }
 
 func (s *AuthProviderFlowDomainService) VerifyActionAssurance(ctx context.Context, tenantID, userID, provider, state, code string) (authmodel.AuthActionAssuranceReceipt, error) {
@@ -352,7 +380,10 @@ func (s *AuthProviderFlowDomainService) VerifyActionAssurance(ctx context.Contex
 		}
 		return s.auth.IssueActionAssuranceReceipt(ctx, challenge)
 	}
-	config, ok := s.providers.Enabled(ctx, provider)
+	config, ok, err := s.providers.ResolveEnabled(requestcontext.WithTenantID(ctx, tenantID), provider)
+	if err != nil {
+		return authmodel.AuthActionAssuranceReceipt{}, err
+	}
 	if !ok || !strings.EqualFold(config.Type, "otp") {
 		return authmodel.AuthActionAssuranceReceipt{}, forbidden("auth.provider_not_configured")
 	}
@@ -442,7 +473,10 @@ func (s *AuthProviderFlowDomainService) VerifyOTP(ctx context.Context, tenantID,
 	return *outcome.Session, nil
 }
 func (s *AuthProviderFlowDomainService) ExchangeCode(ctx context.Context, tenantID, provider, code, applicationKey string, adapter authcontract.AuthProviderCodeExchangeAdapter) (authmodel.AuthSession, error) {
-	config, ok := s.providers.Enabled(ctx, provider)
+	config, ok, err := s.providers.ResolveEnabled(requestcontext.WithTenantID(ctx, tenantID), provider)
+	if err != nil {
+		return authmodel.AuthSession{}, err
+	}
 	if !ok {
 		return authmodel.AuthSession{}, forbidden("auth.provider_not_configured")
 	}
@@ -460,7 +494,10 @@ func (s *AuthProviderFlowDomainService) ExchangeCode(ctx context.Context, tenant
 }
 
 func (s *AuthProviderFlowDomainService) LoginWithProviderPassword(ctx context.Context, tenantID, provider, login, password, applicationKey string, adapter authcontract.AuthProviderPasswordAdapter) (authmodel.AuthSession, error) {
-	config, ok := s.providers.Enabled(ctx, provider)
+	config, ok, err := s.providers.ResolveEnabled(requestcontext.WithTenantID(ctx, tenantID), provider)
+	if err != nil {
+		return authmodel.AuthSession{}, err
+	}
 	if !ok {
 		return authmodel.AuthSession{}, forbidden("auth.provider_not_configured")
 	}
@@ -488,7 +525,10 @@ func (s *AuthProviderFlowDomainService) LoginWithProviderPassword(ctx context.Co
 	})
 }
 func (s *AuthProviderFlowDomainService) ConsumeCallbackChallenge(ctx context.Context, tenantID, provider, state string) (authmodel.AuthProviderConfig, authmodel.AuthProviderChallenge, error) {
-	config, ok := s.providers.Enabled(ctx, provider)
+	config, ok, err := s.providers.ResolveEnabled(requestcontext.WithTenantID(ctx, tenantID), provider)
+	if err != nil {
+		return authmodel.AuthProviderConfig{}, authmodel.AuthProviderChallenge{}, err
+	}
 	if !ok {
 		return authmodel.AuthProviderConfig{}, authmodel.AuthProviderChallenge{}, forbidden("auth.provider_not_configured")
 	}

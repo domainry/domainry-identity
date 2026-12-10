@@ -18,7 +18,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-var callbackHTTPClient = telemetry.InstrumentHTTPClientWithOptions(&http.Client{Timeout: 8 * time.Second}, "domainry.identity.provider", telemetry.HTTPClientInstrumentationOptions{DisableDiagnosticContent: true})
+var callbackHTTPClient = telemetry.InstrumentHTTPClientWithOptions(newProviderHTTPClient(), "domainry.identity.provider", telemetry.HTTPClientInstrumentationOptions{DisableDiagnosticContent: true})
 
 // ExchangeOIDCCallback performs the provider-specific token and user-info
 // exchange without depending on HTTP transport request types.

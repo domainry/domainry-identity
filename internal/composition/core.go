@@ -277,12 +277,8 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		return fail(fmt.Errorf("load persisted Identity metadata: %w", err))
 	}
 
-	providerCredentials, err := authStore.ListAuthProviderCredentials(tenantCtx, tenantID)
-	if err != nil {
-		return fail(fmt.Errorf("load authentication provider credentials: %w", err))
-	}
 	providerConfigurations := appendAuthProviderConfigurations(cfg.AuthProviders(), options.AuthProviderConfigurations)
-	providerConfiguration := authapplication.NewAuthProviderApplicationService(authapplication.MergeTypedAuthProviderCredentials(providerConfigurations, providerCredentials), cfg.AuthExternalAutoCreateUsers, authStore)
+	providerConfiguration := authapplication.NewAuthProviderApplicationService(providerConfigurations, cfg.AuthExternalAutoCreateUsers, authStore)
 	providerFlows := authapplication.NewAuthProviderFlowApplicationService(authApp, providerConfiguration)
 	providerFlows.ConfigureAuthenticationAudit(func(ctx context.Context, request authapplication.AuthenticationAuditRequest) error {
 		return auditApp.AppendAudit(ctx, auditapplication.AuditAppendRequest{

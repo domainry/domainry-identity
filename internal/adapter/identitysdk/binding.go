@@ -262,10 +262,13 @@ func sdkActionAssuranceReceipt(receipt authmodel.AuthActionAssuranceReceipt) ide
 var _ identitysdk.ActionAssurance = sdkActionAssurance{}
 
 func (adapter sdkAuthentication) Providers(ctx context.Context, query identitysdk.ProviderQuery) ([]identitysdk.Provider, error) {
-	if query.TenantID != "" && !query.TenantID.Valid() {
+	if !query.TenantID.Valid() {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.tenant_scope_required"}
 	}
-	values := adapter.binding.providers.ListSafe(requestcontext.WithTenantID(ctx, string(query.TenantID)))
+	values, err := adapter.binding.providers.ListPublic(requestcontext.WithTenantID(ctx, string(query.TenantID)))
+	if err != nil {
+		return nil, sdkBoundaryError(err)
+	}
 	providers := make([]identitysdk.Provider, 0, len(values))
 	for _, value := range values {
 		provider := identitysdk.Provider{Key: sdkMapString(value, "key"), Label: sdkMapString(value, "label"), Type: sdkMapString(value, "type"), Enabled: sdkMapBool(value, "enabled"), Priority: sdkMapString(value, "priority"), Market: sdkMapString(value, "market"), Issuer: sdkMapString(value, "issuer"), AuthURL: sdkMapString(value, "auth_url"), RedirectURL: sdkMapString(value, "redirect_url"), Scope: sdkMapString(value, "scope")}

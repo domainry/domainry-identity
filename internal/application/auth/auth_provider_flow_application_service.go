@@ -41,9 +41,9 @@ func NewAuthProviderFlowApplicationService(auth *AuthApplicationService, provide
 		owner = auth.AuthDomainService
 		fingerprintKey = append([]byte(nil), auth.pepper...)
 	}
-	var providerOwner *authdomain.AuthProviderDomainService
+	var providerOwner authdomain.AuthProviderResolver
 	if providers != nil {
-		providerOwner = providers.AuthProviderDomainService
+		providerOwner = providers
 	}
 	return &AuthProviderFlowApplicationService{
 		AuthProviderFlowDomainService: authdomain.NewAuthProviderFlowDomainService(owner, providerOwner, writebacks...),

@@ -54,6 +54,7 @@ func IdentityBuiltinAuthorizationActions() []identitymodel.IdentityActionDefinit
 		authPrincipalAction("auth.change_password", "认证安全", "修改密码", "POST", "/auth/change-password", "修改当前用户密码"),
 		authPermissionAction(identitycontract.IdentityActionAuthResetPassword, "认证安全", "重置密码", "POST", "/auth/reset-password", "重置用户密码"),
 		anonymousAction("auth.providers.list", "认证提供方", "列出", "GET", "/auth/providers", "列出可用认证提供方"),
+		authPublicPermissionAction(identitycontract.IdentityActionAuthProvidersManageList, "认证提供方", "管理列表", "GET", "/identity/auth-providers", "列出租户内认证提供方管理配置"),
 		anonymousAction("auth.feishu.events", "认证提供方", "飞书离职事件", "POST", "/auth/providers/feishu/events", "验签后处理已绑定用户离职事件"),
 		authPublicPermissionAction("auth.providers.setup_check", "认证提供方", "配置检查", "GET", "/auth/providers/{provider}/setup-check", "检查认证提供方配置"),
 		authPublicPermissionAction(identitycontract.IdentityActionAuthProvidersSetup, "认证提供方", "配置", "PUT", "/auth/providers/{provider}/setup", "配置认证提供方"),
