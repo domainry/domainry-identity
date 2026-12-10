@@ -98,12 +98,14 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
 			return
 		}
-		providers, err := binding.Authentication().Providers(r.Context(), identitysdk.ProviderQuery{})
-		if err != nil {
-			support.writeServiceError(w, r, err)
+		if strings.TrimSpace(r.Header.Get("X-Domainry-Tenant-ID")) != "" || strings.TrimSpace(r.URL.Query().Get("tenant_id")) != "" {
+			support.writeError(w, r, http.StatusBadRequest, "identity.tenant_scope_forbidden")
 			return
 		}
-		support.writeJSON(w, http.StatusOK, providers)
+		// A global login surface cannot choose one tenant's providers before the
+		// user's tenant is known. Returning no enterprise providers preserves the
+		// password/tenant-discovery path without exposing cross-tenant metadata.
+		support.writeJSON(w, http.StatusOK, []identitysdk.Provider{})
 	})
 	registrar.HandleFunc("POST /identity/browser/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var request identitysdk.RefreshRequest

@@ -99,6 +99,35 @@ func TestGlobalBrowserLoginReturnsAuthenticationOutcome(t *testing.T) {
 	}
 }
 
+func TestGlobalBrowserProviderCatalogDoesNotCrossTenantBoundary(t *testing.T) {
+	registry, err := NewBrowserApplicationRegistry(
+		map[string][]string{"praxis-console": {"https://console.example.test/auth/callback"}},
+		map[string]string{"praxis-console": "console-browser-credential"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterRoutes(mux, &browserAuthorizationTestBinding{}, browserAuthorizationTestSupport(), nil, registry)
+	request := httptest.NewRequest(http.MethodGet, "/identity/browser/providers", nil)
+	request.Header.Set("Authorization", "Bearer console-browser-credential")
+	request.Header.Set("X-Domainry-Application-Key", "praxis-console")
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || response.Body.String() != "[]\n" {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	request = httptest.NewRequest(http.MethodGet, "/identity/browser/providers?tenant_id=tenant-a", nil)
+	request.Header.Set("Authorization", "Bearer console-browser-credential")
+	request.Header.Set("X-Domainry-Application-Key", "praxis-console")
+	response = httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("tenant selector status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
 func serveBrowserAuthorization(t *testing.T, handler http.Handler, input browserAuthorizationRequest, credential string) *httptest.ResponseRecorder {
 	t.Helper()
 	body, err := json.Marshal(input)
