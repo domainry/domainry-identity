@@ -6,14 +6,14 @@ require (
 	github.com/beevik/etree v1.6.0
 	github.com/coreos/go-oidc/v3 v3.20.0
 	github.com/crewjam/saml v0.5.1
-	github.com/domainry/domainry-audit v0.1.52
-	github.com/domainry/domainry-audit-sdk v0.1.25
-	github.com/domainry/domainry-data-exchange-sdk v0.3.24
-	github.com/domainry/domainry-foundation v0.2.40
-	github.com/domainry/domainry-identity-sdk v0.1.57
-	github.com/domainry/domainry-metadata v0.1.45
-	github.com/domainry/domainry-metadata-sdk v0.1.22
-	github.com/domainry/domainry-monitoring-sdk v0.2.10
+	github.com/domainry/domainry-audit v0.1.53
+	github.com/domainry/domainry-audit-sdk v0.1.26
+	github.com/domainry/domainry-data-exchange-sdk v0.3.25
+	github.com/domainry/domainry-foundation v0.2.41
+	github.com/domainry/domainry-identity-sdk v0.1.59
+	github.com/domainry/domainry-metadata v0.1.46
+	github.com/domainry/domainry-metadata-sdk v0.1.23
+	github.com/domainry/domainry-monitoring-sdk v0.2.11
 	github.com/go-ldap/ldap/v3 v3.4.15
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/jackc/pgx/v5 v5.10.0
@@ -42,7 +42,7 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/domainry/domainry-orm v0.1.37
+	github.com/domainry/domainry-orm v0.1.39
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
