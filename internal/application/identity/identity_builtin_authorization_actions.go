@@ -116,6 +116,8 @@ func IdentityBuiltinAuthorizationActions() []identitymodel.IdentityActionDefinit
 		permissionAction("identity.users.invitation_resend", "账号管理", "重发邀请", "POST", "/identity/users/{userID}/invitation", "重新发送 30 分钟有效的设密邀请", nil),
 		permissionAction("identity.users.validate", "账号管理", "校验", "POST", "/identity/users/{userID}/validate", "校验用户定义", nil),
 		permissionAction("identity.users.update", "账号管理", "更新", "PATCH", "/identity/users/{userID}", "更新用户", nil),
+		permissionAction(identitycontract.IdentityUsersScopeContextImpactPermission, "账号管理", "范围影响预览", "POST", "/identity/users/{userID}/scope-context-impact", "预览用户数据范围上下文变更", nil),
+		permissionAction(identitycontract.IdentityUsersScopeContextUpdatePermission, "账号管理", "范围上下文更新", "PUT", "/identity/users/{userID}/scope-context", "更新用户所属组织、支持组织和汇报经理", nil),
 		permissionAction("identity.users.delete", "账号管理", "删除", "DELETE", "/identity/users/{userID}", "删除用户", nil),
 		permissionAction("identity.users.archive", "账号管理", "逻辑删除", "POST", "/identity/users/{userID}/archive", "逻辑删除账号并撤销会话，保留业务历史", nil),
 		permissionAction("identity.users.disable", "账号管理", "停用", "POST", "/identity/users/{userID}/disable", "停用用户", nil),

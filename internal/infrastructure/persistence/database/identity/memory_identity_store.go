@@ -38,6 +38,7 @@ type MemoryIdentityStore struct {
 	refreshTokens       map[string]identitymodel.AuthRefreshToken
 	externalAccounts    map[string]identitymodel.IdentityExternalAccount
 	workflowWorkloads   map[string]identitymodel.IdentityWorkflowWorkloadBinding
+	projectRoleCatalogs map[string]identitymodel.IdentityProjectRoleCatalog
 }
 
 func NewMemoryIdentityStore() *MemoryIdentityStore {
@@ -54,5 +55,6 @@ func NewMemoryIdentityStore() *MemoryIdentityStore {
 		refreshTokens:       map[string]identitymodel.AuthRefreshToken{},
 		externalAccounts:    map[string]identitymodel.IdentityExternalAccount{},
 		workflowWorkloads:   map[string]identitymodel.IdentityWorkflowWorkloadBinding{},
+		projectRoleCatalogs: map[string]identitymodel.IdentityProjectRoleCatalog{},
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/domainry/domainry-foundation/idempotency"
 	"github.com/domainry/domainry-foundation/secrets"
 	identitypersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity"
+	identitytransaction "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/transaction"
 	"github.com/domainry/domainry-orm/batch"
 	"github.com/domainry/domainry-orm/query"
 )
@@ -187,7 +188,11 @@ func (s AuthStore) GetIdentityCredential(ctx context.Context, tenantID, userID s
 	if err != nil {
 		return identitymodel.IdentityCredential{}, false, err
 	}
-	subjectID, found, err := s.activeCredentialSubjectID(ctx, s.db, tenantID, userID)
+	queryer := identityCredentialExecutor(s.db)
+	if transactionExecutor := identitytransaction.ExecutorFromContext(ctx); transactionExecutor != nil {
+		queryer = transactionExecutor
+	}
+	subjectID, found, err := s.activeCredentialSubjectID(ctx, queryer, tenantID, userID)
 	if err != nil || !found {
 		return identitymodel.IdentityCredential{}, false, err
 	}
@@ -197,7 +202,7 @@ func (s AuthStore) GetIdentityCredential(ctx context.Context, tenantID, userID s
 	if err != nil {
 		return identitymodel.IdentityCredential{}, false, fmt.Errorf("build identity credential query: %w", err)
 	}
-	row := s.db.QueryRowContext(ctx, statement, arguments...)
+	row := queryer.QueryRowContext(ctx, statement, arguments...)
 	var credential identitymodel.IdentityCredential
 	var passwordUpdatedAt, lockedUntil, lastLoginAt int64
 	if err := row.Scan(&credential.UserID, &credential.PasswordHash, &passwordUpdatedAt, &credential.FailedLoginCount, &lockedUntil, &lastLoginAt, &credential.MustChangePassword); err != nil {
@@ -212,13 +217,19 @@ func (s AuthStore) GetIdentityCredential(ctx context.Context, tenantID, userID s
 }
 
 func (s AuthStore) UpsertIdentityCredential(ctx context.Context, tenantID string, credential identitymodel.IdentityCredential) error {
-	return s.UpsertIdentityCredentialWithExecutor(ctx, s.db, tenantID, credential)
+	executor := identityCredentialExecutor(s.db)
+	if transactionExecutor := identitytransaction.ExecutorFromContext(ctx); transactionExecutor != nil {
+		executor = transactionExecutor
+	}
+	return s.UpsertIdentityCredentialWithExecutor(ctx, executor, tenantID, credential)
 }
 
-func (s AuthStore) UpsertIdentityCredentialWithExecutor(ctx context.Context, execer interface {
+type identityCredentialExecutor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, tenantID string, credential identitymodel.IdentityCredential) error {
+}
+
+func (s AuthStore) UpsertIdentityCredentialWithExecutor(ctx context.Context, execer identityCredentialExecutor, tenantID string, credential identitymodel.IdentityCredential) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

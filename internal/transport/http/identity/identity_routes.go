@@ -30,6 +30,8 @@ func (h *IdentityHandler) RegisterRoutes(mux routeRegistrar) {
 	h.registerIdentityAction(mux, "identity.users.invitation_resend", h.resendIdentityInvitation)
 	h.registerIdentityAction(mux, "identity.users.validate", h.validateIdentityUserAuthoring)
 	h.registerIdentityAction(mux, "identity.users.update", h.updateIdentityUser)
+	h.registerIdentityAction(mux, identitycontract.IdentityUsersScopeContextImpactPermission, h.previewIdentityUserScopeContext)
+	h.registerIdentityAction(mux, identitycontract.IdentityUsersScopeContextUpdatePermission, h.updateIdentityUserScopeContext)
 	h.registerIdentityAction(mux, "identity.users.delete", h.deleteIdentityUser)
 	h.registerIdentityAction(mux, "identity.users.archive", h.archiveIdentityUser)
 	h.registerIdentityAction(mux, "identity.users.disable", h.disableIdentityUser)

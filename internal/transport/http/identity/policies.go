@@ -1,10 +1,13 @@
 package identity
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	auditcontract "github.com/domainry/domainry-audit-sdk/contract"
+	"github.com/domainry/domainry-foundation/apperror"
+	auditapplication "github.com/domainry/domainry-identity/internal/application/auditbinding"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 )
 
@@ -103,6 +106,22 @@ func (h *IdentityHandler) appendIdentityMutationAudit(r *http.Request, event str
 	metadata["path"] = r.URL.Path
 	metadata["method"] = r.Method
 	h.audit.AppendWithMetadata(r.Context(), auditcontract.EventFamilyIdentityGovernance, event, objectKey, recordID, h.principal(r), summary, nil, nil, metadata)
+}
+
+func (h *IdentityHandler) appendRequiredIdentityMutationAudit(ctx context.Context, r *http.Request, principal identitymodel.Principal, event string, objectKey string, recordID string, summary string, metadata map[string]any) error {
+	if h.audit == nil {
+		return apperror.New(apperror.KindUnavailable, "backend.identity.audit_unavailable", nil, nil)
+	}
+	metadata = cloneStringAnyMap(metadata)
+	if metadata == nil {
+		metadata = map[string]any{}
+	}
+	metadata["path"] = r.URL.Path
+	metadata["method"] = r.Method
+	return h.audit.AppendAudit(ctx, auditapplication.AuditAppendRequest{
+		Family: auditcontract.EventFamilyIdentityGovernance, Event: event, ObjectKey: objectKey, RecordID: recordID,
+		Principal: principal, Summary: summary, Metadata: metadata,
+	})
 }
 
 func cloneStringAnyMap(value map[string]any) map[string]any {

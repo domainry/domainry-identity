@@ -112,6 +112,14 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 			"created_at BIGINT NOT NULL",
 			"updated_at BIGINT NOT NULL",
 		},
+		"_identity_project_role_catalogs": {
+			"id " + types.AutoIncrementBigInt,
+			"source_owner " + text + " NOT NULL",
+			"objects_json TEXT NOT NULL",
+			"sha256 " + text + " NOT NULL",
+			"created_at BIGINT NOT NULL",
+			"updated_at BIGINT NOT NULL",
+		},
 		"_identity_role_requests": {
 			"id " + types.AutoIncrementBigInt,
 			"role_request_id " + text + " NOT NULL",
@@ -513,6 +521,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 		{table: "_identity_service_credentials", name: "uniq_identity_service_credential_digest", columns: []string{"token_digest"}},
 		{table: "_identity_roles", name: "uniq_identity_role_id", columns: []string{"role_id"}},
 		{table: "_identity_roles", name: "uniq_identity_tenant_role_key", columns: []string{"tenant_id", "role_key"}},
+		{table: "_identity_project_role_catalogs", name: "uniq_identity_project_role_catalog_owner", columns: []string{"source_owner"}},
 		{table: "_identity_role_requests", name: "uniq_identity_role_request_id", columns: []string{"role_request_id"}},
 		{table: "_identity_access_reviews", name: "uniq_identity_access_review_id", columns: []string{"review_id"}},
 		{table: "_identity_access_review_items", name: "uniq_identity_access_review_item_id", columns: []string{"review_item_id"}},

@@ -9,6 +9,7 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 	identitydatascope "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity/datascope"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/timevalue"
+	identitytransaction "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/transaction"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 	"github.com/domainry/domainry-orm/query"
 )
@@ -58,6 +59,9 @@ func (s Store) UpsertWithinDataScope(ctx context.Context, tenantID string, assig
 	assignment, err = normalize(assignment)
 	if err != nil {
 		return false, err
+	}
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return s.UpsertWithExecutorWithinDataScope(ctx, executor, tenantID, assignment, scope)
 	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {

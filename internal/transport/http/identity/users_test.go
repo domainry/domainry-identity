@@ -305,6 +305,66 @@ func TestUpdateIdentityUserUsesCurrentResourceForOwnerControlledAuthoring(t *tes
 	}
 }
 
+func TestIdentityUserScopeContextHandlersUseImpactAndManagedAuthoringContracts(t *testing.T) {
+	orgA := "org-a"
+	repository := &identityHTTPRepository{
+		organizationUnits: []identitymodel.IdentityOrganizationUnit{
+			{OrganizationUnitID: "org-a", Name: "A", Code: "A", NodeType: "company", Path: "/org-a", Status: identitymodel.IdentityStatusActive},
+			{OrganizationUnitID: "org-b", Name: "B", Code: "B", NodeType: "department", Path: "/org-a/org-b", ParentID: &orgA, Status: identitymodel.IdentityStatusActive},
+		},
+		users: []identitymodel.IdentityUser{
+			{UserID: "user-1", Name: "User One", Email: "one@example.test", OrgID: "org-a", ReportingPath: "/user-1", AccountType: identitymodel.IdentityAccountHuman, Status: identitymodel.IdentityStatusActive, Version: 1},
+			{UserID: "manager-1", Name: "Manager", Email: "manager@example.test", OrgID: "org-b", ReportingPath: "/manager-1", AccountType: identitymodel.IdentityAccountHuman, Status: identitymodel.IdentityStatusActive, Version: 1},
+		},
+	}
+	handler, response := newIdentityHTTPHandler(repository)
+
+	w, request := identityRoleRequest(
+		http.MethodPost,
+		"/identity/users/user-1/scope-context-impact",
+		`{"org_id":"org-b","manager_user_id":"manager-1"}`,
+		map[string]string{"userID": "user-1"},
+	)
+	handler.previewIdentityUserScopeContext(w, request)
+	impact, ok := response.value.(identitymodel.IdentityUserScopeContextImpact)
+	if response.status != http.StatusOK || response.err != nil || !ok || impact.Proposed.OrgID != "org-b" || !impact.ScopeRevisionWillChange {
+		t.Fatalf("preview status=%d value=%#v err=%v", response.status, response.value, response.err)
+	}
+
+	response.status, response.value, response.err = 0, nil, nil
+	w, request = identityRoleRequest(
+		http.MethodPut,
+		"/identity/users/user-1/scope-context",
+		`{"org_id":"org-b","manager_user_id":"manager-1","business_reason":"align reporting scope"}`,
+		map[string]string{"userID": "user-1"},
+	)
+	request.Header.Set("Builder-Task-ID", "scope-context-task")
+	request.Header.Set("Idempotency-Key", "scope-context-user-1")
+	expected, err := identityAuthoringResourceHash("identity.user", "user-1", repository.users[0], true)
+	if err != nil {
+		t.Fatalf("resource hash: %v", err)
+	}
+	request.Header.Set("Expected-Schema-Hash", expected)
+	handler.updateIdentityUserScopeContext(w, request)
+	if response.status != http.StatusOK || response.err != nil || repository.users[0].OrgID != "org-b" || repository.users[0].ManagerUserID != "manager-1" {
+		t.Fatalf("update status=%d user=%#v err=%v", response.status, repository.users[0], response.err)
+	}
+}
+
+func TestIdentityUserScopeContextUpdateRequiresPlainBusinessReason(t *testing.T) {
+	handler, response := newIdentityHTTPHandler(&identityHTTPRepository{})
+	w, request := identityRoleRequest(
+		http.MethodPut,
+		"/identity/users/user-1/scope-context",
+		`{"org_id":"org-a","business_reason":"<script>move</script>"}`,
+		map[string]string{"userID": "user-1"},
+	)
+	handler.updateIdentityUserScopeContext(w, request)
+	if response.status != http.StatusBadRequest || response.err != nil {
+		t.Fatalf("status=%d err=%v", response.status, response.err)
+	}
+}
+
 func TestDeleteIdentityUserWithoutProfileReferences(t *testing.T) {
 	for _, test := range []struct {
 		name      string

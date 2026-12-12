@@ -59,7 +59,20 @@ func TestIdentityRoleChangeImpactCoversUsersProfilesSensitiveFieldsAndHighRiskAc
 		!reflect.DeepEqual(impact.ProfileTypes, []string{"account", "business_profile:member"}) ||
 		!reflect.DeepEqual(impact.AddedPermissions, []string{"order.refund"}) ||
 		!reflect.DeepEqual(impact.SensitiveFields, []string{"order.payment_token"}) ||
-		!reflect.DeepEqual(impact.HighRiskCapabilities, []string{"order.refund"}) {
+		!reflect.DeepEqual(impact.HighRiskCapabilities, []string{"order.refund"}) ||
+		!reflect.DeepEqual(impact.ScopeChanges, []identitymodel.IdentityRoleDataScopeChange{{PermissionKey: "order.refund", After: "all"}}) {
 		t.Fatalf("impact=%#v", impact)
+	}
+}
+
+func TestIdentityRoleChangeImpactReportsScopeChangesWithoutPublishingPolicyDetails(t *testing.T) {
+	current := identitymodel.RoleSchema{Key: "operator", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeOrg, "order.read")}
+	next := identitymodel.RoleSchema{Key: "operator", Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeOrgChild, "order.read")}
+	impact := IdentityPreviewRoleChange(
+		identitymodel.IdentityRoleChangeImpactRequest{RoleKey: "operator", Role: next}, current,
+		identitymodel.IdentityRole{RoleID: "operator-id", Key: "operator"}, nil, nil, nil,
+	)
+	if !reflect.DeepEqual(impact.ScopeChanges, []identitymodel.IdentityRoleDataScopeChange{{PermissionKey: "order.read", Before: "org", After: "org_child"}}) {
+		t.Fatalf("scope changes=%#v", impact.ScopeChanges)
 	}
 }

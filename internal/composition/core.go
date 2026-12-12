@@ -204,8 +204,23 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 	identityApp := identityapplication.NewIdentityApplicationServiceWithPermissionSource(identityStore, permissionCatalog, identityActions)
 	identityApp.ReplaceRoleDefinitions(manifest.Roles)
 	identityApp.ReplaceAuthorizationPolicies(manifest.PermissionSets, manifest.PermissionSetGroups, manifest.Guardrails)
+	metadataRuntime := NewMetadataRuntime(metadataservice.SchemaSnapshotState{
+		TemplateID: defaultString(manifest.TemplateID, "domainry-identity"), TemplateVersion: manifest.Version, Name: manifest.Name,
+		Objects: manifest.Objects, Actions: manifest.Actions,
+		Roles: manifest.Roles, PermissionSets: manifest.PermissionSets, PermissionSetGroups: manifest.PermissionSetGroups,
+		Guardrails: manifest.Guardrails, IdentityProfileExtensions: manifest.IdentityProfileExtensions,
+	})
+	persistedProjectCatalogs, err := identityStore.ListIdentityProjectRoleCatalogs(tenantCtx)
+	if err != nil {
+		return fail(fmt.Errorf("load Identity project role catalogs: %w", err))
+	}
+	for _, catalog := range persistedProjectCatalogs {
+		if err := metadataRuntime.ReplaceProjectObjectsForOwner(catalog.SourceOwner, catalog.Objects); err != nil {
+			return fail(fmt.Errorf("load Identity project role catalog %s: %w", catalog.SourceOwner, err))
+		}
+	}
 	serviceCredentials := identityapplication.NewIdentityServiceCredentialApplicationService(identityStore, identityApp)
-	globalRoleCatalog, err := identityapplication.NewIdentityGlobalRoleCatalogApplicationService(identityStore, identityApp, tenantID)
+	globalRoleCatalog, err := identityapplication.NewIdentityGlobalRoleCatalogApplicationService(identityStore, identityStore, identityApp, metadataRuntime, tenantID)
 	if err != nil {
 		return fail(fmt.Errorf("assemble Identity global role catalog: %w", err))
 	}
@@ -244,12 +259,6 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		return fail(fmt.Errorf("ensure user credentials: %w", err))
 	}
 
-	metadataRuntime := NewMetadataRuntime(metadataservice.SchemaSnapshotState{
-		TemplateID: defaultString(manifest.TemplateID, "domainry-identity"), TemplateVersion: manifest.Version, Name: manifest.Name,
-		Objects: manifest.Objects, Actions: manifest.Actions,
-		Roles: manifest.Roles, PermissionSets: manifest.PermissionSets, PermissionSetGroups: manifest.PermissionSetGroups,
-		Guardrails: manifest.Guardrails, IdentityProfileExtensions: manifest.IdentityProfileExtensions,
-	})
 	metadataApp := metadataapplication.NewMetadataApplicationService(metadataapplication.MetadataApplicationDependencies{
 		Repository: metadataStore, Permissions: permissionCatalog, Runtime: metadataRuntime, Audit: auditApp,
 		AuditAppender: func(ctx context.Context, event, objectKey, recordID string, principal identitymodel.Principal, summary string, before, after, metadata map[string]any) {

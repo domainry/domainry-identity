@@ -144,6 +144,14 @@ func (s *IdentityApplicationService) ListOrganizationUnitsWithinDataScope(ctx co
 	return scoped.ListOrganizationUnitsWithinDataScope(ctx, actor, permissionKey)
 }
 
+func (s *IdentityApplicationService) SearchOrganizationUnitsWithinDataScope(ctx context.Context, query identitymodel.IdentityListQuery, actor identitymodel.Principal, permissionKey string) (identitymodel.IdentityOrganizationUnitPage, error) {
+	scoped, err := s.domainForContext(ctx)
+	if err != nil {
+		return identitymodel.IdentityOrganizationUnitPage{}, err
+	}
+	return scoped.SearchOrganizationUnitsWithinDataScope(ctx, query, actor, permissionKey)
+}
+
 func (s *IdentityApplicationService) OrganizationUnitByIDWithinDataScope(ctx context.Context, organizationUnitID string, actor identitymodel.Principal, permissionKey string) (identitymodel.IdentityOrganizationUnit, bool, error) {
 	scoped, err := s.domainForContext(ctx)
 	if err != nil {
@@ -254,6 +262,22 @@ func (s *IdentityApplicationService) UpdateUserWithinDataScope(ctx context.Conte
 		return err
 	}
 	return scoped.UpdateUserWithinDataScope(ctx, user, actor, permissionKey)
+}
+
+func (s *IdentityApplicationService) PreviewUserScopeContextWithinDataScope(ctx context.Context, userID string, input identitymodel.IdentityUserScopeContextInput, actor identitymodel.Principal, permissionKey string) (identitymodel.IdentityUserScopeContextImpact, error) {
+	scoped, err := s.domainForContext(ctx)
+	if err != nil {
+		return identitymodel.IdentityUserScopeContextImpact{}, err
+	}
+	return scoped.PreviewUserScopeContextWithinDataScope(ctx, userID, input, actor, permissionKey)
+}
+
+func (s *IdentityApplicationService) UpdateUserScopeContextWithinDataScope(ctx context.Context, userID string, input identitymodel.IdentityUserScopeContextInput, actor identitymodel.Principal, permissionKey string) error {
+	scoped, err := s.domainForContext(ctx)
+	if err != nil {
+		return err
+	}
+	return scoped.UpdateUserScopeContextWithinDataScope(ctx, userID, input, actor, permissionKey)
 }
 
 func (s *IdentityApplicationService) RemoveUser(ctx context.Context, userID string) error {

@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -155,6 +156,7 @@ func IdentityPreviewRoleChange(request identitymodel.IdentityRoleChangeImpactReq
 	impact.ProfileTypes = identityProjectionUniqueStrings(profileTypes)
 	impact.AddedPermissions = identityProjectionStringDifference(identitymodel.RolePermissionKeys(request.Role.Permissions), identitymodel.RolePermissionKeys(current.Permissions))
 	impact.RemovedPermissions = identityProjectionStringDifference(identitymodel.RolePermissionKeys(current.Permissions), identitymodel.RolePermissionKeys(request.Role.Permissions))
+	impact.ScopeChanges = identityProjectionRoleScopeChanges(current.Permissions, request.Role.Permissions)
 	for _, permission := range append(append([]string(nil), impact.AddedPermissions...), impact.RemovedPermissions...) {
 		objectKey, action := identityProjectionPermissionParts(permission)
 		impact.AffectedObjects = append(impact.AffectedObjects, objectKey)
@@ -185,6 +187,53 @@ func IdentityPreviewRoleChange(request identitymodel.IdentityRoleChangeImpactReq
 	impact.SensitiveFields = identityProjectionUniqueStrings(impact.SensitiveFields)
 	impact.HighRiskCapabilities = identityProjectionUniqueStrings(impact.HighRiskCapabilities)
 	return impact
+}
+
+func identityProjectionRoleScopeChanges(current, proposed []identitymodel.RolePermission) []identitymodel.IdentityRoleDataScopeChange {
+	currentByKey := make(map[string]identitymodel.RolePermission, len(current))
+	proposedByKey := make(map[string]identitymodel.RolePermission, len(proposed))
+	keys := map[string]struct{}{}
+	for _, permission := range current {
+		key := strings.TrimSpace(permission.PermissionKey)
+		if key != "" && permission.Valid() {
+			currentByKey[key] = permission
+			keys[key] = struct{}{}
+		}
+	}
+	for _, permission := range proposed {
+		key := strings.TrimSpace(permission.PermissionKey)
+		if key != "" && permission.Valid() {
+			proposedByKey[key] = permission
+			keys[key] = struct{}{}
+		}
+	}
+	ordered := make([]string, 0, len(keys))
+	for key := range keys {
+		ordered = append(ordered, key)
+	}
+	sort.Strings(ordered)
+	changes := make([]identitymodel.IdentityRoleDataScopeChange, 0, len(ordered))
+	for _, key := range ordered {
+		before, beforeFound := currentByKey[key]
+		after, afterFound := proposedByKey[key]
+		if beforeFound == afterFound && before.DataScope == after.DataScope && reflect.DeepEqual(before.DataPolicy, after.DataPolicy) {
+			continue
+		}
+		changes = append(changes, identitymodel.IdentityRoleDataScopeChange{
+			PermissionKey: key, Before: identityProjectionScopeDescriptor(before, beforeFound), After: identityProjectionScopeDescriptor(after, afterFound),
+		})
+	}
+	return changes
+}
+
+func identityProjectionScopeDescriptor(permission identitymodel.RolePermission, found bool) string {
+	if !found {
+		return ""
+	}
+	if permission.DataPolicy != nil {
+		return "relational_policy"
+	}
+	return string(permission.DataScope)
 }
 
 func identityProjectionNormalizeStringMap(values map[string][]string) {

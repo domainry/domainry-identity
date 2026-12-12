@@ -12,6 +12,7 @@ import (
 	"github.com/domainry/domainry-foundation/idempotency"
 	identityauthoring "github.com/domainry/domainry-identity/internal/application/authoring"
 	operationreceipt "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity/operationreceipt"
+	identitytransaction "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/transaction"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 )
 
@@ -44,7 +45,7 @@ func (r *Repository) Claim(ctx context.Context, candidate identityauthoring.Rece
 		return identityauthoring.Claim{}, errors.New("identity shared Operations persistence is not bound")
 	}
 	relatedIDsJSON, _ := json.Marshal([]string{strings.TrimSpace(candidate.TargetID)})
-	insertErr := operationreceipt.InsertStarted(ctx, r.store.DB(), r.store.SQLRenderer(), operationreceipt.Started{
+	insertErr := operationreceipt.InsertStarted(ctx, r.execer(ctx), r.store.SQLRenderer(), operationreceipt.Started{
 		Leased: operationreceipt.Leased{
 			OperationID: candidate.OperationID, TenantID: candidate.TenantID, ActionKey: candidate.UseCase,
 			ResourceType: candidate.ResourceType, ResourceID: candidate.TargetID, IdempotencyKey: candidate.IdempotencyKey,
@@ -76,7 +77,7 @@ func (r *Repository) Claim(ctx context.Context, candidate identityauthoring.Rece
 	candidate.CreatedAt = current.CreatedAt
 	candidate.FencingToken = current.FencingToken + 1
 	candidate.LeaseExpiresAt = candidate.UpdatedAt.Add(leaseTTL)
-	reclaimed, err := operationreceipt.ReclaimStarted(ctx, r.store.DB(), r.store.SQLRenderer(), operationreceipt.Reclaim{
+	reclaimed, err := operationreceipt.ReclaimStarted(ctx, r.execer(ctx), r.store.SQLRenderer(), operationreceipt.Reclaim{
 		TenantID: candidate.TenantID, OperationID: candidate.OperationID, RequestFingerprint: candidate.RequestFingerprint,
 		LeaseOwner: candidate.LeaseOwner, LeaseExpiresAt: formatAuthoringTime(candidate.LeaseExpiresAt),
 		ExpectedToken: current.FencingToken, ExpiredAt: formatAuthoringTime(candidate.UpdatedAt), UpdatedAt: formatAuthoringTime(candidate.UpdatedAt),
@@ -113,7 +114,7 @@ func (r *Repository) Complete(ctx context.Context, completion identityauthoring.
 		_ = json.Unmarshal(completion.Result, &result)
 		errorCode = result.ErrorCode
 	}
-	completed, err := operationreceipt.CompleteLeased(ctx, r.store.DB(), r.store.SQLRenderer(), operationreceipt.Completion{
+	completed, err := operationreceipt.CompleteLeased(ctx, r.execer(ctx), r.store.SQLRenderer(), operationreceipt.Completion{
 		TenantID: completion.TenantID, OperationID: completion.OperationID, LeaseOwner: completion.LeaseOwner,
 		FencingToken: completion.FencingToken, Status: status, ResultJSON: completion.Result,
 		ErrorCode: errorCode, CompletedAt: formatAuthoringTime(completion.CompletedAt),
@@ -128,7 +129,7 @@ func (r *Repository) Complete(ctx context.Context, completion identityauthoring.
 }
 
 func (r *Repository) findByKey(ctx context.Context, tenantID, key string) (identityauthoring.Receipt, bool, error) {
-	operation, found, err := operationreceipt.LoadLeasedByKey(ctx, r.store.DB(), r.store.SQLRenderer(), tenantID, authoringOperationOwner, authoringOperationKind, key)
+	operation, found, err := operationreceipt.LoadLeasedByKey(ctx, r.queryer(ctx), r.store.SQLRenderer(), tenantID, authoringOperationOwner, authoringOperationKind, key)
 	if err != nil || !found {
 		return identityauthoring.Receipt{}, found, err
 	}
@@ -137,7 +138,7 @@ func (r *Repository) findByKey(ctx context.Context, tenantID, key string) (ident
 }
 
 func (r *Repository) findByID(ctx context.Context, tenantID, id string) (identityauthoring.Receipt, error) {
-	operation, found, err := operationreceipt.LoadLeasedByID(ctx, r.store.DB(), r.store.SQLRenderer(), tenantID, authoringOperationOwner, authoringOperationKind, id)
+	operation, found, err := operationreceipt.LoadLeasedByID(ctx, r.queryer(ctx), r.store.SQLRenderer(), tenantID, authoringOperationOwner, authoringOperationKind, id)
 	if err != nil || !found {
 		if err == nil {
 			err = sql.ErrNoRows
@@ -145,6 +146,20 @@ func (r *Repository) findByID(ctx context.Context, tenantID, id string) (identit
 		return identityauthoring.Receipt{}, err
 	}
 	return identityAuthoringReceipt(operation)
+}
+
+func (r *Repository) execer(ctx context.Context) operationreceipt.Execer {
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return executor
+	}
+	return r.store.DB()
+}
+
+func (r *Repository) queryer(ctx context.Context) operationreceipt.Queryer {
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return executor
+	}
+	return r.store.DB()
 }
 
 func identityAuthoringReceipt(operation operationreceipt.Leased) (identityauthoring.Receipt, error) {

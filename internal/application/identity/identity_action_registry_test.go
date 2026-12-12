@@ -13,8 +13,8 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 		t.Fatal(err)
 	}
 	definitions := registry.Definitions()
-	if len(definitions) != 164 {
-		t.Fatalf("Identity Action count=%d want=164", len(definitions))
+	if len(definitions) != 166 {
+		t.Fatalf("Identity Action count=%d want=166", len(definitions))
 	}
 	seenHTTP := map[string]string{}
 	pageBindings := 0
@@ -69,6 +69,8 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 		"auth.code.remote_exchange":               "POST /identity/auth/code/exchange",
 		"auth.external_accounts.link_start":       "POST /auth/external-accounts/{provider}/link/start",
 		"identity.users.create":                   "POST /identity/users",
+		"identity.users.scope_context_impact":     "POST /identity/users/{userID}/scope-context-impact",
+		"identity.users.scope_context_update":     "PUT /identity/users/{userID}/scope-context",
 		"identity.users.force_logout":             "POST /identity/users/{userID}/force-logout",
 		"identity.organization_units.update":      "PATCH /identity/organization-units/{organizationUnitID}",
 		"identity.role_permissions.publish":       "PUT /identity/roles/{roleID}/permissions",
@@ -95,8 +97,8 @@ func TestStandaloneAuthorizationSliceRegistryOwnsCompleteRouteAndPermissionMatri
 		t.Fatalf("effective menus must be public-listener, authenticated, and principal-scoped: found=%v action=%+v", found, effectiveMenus)
 	}
 	permissions := registry.OwnedPermissionDefinitions(IdentityBuiltinAuthorizationOwner)
-	if len(permissions) != 108 {
-		t.Fatalf("owned permission count=%d want=108", len(permissions))
+	if len(permissions) != 110 {
+		t.Fatalf("owned permission count=%d want=110", len(permissions))
 	}
 	for _, key := range []string{"auth.providers.setup_check", "auth.providers.setup"} {
 		definition, found := registry.Definition(key)

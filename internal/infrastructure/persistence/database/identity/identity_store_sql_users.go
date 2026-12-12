@@ -115,6 +115,12 @@ func (s *SQLIdentityStore) UpsertIdentityUser(ctx context.Context, tenantID stri
 }
 
 func (s *SQLIdentityStore) CreateIdentityUser(ctx context.Context, tenantID string, user identitymodel.IdentityUser) error {
+	if transactionExecutor := transaction.ExecutorFromContext(ctx); transactionExecutor != nil {
+		if err := s.userStore().CreateWithExecutor(ctx, transactionExecutor, tenantID, user); err != nil {
+			return err
+		}
+		return s.ensureIdentitySubjectMembershipForUser(ctx, transactionExecutor, tenantID, user)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

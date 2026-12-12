@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/domainry/domainry-foundation/apperror"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
 	auditapplication "github.com/domainry/domainry-identity/internal/application/auditbinding"
 	identityauthoring "github.com/domainry/domainry-identity/internal/application/authoring"
@@ -205,7 +206,7 @@ func (h *IdentityHandler) EffectiveMenus(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *IdentityHandler) listIdentityOrganizationUnits(w http.ResponseWriter, r *http.Request) {
-	organizationUnits, err := h.users.ListOrganizationUnitsWithinDataScope(r.Context(), h.principal(r), "identity.organization_units.list")
+	organizationUnits, err := h.users.SearchOrganizationUnitsWithinDataScope(r.Context(), identityListQuery(r), h.principal(r), "identity.organization_units.list")
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
@@ -227,8 +228,17 @@ func (h *IdentityHandler) createIdentityOrganizationUnit(w http.ResponseWriter, 
 			if executeErr := h.users.UpsertOrganizationUnitWithinDataScope(ctx, organizationUnit, principal, "identity.organization_units.create"); executeErr != nil {
 				return nil, executeErr
 			}
-			h.appendIdentityMutationAudit(r, "identity_organization_unit_created", "identity_organization_unit", organizationUnit.OrganizationUnitID, "Created identity organization unit", map[string]any{"name": organizationUnit.Name})
-			return organizationUnit, nil
+			if auditErr := h.appendRequiredIdentityMutationAudit(ctx, r, principal, "identity_organization_unit_created", "identity_organization_unit", organizationUnit.OrganizationUnitID, "Created identity organization unit", map[string]any{"name": organizationUnit.Name}); auditErr != nil {
+				return nil, auditErr
+			}
+			persisted, found, loadErr := h.users.OrganizationUnitByIDWithinDataScope(ctx, organizationUnit.OrganizationUnitID, principal, "identity.organization_units.create")
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			if !found {
+				return nil, apperror.New(apperror.KindUnavailable, "backend.identity.organization_unit_projection_unavailable", nil, nil)
+			}
+			return persisted, nil
 		})
 	h.writeIdentityAuthoringResult(w, r, http.StatusCreated, result, err)
 }
@@ -248,8 +258,17 @@ func (h *IdentityHandler) updateIdentityOrganizationUnit(w http.ResponseWriter, 
 			if executeErr := h.users.UpsertOrganizationUnitWithinDataScope(ctx, organizationUnit, principal, "identity.organization_units.update"); executeErr != nil {
 				return nil, executeErr
 			}
-			h.appendIdentityMutationAudit(r, "identity_organization_unit_updated", "identity_organization_unit", organizationUnit.OrganizationUnitID, "Updated identity organization unit", map[string]any{"name": organizationUnit.Name, "status": organizationUnit.Status})
-			return organizationUnit, nil
+			if auditErr := h.appendRequiredIdentityMutationAudit(ctx, r, principal, "identity_organization_unit_updated", "identity_organization_unit", organizationUnit.OrganizationUnitID, "Updated identity organization unit", map[string]any{"name": organizationUnit.Name, "status": organizationUnit.Status}); auditErr != nil {
+				return nil, auditErr
+			}
+			persisted, found, loadErr := h.users.OrganizationUnitByIDWithinDataScope(ctx, organizationUnit.OrganizationUnitID, principal, "identity.organization_units.update")
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			if !found {
+				return nil, apperror.New(apperror.KindUnavailable, "backend.identity.organization_unit_projection_unavailable", nil, nil)
+			}
+			return persisted, nil
 		})
 	h.writeIdentityAuthoringResult(w, r, http.StatusOK, result, err)
 }

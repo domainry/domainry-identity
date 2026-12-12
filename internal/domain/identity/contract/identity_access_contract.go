@@ -34,6 +34,8 @@ const (
 	IdentityUsersCreatePermission                        = "identity.users.create"
 	IdentityUsersGetPermission                           = "identity.users.get"
 	IdentityUsersUpdatePermission                        = "identity.users.update"
+	IdentityUsersScopeContextImpactPermission            = "identity.users.scope_context_impact"
+	IdentityUsersScopeContextUpdatePermission            = "identity.users.scope_context_update"
 	IdentityUsersDisablePermission                       = "identity.users.disable"
 	IdentityHandlerDeliveryCreatePermission              = "identity.handler_delivery.create"
 	IdentityHandlerDeliveryUpdatePermission              = "identity.handler_delivery.update"

@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"strings"
 
+	auditmodel "github.com/domainry/domainry-audit-sdk/contract"
 	"github.com/domainry/domainry-foundation/apperror"
+	auditapplication "github.com/domainry/domainry-identity/internal/application/auditbinding"
 	identityauthoring "github.com/domainry/domainry-identity/internal/application/authoring"
 	identityapplication "github.com/domainry/domainry-identity/internal/application/identity"
 	authdomain "github.com/domainry/domainry-identity/internal/domain/auth/service"
@@ -28,6 +30,31 @@ type identityHTTPUserSecurity struct {
 type identityHTTPDeletionInspector struct {
 	inspection identityapplication.IdentityUserDeletionInspection
 	err        error
+}
+
+type identityHTTPAuditRepository struct {
+	events []auditmodel.AuditEvent
+	err    error
+}
+
+func (repository *identityHTTPAuditRepository) InsertAuditEvent(_ context.Context, _ string, event auditmodel.AuditEvent) error {
+	if repository.err != nil {
+		return repository.err
+	}
+	repository.events = append(repository.events, event)
+	return nil
+}
+
+func (*identityHTTPAuditRepository) ListAuditEvents(context.Context, string, auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
+	return nil, nil
+}
+
+func (*identityHTTPAuditRepository) ListAuditEventsForSystem(context.Context, identitymodel.SystemScope, auditmodel.AuditEventQuery) ([]auditmodel.AuditEvent, error) {
+	return nil, nil
+}
+
+func (*identityHTTPAuditRepository) ListAuditOptions(context.Context, string, auditmodel.AuditOptionQuery) ([]auditmodel.AuditOption, error) {
+	return nil, nil
 }
 
 func (i *identityHTTPDeletionInspector) InspectIdentityUserDeletion(context.Context, string, string) (identityapplication.IdentityUserDeletionInspection, error) {
@@ -766,13 +793,14 @@ func newIdentityHTTPHandler(repo *identityHTTPRepository, inspectors ...identity
 	service.ReplaceRoleDefinitions(roleDefinitions)
 	permissionMap := service.PermissionDefinitions()
 	response := &identityHTTPResponse{}
+	audit := auditapplication.NewAuditApplicationService(&identityHTTPAuditRepository{})
 	permissionCatalog, permissionKeys := newIdentityHTTPPermissionCatalog()
 	principal := identitymodel.Principal{Known: true, UserID: "reviewer-1", TenantID: "tenant-1", Role: identitymodel.RoleSchema{
 		Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, permissionKeys...),
 	}}
 	return NewIdentityHandler(IdentityDependencies{
 		Users: service, Roles: service, Policies: service, Menus: service, Authorization: service,
-		UserSecurity: &identityHTTPUserSecurity{},
+		UserSecurity: &identityHTTPUserSecurity{}, Audit: audit,
 		Governance: identityapplication.NewIdentityGovernanceApplicationService(repo, permissionMap, func() map[string]definitionmodel.ObjectSchema {
 			return map[string]definitionmodel.ObjectSchema{"customer": {Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name", Type: "text"}}}}
 		}),
@@ -802,7 +830,9 @@ func newIdentityHTTPHandler(repo *identityHTTPRepository, inspectors ...identity
 		SecurityAudit: func(*http.Request, string, string, map[string]any) {},
 		SecurityPrincipal: func(*http.Request, identitymodel.Principal, string, string, map[string]any) {
 		},
-		Authoring:         identityauthoring.NewService(identityauthoring.NewMemoryRepository(), nil, nil),
+		Authoring: identityauthoring.NewService(identityauthoring.NewMemoryRepository(), func(ctx context.Context, operation func(context.Context) error) error {
+			return operation(ctx)
+		}, nil, nil),
 		PermissionCatalog: permissionCatalog,
 	}), response
 }

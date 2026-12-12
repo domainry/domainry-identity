@@ -110,15 +110,22 @@ type IdentityRoleChangeImpactRequest struct {
 }
 
 type IdentityRoleChangeImpact struct {
-	RoleKey              string   `json:"role_key"`
-	AffectedUserCount    int      `json:"affected_user_count"`
-	ProfileTypes         []string `json:"profile_types"`
-	AddedPermissions     []string `json:"added_permissions"`
-	RemovedPermissions   []string `json:"removed_permissions"`
-	AffectedObjects      []string `json:"affected_objects"`
-	AffectedActions      []string `json:"affected_actions"`
-	SensitiveFields      []string `json:"sensitive_fields"`
-	HighRiskCapabilities []string `json:"high_risk_capabilities"`
+	RoleKey              string                        `json:"role_key"`
+	AffectedUserCount    int                           `json:"affected_user_count"`
+	ProfileTypes         []string                      `json:"profile_types"`
+	AddedPermissions     []string                      `json:"added_permissions"`
+	RemovedPermissions   []string                      `json:"removed_permissions"`
+	AffectedObjects      []string                      `json:"affected_objects"`
+	AffectedActions      []string                      `json:"affected_actions"`
+	SensitiveFields      []string                      `json:"sensitive_fields"`
+	HighRiskCapabilities []string                      `json:"high_risk_capabilities"`
+	ScopeChanges         []IdentityRoleDataScopeChange `json:"scope_changes"`
+}
+
+type IdentityRoleDataScopeChange struct {
+	PermissionKey string `json:"permission_key"`
+	Before        string `json:"before,omitempty"`
+	After         string `json:"after,omitempty"`
 }
 
 type IdentityGovernanceReports struct {

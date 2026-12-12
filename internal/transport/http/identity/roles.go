@@ -205,7 +205,9 @@ func (h *IdentityHandler) assignIdentityUserRole(w http.ResponseWriter, r *http.
 			if executeErr := h.roles.AssignUserRoleGoverned(ctx, assignment, principal); executeErr != nil {
 				return nil, executeErr
 			}
-			h.appendIdentityMutationAudit(r, "identity_user_role_assigned", "identity_user", assignment.UserID, "Assigned identity role to user", map[string]any{"role_id": assignment.RoleID, "reason": assignment.GrantReason, "result": "success"})
+			if auditErr := h.appendRequiredIdentityMutationAudit(ctx, r, principal, "identity_user_role_assigned", "identity_user", assignment.UserID, "Assigned identity role to user", map[string]any{"role_id": assignment.RoleID, "reason": assignment.GrantReason, "result": "success"}); auditErr != nil {
+				return nil, auditErr
+			}
 			return assignment, nil
 		})
 	h.writeIdentityAuthoringResult(w, r, http.StatusCreated, result, err)
@@ -216,15 +218,23 @@ func (h *IdentityHandler) removeIdentityUserRole(w http.ResponseWriter, r *http.
 	roleID := strings.TrimSpace(r.PathValue("roleID"))
 	principal := h.principal(r)
 	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
-	if err := h.roles.RemoveUserRoleGoverned(r.Context(), userID, roleID, reason, principal); err != nil {
+	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.user_role_assignment.revoke", "identity.user_role_assignment", userID+"/"+roleID, r.Header.Get("Idempotency-Key"), map[string]string{
+		"user_id": userID, "role_id": roleID, "reason": reason,
+	}, principal, func(ctx context.Context) (any, error) {
+		if executeErr := h.roles.RemoveUserRoleGoverned(ctx, userID, roleID, reason, principal); executeErr != nil {
+			return nil, executeErr
+		}
+		if auditErr := h.appendRequiredIdentityMutationAudit(ctx, r, principal, "identity_user_role_removed", "identity_user", userID, "Removed identity role from user", map[string]any{"role_id": roleID, "reason": valueOrDefault(reason, "manual_removal"), "result": "success"}); auditErr != nil {
+			return nil, auditErr
+		}
+		return map[string]string{"user_id": userID, "role_id": roleID}, nil
+	})
+	if err != nil {
 		h.securityPrincipal(r, principal, "identity_entitlement_revocation_denied", "Denied identity entitlement revocation", map[string]any{
 			"target_user_id": userID, "role_id": roleID, "error_code": apperror.CodeOf(err),
 		})
-		h.writeServiceError(w, r, err)
-		return
 	}
-	h.appendIdentityMutationAudit(r, "identity_user_role_removed", "identity_user", userID, "Removed identity role from user", map[string]any{"role_id": roleID, "reason": valueOrDefault(reason, "manual_removal"), "result": "success"})
-	w.WriteHeader(http.StatusNoContent)
+	h.writeIdentityAuthoringNoContent(w, r, result, err)
 }
 
 func (h *IdentityHandler) applyIdentityEntitlementBatch(w http.ResponseWriter, r *http.Request) {

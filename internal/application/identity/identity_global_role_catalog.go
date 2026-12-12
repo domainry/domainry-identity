@@ -7,37 +7,48 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/domainry/domainry-foundation/entityid"
 	identitysdk "github.com/domainry/domainry-identity-sdk"
+	definitionmodel "github.com/domainry/domainry-identity/internal/domain/definition/model"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 	identityrepository "github.com/domainry/domainry-identity/internal/domain/identity/repository"
 )
+
+type IdentityProjectObjectCatalogRuntime interface {
+	ReplaceProjectObjectsForOwner(string, []definitionmodel.ObjectSchema) error
+}
 
 // IdentityGlobalRoleCatalogApplicationService reconciles one SaaS-owned role
 // catalog into installation-global rows. Tenant role authoring uses the
 // metadata publication path and never enters this boundary.
 type IdentityGlobalRoleCatalogApplicationService struct {
-	repository identityrepository.IdentityRepository
-	identity   *IdentityApplicationService
-	tenantID   string
+	mu                sync.Mutex
+	repository        identityrepository.IdentityRepository
+	catalogRepository identityrepository.IdentityProjectRoleCatalogRepository
+	identity          *IdentityApplicationService
+	objects           IdentityProjectObjectCatalogRuntime
+	tenantID          string
 }
 
-func NewIdentityGlobalRoleCatalogApplicationService(repository identityrepository.IdentityRepository, identity *IdentityApplicationService, tenantID string) (*IdentityGlobalRoleCatalogApplicationService, error) {
-	if repository == nil || identity == nil {
+func NewIdentityGlobalRoleCatalogApplicationService(repository identityrepository.IdentityRepository, catalogRepository identityrepository.IdentityProjectRoleCatalogRepository, identity *IdentityApplicationService, objects IdentityProjectObjectCatalogRuntime, tenantID string) (*IdentityGlobalRoleCatalogApplicationService, error) {
+	if repository == nil || catalogRepository == nil || identity == nil || objects == nil {
 		return nil, fmt.Errorf("Identity global role catalog dependencies are required")
 	}
 	tenant, err := identitymodel.NewTenantID(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	return &IdentityGlobalRoleCatalogApplicationService{repository: repository, identity: identity, tenantID: tenant.String()}, nil
+	return &IdentityGlobalRoleCatalogApplicationService{repository: repository, catalogRepository: catalogRepository, identity: identity, objects: objects, tenantID: tenant.String()}, nil
 }
 
 func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx context.Context, catalog identitysdk.ProjectRoleCatalog) (identitysdk.ProjectRoleCatalogReceipt, error) {
-	if service == nil || service.repository == nil || service.identity == nil {
+	if service == nil || service.repository == nil || service.catalogRepository == nil || service.identity == nil || service.objects == nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.project_role_catalog_unavailable"}
 	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
 	sourceOwner := strings.TrimSpace(catalog.SourceOwner)
 	if _, err := identitysdk.PermissionSnapshotHash(sourceOwner, nil); err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.project_role_catalog_owner_invalid", Cause: err}
@@ -46,6 +57,16 @@ func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx contex
 	if err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
 	}
+	projectObjects := []definitionmodel.ObjectSchema{}
+	if err := decodeGlobalProjectRolePolicy(catalog.Objects, &projectObjects); err != nil {
+		return identitysdk.ProjectRoleCatalogReceipt{}, err
+	}
+	canonical, err := json.Marshal(catalog)
+	if err != nil {
+		return identitysdk.ProjectRoleCatalogReceipt{}, err
+	}
+	digest := sha256.Sum256(canonical)
+	digestText := fmt.Sprintf("%x", digest[:])
 	existing, err := service.repository.ListIdentityRoles(ctx, service.tenantID)
 	if err != nil {
 		return identitysdk.ProjectRoleCatalogReceipt{}, err
@@ -135,12 +156,13 @@ func (service *IdentityGlobalRoleCatalogApplicationService) Reconcile(ctx contex
 		}
 	}
 	service.identity.ReplaceRoleDefinitions(published)
-	canonical, err := json.Marshal(catalog)
-	if err != nil {
-		return identitysdk.ProjectRoleCatalogReceipt{}, err
+	if err := service.objects.ReplaceProjectObjectsForOwner(sourceOwner, projectObjects); err != nil {
+		return identitysdk.ProjectRoleCatalogReceipt{}, &identitysdk.Error{Class: identitysdk.ErrorClassConflict, Code: "identity.project_object_owner_conflict", Cause: err}
 	}
-	digest := sha256.Sum256(canonical)
-	return identitysdk.ProjectRoleCatalogReceipt{SourceOwner: sourceOwner, Published: len(definitions), SHA256: fmt.Sprintf("%x", digest[:])}, nil
+	if err := service.catalogRepository.UpsertIdentityProjectRoleCatalog(ctx, identitymodel.IdentityProjectRoleCatalog{SourceOwner: sourceOwner, Objects: projectObjects, SHA256: digestText}); err != nil {
+		return identitysdk.ProjectRoleCatalogReceipt{}, fmt.Errorf("persist global role catalog %s: %w", sourceOwner, err)
+	}
+	return identitysdk.ProjectRoleCatalogReceipt{SourceOwner: sourceOwner, Published: len(definitions), SHA256: digestText}, nil
 }
 
 func globalCatalogRoleID(sourceOwner, roleKey string) string {
@@ -194,4 +216,14 @@ func globalProjectRoleDefinitions(inputs []identitysdk.ProjectRoleDefinition) ([
 	}
 	sort.Slice(definitions, func(i, j int) bool { return definitions[i].Key < definitions[j].Key })
 	return definitions, nil
+}
+
+func decodeGlobalProjectRolePolicy(raw json.RawMessage, target any) error {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(raw, target); err != nil {
+		return &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.project_role_policy_invalid", Cause: err}
+	}
+	return nil
 }

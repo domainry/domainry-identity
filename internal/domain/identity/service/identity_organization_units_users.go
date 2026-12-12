@@ -356,7 +356,108 @@ func (s *IdentityDomainService) UpdateUserWithinDataScope(ctx context.Context, u
 	if !found {
 		return notFound("backend.identity.user_not_found", "user", user.UserID)
 	}
-	user, err = s.prepareUser(ctx, user)
+	if identityUserScopeContextChanged(existing, user) {
+		return forbidden("backend.identity.user_scope_context_dedicated_action_required")
+	}
+	return s.updatePreparedUserWithinDataScope(ctx, user, existing, filter)
+}
+
+func (s *IdentityDomainService) PreviewUserScopeContextWithinDataScope(ctx context.Context, userID string, input identitymodel.IdentityUserScopeContextInput, actor identitymodel.Principal, permissionKey string) (identitymodel.IdentityUserScopeContextImpact, error) {
+	existing, proposed, filter, err := s.prepareUserScopeContextWithinDataScope(ctx, userID, input, actor, permissionKey)
+	if err != nil {
+		return identitymodel.IdentityUserScopeContextImpact{}, err
+	}
+	users, err := s.repo.ListIdentityUsers(ctx, s.tenant)
+	if err != nil {
+		return identitymodel.IdentityUserScopeContextImpact{}, err
+	}
+	affectedReportingUsers := 0
+	if existing.ManagerUserID != proposed.ManagerUserID {
+		prefix := strings.TrimRight(strings.TrimSpace(existing.ReportingPath), "/") + "/"
+		for _, user := range users {
+			if strings.HasPrefix(strings.TrimSpace(user.ReportingPath), prefix) {
+				if !filter.Unrestricted && !identitycontract.IdentityPermissionDataScopeAllows(actor, permissionKey, identitycontract.IdentityResourceFacts{
+					RecordID: user.UserID, OwnerUserID: user.UserID, OwnerOrgID: user.OrgID,
+				}) {
+					return identitymodel.IdentityUserScopeContextImpact{}, forbidden("backend.identity.data_scope_denied")
+				}
+				affectedReportingUsers++
+			}
+		}
+	}
+	changed := identityUserScopeContextChanged(existing, proposed)
+	return identitymodel.IdentityUserScopeContextImpact{
+		UserID:  existing.UserID,
+		Current: identityUserScopeContext(existing), Proposed: identityUserScopeContext(proposed),
+		ScopeRevisionWillChange: changed, SessionsRequireReauthorization: changed,
+		AffectedReportingUserCount: affectedReportingUsers,
+	}, nil
+}
+
+func (s *IdentityDomainService) UpdateUserScopeContextWithinDataScope(ctx context.Context, userID string, input identitymodel.IdentityUserScopeContextInput, actor identitymodel.Principal, permissionKey string) error {
+	existing, proposed, filter, err := s.prepareUserScopeContextWithinDataScope(ctx, userID, input, actor, permissionKey)
+	if err != nil {
+		return err
+	}
+	return s.updatePreparedUserWithinDataScope(ctx, proposed, existing, filter)
+}
+
+func (s *IdentityDomainService) prepareUserScopeContextWithinDataScope(ctx context.Context, userID string, input identitymodel.IdentityUserScopeContextInput, actor identitymodel.Principal, permissionKey string) (identitymodel.IdentityUser, identitymodel.IdentityUser, identitymodel.IdentityDataScopeFilter, error) {
+	userID = strings.TrimSpace(userID)
+	filter := identitycontract.IdentityPermissionDataScopeFilter(actor, permissionKey)
+	dataRepository, ok := s.repo.(identityrepository.IdentityUserDataScopeRepository)
+	if !ok {
+		return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, internalError("identity user data-scope repository unavailable", nil)
+	}
+	existing, found, err := dataRepository.GetIdentityUserWithinDataScope(ctx, s.tenant, userID, filter)
+	if err != nil {
+		return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, err
+	}
+	if !found {
+		return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, notFound("backend.identity.user_not_found", "user", userID)
+	}
+	proposed := existing
+	proposed.OrgID = strings.TrimSpace(input.OrgID)
+	proposed.SupportOrgID = strings.TrimSpace(input.SupportOrgID)
+	proposed.ManagerUserID = strings.TrimSpace(input.ManagerUserID)
+	if proposed.OrgID == "" {
+		return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, badRequest("backend.identity.user_organization_required", "org_id", "")
+	}
+	if err := validateIdentityUserScopeContextAuthority(actor, permissionKey, proposed, filter); err != nil {
+		return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, err
+	}
+	proposed, err = s.prepareUser(ctx, proposed)
+	if err != nil {
+		return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, err
+	}
+	if proposed.ManagerUserID != "" {
+		if _, managerFound, managerErr := dataRepository.GetIdentityUserWithinDataScope(ctx, s.tenant, proposed.ManagerUserID, filter); managerErr != nil {
+			return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, managerErr
+		} else if !managerFound {
+			return identitymodel.IdentityUser{}, identitymodel.IdentityUser{}, filter, forbidden("backend.identity.data_scope_denied")
+		}
+	}
+	return existing, proposed, filter, nil
+}
+
+func validateIdentityUserScopeContextAuthority(actor identitymodel.Principal, permissionKey string, proposed identitymodel.IdentityUser, filter identitymodel.IdentityDataScopeFilter) error {
+	if filter.Unrestricted {
+		return nil
+	}
+	if filter.Denied() || len(filter.OwnerOrgIDs) == 0 {
+		return forbidden("backend.identity.data_scope_denied")
+	}
+	if !identitycontract.IdentityPermissionDataScopeAllows(actor, permissionKey, identitycontract.IdentityResourceFacts{RecordID: proposed.UserID, OwnerUserID: proposed.UserID, OwnerOrgID: proposed.OrgID}) {
+		return forbidden("backend.identity.data_scope_denied")
+	}
+	if proposed.SupportOrgID != "" && !identityStringSliceContains(filter.OwnerOrgIDs, proposed.SupportOrgID) {
+		return forbidden("backend.identity.data_scope_denied")
+	}
+	return nil
+}
+
+func (s *IdentityDomainService) updatePreparedUserWithinDataScope(ctx context.Context, user, existing identitymodel.IdentityUser, filter identitymodel.IdentityDataScopeFilter) error {
+	user, err := s.prepareUser(ctx, user)
 	if err != nil {
 		return err
 	}
@@ -380,6 +481,18 @@ func (s *IdentityDomainService) UpdateUserWithinDataScope(ctx context.Context, u
 		return notFound("backend.identity.user_not_found", "user", user.UserID)
 	}
 	return nil
+}
+
+func identityUserScopeContextChanged(left, right identitymodel.IdentityUser) bool {
+	return strings.TrimSpace(left.OrgID) != strings.TrimSpace(right.OrgID) ||
+		strings.TrimSpace(left.SupportOrgID) != strings.TrimSpace(right.SupportOrgID) ||
+		strings.TrimSpace(left.ManagerUserID) != strings.TrimSpace(right.ManagerUserID)
+}
+
+func identityUserScopeContext(user identitymodel.IdentityUser) identitymodel.IdentityUserScopeContextInput {
+	return identitymodel.IdentityUserScopeContextInput{
+		OrgID: strings.TrimSpace(user.OrgID), SupportOrgID: strings.TrimSpace(user.SupportOrgID), ManagerUserID: strings.TrimSpace(user.ManagerUserID),
+	}
 }
 
 func (s *IdentityDomainService) prepareUser(ctx context.Context, user identitymodel.IdentityUser) (identitymodel.IdentityUser, error) {

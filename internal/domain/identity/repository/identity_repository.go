@@ -76,6 +76,10 @@ type IdentityOrganizationUnitDataScopeRepository interface {
 	GetIdentityOrganizationUnitWithinDataScope(context.Context, string, string, identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnit, bool, error)
 }
 
+type IdentityOrganizationUnitDataScopeSearchRepository interface {
+	SearchIdentityOrganizationUnitsWithinDataScope(context.Context, string, identitymodel.IdentityListQuery, identitymodel.IdentityDataScopeFilter) (identitymodel.IdentityOrganizationUnitPage, error)
+}
+
 type IdentityOrganizationUnitDataScopeMutationRepository interface {
 	UpsertIdentityOrganizationUnitsWithinDataScopeAtomically(context.Context, string, []identitymodel.IdentityOrganizationUnit, identitymodel.IdentityDataScopeFilter) (bool, error)
 }

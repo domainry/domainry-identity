@@ -43,17 +43,37 @@ func (h *IdentityHandler) inviteIdentityUser(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	user.UserID = strings.TrimSpace(user.UserID)
-	if err := h.users.CreateUserWithinDataScope(r.Context(), user, principal, "identity.users.invite"); err != nil {
-		h.writeServiceError(w, r, err)
-		return
-	}
-	persisted, found, err := h.users.UserByIDWithinDataScope(r.Context(), user.UserID, principal, "identity.users.invite")
+	result, err := h.executeIdentityAuthoringUpsert(r.Context(), "identity.user", user.UserID, r.Header.Get("Builder-Task-ID"), r.Header.Get("Idempotency-Key"), r.Header.Get("Expected-Schema-Hash"), user, principal,
+		func(ctx context.Context) (any, bool, error) {
+			return h.users.UserByIDWithinDataScope(ctx, user.UserID, principal, "identity.users.invite")
+		},
+		func(ctx context.Context) (any, error) {
+			if createErr := h.users.CreateUserWithinDataScope(ctx, user, principal, "identity.users.invite"); createErr != nil {
+				return nil, createErr
+			}
+			persisted, found, readErr := h.users.UserByIDWithinDataScope(ctx, user.UserID, principal, "identity.users.invite")
+			if readErr != nil {
+				return nil, readErr
+			}
+			if !found {
+				return nil, apperror.New(apperror.KindInternal, "backend.identity.user_not_found", nil, nil)
+			}
+			if auditErr := h.appendRequiredIdentityMutationAudit(ctx, r, principal, "identity_user_invitation_requested", "identity_user", user.UserID, "Created user and requested a one-time password-setup invitation", map[string]any{"status": persisted.Status}); auditErr != nil {
+				return nil, auditErr
+			}
+			return persisted, nil
+		})
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
-	if !found {
-		h.writeError(w, r, http.StatusInternalServerError, "backend.identity.user_not_found")
+	persisted, err := identityUserFromAuthoringValue(result.Value)
+	if err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	if result.Replayed {
+		h.writeServiceError(w, r, apperror.New(apperror.KindConflict, "backend.identity.invitation_already_requested", nil, nil))
 		return
 	}
 	receipt, err := security.SendPasswordInvitation(r.Context(), principal.TenantID, user.UserID)
@@ -64,7 +84,11 @@ func (h *IdentityHandler) inviteIdentityUser(w http.ResponseWriter, r *http.Requ
 		response.Invitation.Status = "failed"
 		response.DeliveryError = apperror.CodeOf(err)
 	}
-	h.appendIdentityMutationAudit(r, "identity_user_invited", "identity_user", user.UserID, "Created user with email password-setup invitation", map[string]any{"delivery_status": response.Invitation.Status})
+	h.appendIdentityMutationAudit(r, "identity_user_invitation_delivery_finished", "identity_user", user.UserID, "Finished password-setup invitation delivery attempt", map[string]any{"delivery_status": response.Invitation.Status})
+	writeIdentityOperationHeaders(w, result)
+	if result.ResourceHash != "" {
+		w.Header().Set(identityResourceHashHeader, result.ResourceHash)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	h.writeJSON(w, http.StatusCreated, response)
 }
@@ -85,12 +109,31 @@ func (h *IdentityHandler) resendIdentityInvitation(w http.ResponseWriter, r *htt
 		h.writeError(w, r, http.StatusServiceUnavailable, "auth.credential_email_unavailable")
 		return
 	}
+	if err := security.CheckCredentialEmail(r.Context(), principal.TenantID); err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.user.invitation.resend", "identity_user", user.UserID, r.Header.Get("Idempotency-Key"), map[string]any{"action": "resend_password_invitation"}, principal, func(ctx context.Context) (any, error) {
+		if auditErr := h.appendRequiredIdentityMutationAudit(ctx, r, principal, "identity_user_invitation_resend_requested", "identity_user", user.UserID, "Requested replacement one-time password-setup link", nil); auditErr != nil {
+			return nil, auditErr
+		}
+		return map[string]any{"user_id": user.UserID}, nil
+	})
+	if err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	if result.Replayed {
+		h.writeServiceError(w, r, apperror.New(apperror.KindConflict, "backend.identity.invitation_already_requested", nil, nil))
+		return
+	}
 	receipt, err := security.SendPasswordInvitation(r.Context(), principal.TenantID, user.UserID)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
 	h.appendIdentityMutationAudit(r, "identity_user_invitation_resent", "identity_user", user.UserID, "Sent replacement one-time password-setup link", nil)
+	writeIdentityOperationHeaders(w, result)
 	w.Header().Set("Cache-Control", "no-store")
 	h.writeJSON(w, http.StatusOK, receipt)
 }

@@ -78,7 +78,9 @@ func (binding *moduleBinding) PublishProjectRoles(ctx context.Context, catalog i
 		}
 	}
 	if binding.runtime.MetadataRuntime != nil {
-		binding.runtime.MetadataRuntime.ReplaceProjectObjects(projectObjects)
+		if err := binding.runtime.MetadataRuntime.ReplaceProjectObjectsForOwner(sourceOwner, projectObjects); err != nil {
+			return identitysdk.ProjectRoleCatalogReceipt{}, &identitysdk.Error{Class: identitysdk.ErrorClassConflict, Code: "identity.project_object_owner_conflict", Cause: err}
+		}
 		binding.runtime.MetadataRuntime.ReplaceProjectRoles(definitions)
 		binding.runtime.Identity.ReplaceRoleDefinitions(
 			binding.runtime.MetadataRuntime.EffectiveRoleDefinitions(

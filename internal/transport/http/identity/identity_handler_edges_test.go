@@ -111,12 +111,12 @@ func TestEffectiveMenusRejectsUnknownPrincipalAndPropagatesServiceError(t *testi
 }
 
 func TestIdentityOrganizationUnitHandlers(t *testing.T) {
-	repository := &identityHTTPRepository{organizationUnits: []identitymodel.IdentityOrganizationUnit{{OrganizationUnitID: "organizationUnit-1", Name: "Sales"}}}
+	repository := &identityHTTPRepository{organizationUnits: []identitymodel.IdentityOrganizationUnit{{ID: 1, OrganizationUnitID: "organizationUnit-1", Code: "SALES", Name: "Sales"}}}
 	handler, response := newIdentityHTTPHandler(repository)
-	w, request := identityRoleRequest(http.MethodGet, "/identity/organization-units", "", nil)
+	w, request := identityRoleRequest(http.MethodGet, "/identity/organization-units?page_size=1&search=sales&sort=name:desc", "", nil)
 	handler.listIdentityOrganizationUnits(w, request)
-	organizationUnits, ok := response.value.([]identitymodel.IdentityOrganizationUnit)
-	if response.status != http.StatusOK || !ok || len(organizationUnits) != 1 {
+	organizationUnits, ok := response.value.(identitymodel.IdentityOrganizationUnitPage)
+	if response.status != http.StatusOK || !ok || len(organizationUnits.Items) != 1 || organizationUnits.Total != 1 || organizationUnits.PageSize != 1 {
 		t.Fatalf("list status=%d value=%#v err=%v", response.status, response.value, response.err)
 	}
 

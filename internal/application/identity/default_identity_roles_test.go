@@ -22,6 +22,8 @@ func TestWithStandaloneIdentityRoleDefinitionsProvidesAdminAuthorityAndHonorsOve
 	for _, expected := range []string{
 		"identity.users.list",
 		"identity.users.update",
+		"identity.users.scope_context_impact",
+		"identity.users.scope_context_update",
 		"identity.roles.list",
 		"identity.role_permissions.publish",
 	} {

@@ -411,7 +411,7 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 		Principal: httpSupport.principal, WriteJSON: httpSupport.writeJSON, WriteError: httpSupport.writeError,
 		WriteServiceError: httpSupport.writeServiceError, DecodeJSON: httpSupport.decodeJSON,
 		SecurityAudit: anonymousSecurityAudit, SecurityPrincipal: principalSecurityAudit,
-		Authoring: identityauthoring.NewService(identitypersistence.NewIdentityAuthoringRepository(core.IdentityStore), nil, nil),
+		Authoring: identityauthoring.NewService(identitypersistence.NewIdentityAuthoringRepository(core.IdentityStore), core.IdentityStore.WithinIdentityTransaction, nil, nil),
 		Actions:   standaloneActions, PermissionCatalog: core.PermissionCatalog, ActionAuthorization: actionAuthorization, RoleDefinitions: roleDefinitionPublication,
 	})
 	identityRoutes := newRecordingRouteRegistrar(mux, standaloneActions)

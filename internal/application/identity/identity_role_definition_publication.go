@@ -85,6 +85,9 @@ func (service *IdentityRoleDefinitionPublicationService) PublishPermissions(ctx 
 	if err := service.permissions.ValidateDirectPermissionSelections(ctx, changedRolePermissionKeys(current.Permissions, requested)); err != nil {
 		return identitymodel.IdentityRolePermissionConfiguration{}, err
 	}
+	if err := validateRolePermissionGrantCeiling(principal, current.Permissions, requested); err != nil {
+		return identitymodel.IdentityRolePermissionConfiguration{}, err
+	}
 	revision, err := service.definitions.PublishIdentityRolePermissions(ctx, role.Key, requested, strings.TrimSpace(request.ExpectedSchemaHash), strings.TrimSpace(request.BusinessReason), strings.TrimSpace(request.OperationID), principal)
 	if err != nil {
 		return identitymodel.IdentityRolePermissionConfiguration{}, err
@@ -149,6 +152,9 @@ func (service *IdentityRoleDefinitionPublicationService) Create(ctx context.Cont
 	if err := service.permissions.ValidateDirectPermissionSelections(ctx, identitymodel.RolePermissionKeys(definition.Permissions)); err != nil {
 		return identitymodel.IdentityRoleDefinitionConfiguration{}, err
 	}
+	if err := validateRolePermissionGrantCeiling(principal, nil, definition.Permissions); err != nil {
+		return identitymodel.IdentityRoleDefinitionConfiguration{}, err
+	}
 	revision, err := service.definitions.CreateIdentityRoleDefinition(ctx, definition, strings.TrimSpace(request.BusinessReason), strings.TrimSpace(request.OperationID), principal)
 	if err != nil {
 		return identitymodel.IdentityRoleDefinitionConfiguration{}, err
@@ -176,6 +182,64 @@ func changedRolePermissionKeys(current, requested []identitymodel.RolePermission
 		}
 	}
 	return changed
+}
+
+func validateRolePermissionGrantCeiling(principal identitymodel.Principal, current, requested []identitymodel.RolePermission) error {
+	changed := changedRolePermissions(current, requested)
+	if len(changed) == 0 || identityStringListContains(principal.Role.GrantableRoleKeys, "*") {
+		return nil
+	}
+	for _, permission := range changed {
+		if rolePermissionWithinGrantCeiling(principal.Role.Permissions, permission) {
+			continue
+		}
+		return &apperror.AppError{
+			Kind: apperror.KindForbidden,
+			Code: "backend.identity.permission_grant_ceiling_exceeded",
+			Params: map[string]string{
+				"permission": permission.PermissionKey,
+				"data_scope": string(permission.DataScope),
+			},
+		}
+	}
+	return nil
+}
+
+func changedRolePermissions(current, requested []identitymodel.RolePermission) []identitymodel.RolePermission {
+	current, currentValid := identitymodel.NormalizeRolePermissions(current)
+	requested, requestedValid := identitymodel.NormalizeRolePermissions(requested)
+	if !currentValid || !requestedValid {
+		return requested
+	}
+	existing := make(map[string]identitymodel.RolePermission, len(current))
+	for _, permission := range current {
+		existing[permission.PermissionKey] = permission
+	}
+	changed := make([]identitymodel.RolePermission, 0, len(requested))
+	for _, permission := range requested {
+		if previous, found := existing[permission.PermissionKey]; !found || !reflect.DeepEqual(previous, permission) {
+			changed = append(changed, permission)
+		}
+	}
+	return changed
+}
+
+func rolePermissionWithinGrantCeiling(granted []identitymodel.RolePermission, requested identitymodel.RolePermission) bool {
+	for _, permission := range identitymodel.RolePermissionsForKey(granted, requested.PermissionKey) {
+		if permission.DataPolicy == nil && permission.DataScope == identitymodel.IdentityDataScopeAll {
+			return true
+		}
+		if requested.DataPolicy != nil {
+			if permission.DataPolicy != nil && reflect.DeepEqual(permission.DataPolicy, requested.DataPolicy) {
+				return true
+			}
+			continue
+		}
+		if permission.DataPolicy == nil && permission.DataScope == requested.DataScope {
+			return true
+		}
+	}
+	return false
 }
 
 func (service *IdentityRoleDefinitionPublicationService) Update(ctx context.Context, roleID string, request identitymodel.IdentityRoleDefinitionUpdateRequest, principal identitymodel.Principal) (identitymodel.IdentityRoleDefinitionConfiguration, error) {

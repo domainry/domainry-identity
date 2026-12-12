@@ -158,6 +158,10 @@ func (s Store) identityProjectionCount(ctx context.Context, tenantID, table stri
 	return total, err
 }
 
+func (s Store) Count(ctx context.Context, tenantID, table string, conditions []query.Predicate) (int, error) {
+	return s.identityProjectionCount(ctx, tenantID, table, conditions)
+}
+
 func (s Store) PageSQL(ctx context.Context, tenantID, table string, columns []string, queryValue identitymodel.IdentityListQuery, conditions []query.Predicate) (string, []any, error) {
 	orders := identityProjectionKeysetOrders(queryValue.Sort)
 	builder := query.NewTenantSelectBuilder(s.backend.SQLRenderer(), table, tenantID).

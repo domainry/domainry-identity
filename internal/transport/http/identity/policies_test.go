@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -76,6 +77,21 @@ func TestIdentityPolicyAuditHelpersCopyMetadata(t *testing.T) {
 	handler.appendIdentityMutationAudit(request, "event", "role", "role-1", "summary", nil)
 	if len(audit.events) != 1 || audit.events[0].Metadata["path"] != request.URL.Path {
 		t.Fatalf("nil metadata audit=%#v", audit.events)
+	}
+}
+
+func TestRequiredIdentityMutationAuditFailsClosed(t *testing.T) {
+	handler, _ := newIdentityHTTPHandler(&identityHTTPRepository{})
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-1", UserID: "admin-1"}
+	request, _ := http.NewRequest(http.MethodPatch, "/identity/organization-units/org-1", nil)
+	handler.audit = nil
+	if err := handler.appendRequiredIdentityMutationAudit(t.Context(), request, principal, "organization_updated", "identity_organization_unit", "org-1", "updated", nil); err == nil {
+		t.Fatal("missing audit dependency did not fail closed")
+	}
+	injected := errors.New("audit persistence unavailable")
+	handler.audit = auditapplication.NewAuditApplicationService(&identityHTTPAuditRepository{err: injected})
+	if err := handler.appendRequiredIdentityMutationAudit(t.Context(), request, principal, "organization_updated", "identity_organization_unit", "org-1", "updated", nil); !errors.Is(err, injected) {
+		t.Fatalf("audit error=%v", err)
 	}
 }
 

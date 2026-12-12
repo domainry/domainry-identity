@@ -1,6 +1,7 @@
 package authoring
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -67,6 +68,7 @@ type ExecutionResult struct {
 	Replayed     bool
 }
 
-type CurrentResource func() (value any, found bool, err error)
-type Authorize func() error
-type Execute func() (any, error)
+type CurrentResource func(context.Context) (value any, found bool, err error)
+type Authorize func(context.Context) error
+type Execute func(context.Context) (any, error)
+type Transaction func(context.Context, func(context.Context) error) error

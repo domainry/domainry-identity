@@ -28,6 +28,11 @@ type Execer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
+type mutationExecer interface {
+	Execer
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
 type Store struct {
 	backend Backend
 	now     func() string
@@ -553,17 +558,27 @@ func (s *Store) SetStatus(ctx context.Context, tenantID, userID string, status i
 	if err != nil {
 		return err
 	}
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return s.setStatusWithExecutor(ctx, executor, tenantID, userID, status)
+	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.setStatusWithExecutor(ctx, tx, tenantID, userID, status); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) setStatusWithExecutor(ctx context.Context, execer Execer, tenantID, userID string, status identitymodel.IdentityStatus) error {
 	now := timevalue.Millis(s.now())
 	statement, arguments, err := query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_users", tenantID).Set("status", string(status)).SetExpression("version", query.Add(query.Column("version"), query.Value(1))).Set("updated_at", now).Where(query.And(query.Equal("user_id", userID), query.NotEqual("status", "erased"), query.NotEqual("status", "deleted"))).Build()
 	if err != nil {
 		return fmt.Errorf("build identity user status update: %w", err)
 	}
-	result, err := tx.ExecContext(ctx, statement, arguments...)
+	result, err := execer.ExecContext(ctx, statement, arguments...)
 	if err != nil {
 		return err
 	}
@@ -579,10 +594,10 @@ func (s *Store) SetStatus(ctx context.Context, tenantID, userID string, status i
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+	if _, err := execer.ExecContext(ctx, statement, arguments...); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) SetStatusWithinDataScope(ctx context.Context, tenantID, userID string, status identitymodel.IdentityStatus, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
@@ -590,12 +605,26 @@ func (s *Store) SetStatusWithinDataScope(ctx context.Context, tenantID, userID s
 	if err != nil {
 		return false, err
 	}
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return s.setStatusWithinDataScopeWithExecutor(ctx, executor, tenantID, userID, status, scope)
+	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), tenantID, []string{userID}, scope)
+	allowed, err := s.setStatusWithinDataScopeWithExecutor(ctx, tx, tenantID, userID, status, scope)
+	if err != nil || !allowed {
+		return allowed, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) setStatusWithinDataScopeWithExecutor(ctx context.Context, execer mutationExecer, tenantID, userID string, status identitymodel.IdentityStatus, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	allowed, err := scopedUserMutationCandidatesExist(ctx, execer, s.backend.SQLRenderer(), tenantID, []string{userID}, scope)
 	if err != nil || !allowed {
 		return false, err
 	}
@@ -607,7 +636,7 @@ func (s *Store) SetStatusWithinDataScope(ctx context.Context, tenantID, userID s
 	if err != nil {
 		return false, fmt.Errorf("build identity user status update: %w", err)
 	}
-	result, err := tx.ExecContext(ctx, statement, arguments...)
+	result, err := execer.ExecContext(ctx, statement, arguments...)
 	if err != nil {
 		return false, err
 	}
@@ -620,10 +649,7 @@ func (s *Store) SetStatusWithinDataScope(ctx context.Context, tenantID, userID s
 	if err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
+	if _, err := execer.ExecContext(ctx, statement, arguments...); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -634,12 +660,26 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, tenantID, userID str
 	if err != nil {
 		return 0, false, err
 	}
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return s.disableWithinDataScopeWithExecutor(ctx, executor, tenantID, userID, scope)
+	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, false, err
 	}
 	defer tx.Rollback()
-	allowed, err := scopedUserMutationCandidatesExist(ctx, tx, s.backend.SQLRenderer(), tenantID, []string{userID}, scope)
+	revokedCount, allowed, err := s.disableWithinDataScopeWithExecutor(ctx, tx, tenantID, userID, scope)
+	if err != nil || !allowed {
+		return 0, allowed, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	return revokedCount, true, nil
+}
+
+func (s *Store) disableWithinDataScopeWithExecutor(ctx context.Context, execer mutationExecer, tenantID, userID string, scope identitymodel.IdentityDataScopeFilter) (int, bool, error) {
+	allowed, err := scopedUserMutationCandidatesExist(ctx, execer, s.backend.SQLRenderer(), tenantID, []string{userID}, scope)
 	if err != nil || !allowed {
 		return 0, false, err
 	}
@@ -657,7 +697,7 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, tenantID, userID str
 	if err != nil {
 		return 0, false, fmt.Errorf("build scoped identity account disable: %w", err)
 	}
-	result, err := tx.ExecContext(ctx, statement, arguments...)
+	result, err := execer.ExecContext(ctx, statement, arguments...)
 	if err != nil {
 		return 0, false, err
 	}
@@ -673,7 +713,7 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, tenantID, userID str
 	if err != nil {
 		return 0, false, err
 	}
-	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+	if _, err := execer.ExecContext(ctx, statement, arguments...); err != nil {
 		return 0, false, err
 	}
 	statement, arguments, err = query.NewTenantUpdateBuilder(s.backend.SQLRenderer(), "_identity_auth_refresh_tokens", tenantID).
@@ -684,15 +724,12 @@ func (s *Store) DisableWithinDataScope(ctx context.Context, tenantID, userID str
 	if err != nil {
 		return 0, false, fmt.Errorf("build identity refresh-token revocation: %w", err)
 	}
-	revoked, err := tx.ExecContext(ctx, statement, arguments...)
+	revoked, err := execer.ExecContext(ctx, statement, arguments...)
 	if err != nil {
 		return 0, false, err
 	}
 	revokedCount, err := revoked.RowsAffected()
 	if err != nil {
-		return 0, false, err
-	}
-	if err := tx.Commit(); err != nil {
 		return 0, false, err
 	}
 	return int(revokedCount), true, nil
@@ -702,7 +739,7 @@ func selectUsers(renderer ormdialect.Renderer, tenantID string) *query.SelectBui
 	return query.NewTenantSelectBuilder(renderer, "_identity_users", tenantID).Columns("id", "user_id", "name", "given_name", "middle_name", "family_name", "name_prefix", "name_suffix", "native_name", "name_locale", "email", "phone", "account_type", "locale", "timezone", "org_id", "support_org_id", "manager_user_id", "reporting_path", "worker_no", "worker_type", "work_status", "start_date", "end_date", "status", "version", "created_at", "updated_at")
 }
 
-func scopedUserMutationCandidatesExist(ctx context.Context, tx *sql.Tx, renderer ormdialect.Renderer, tenantID string, userIDs []string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func scopedUserMutationCandidatesExist(ctx context.Context, tx mutationExecer, renderer ormdialect.Renderer, tenantID string, userIDs []string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	if len(userIDs) == 0 {
 		return true, nil
 	}

@@ -60,10 +60,28 @@ func (h *IdentityHandler) executeIdentityAuthoringUpsert(
 		CapabilityKey: capabilityKey, ResourceID: resourceID, BuilderTaskID: builderTaskID,
 		IdempotencyKey: idempotencyKey, ExpectedResourceHash: expectedResourceHash, Payload: payload,
 	}, principal,
-		func() error { return identityAuthoringScopeAllowed(principal) },
-		func() (any, bool, error) { return current(ctx) },
-		func() (any, error) { return execute(ctx) },
+		func(context.Context) error { return identityAuthoringScopeAllowed(principal) },
+		func(transactionContext context.Context) (any, bool, error) { return current(transactionContext) },
+		func(transactionContext context.Context) (any, error) { return execute(transactionContext) },
 	)
+}
+
+func (h *IdentityHandler) executeIdentityAuthoringCommand(
+	ctx context.Context,
+	useCase, resourceType, resourceID, idempotencyKey string,
+	payload any,
+	principal identitymodel.Principal,
+	execute func(context.Context) (any, error),
+) (identityAuthoringResult, error) {
+	if h.authoring == nil {
+		return identityAuthoringResult{}, apperror.New(apperror.KindUnavailable, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
+	}
+	return h.authoring.ExecuteCommand(ctx, identityauthoring.CommandRequest{
+		UseCase: useCase, ResourceType: resourceType, ResourceID: resourceID,
+		IdempotencyKey: idempotencyKey, Payload: payload,
+	}, principal, func(context.Context) error {
+		return identityAuthoringScopeAllowed(principal)
+	}, execute)
 }
 
 func (h *IdentityHandler) writeIdentityAuthoringResult(w http.ResponseWriter, r *http.Request, status int, result identityAuthoringResult, err error) {
@@ -80,6 +98,18 @@ func (h *IdentityHandler) writeIdentityAuthoringResult(w http.ResponseWriter, r 
 		return
 	}
 	h.writeJSON(w, status, result.Value)
+}
+
+func (h *IdentityHandler) writeIdentityAuthoringNoContent(w http.ResponseWriter, r *http.Request, result identityAuthoringResult, err error) {
+	if err != nil {
+		h.writeServiceError(w, r, err)
+		return
+	}
+	writeIdentityOperationHeaders(w, result)
+	if result.ResourceHash != "" {
+		w.Header().Set(identityResourceHashHeader, result.ResourceHash)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func writeIdentityOperationHeaders(w http.ResponseWriter, result identityAuthoringResult) {

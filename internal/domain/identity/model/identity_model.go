@@ -98,6 +98,14 @@ type IdentityUserPage struct {
 	NextID   string         `json:"next_id,omitempty"`
 }
 
+type IdentityOrganizationUnitPage struct {
+	Items    []IdentityOrganizationUnit `json:"items"`
+	PageSize int                        `json:"page_size"`
+	Total    int                        `json:"total"`
+	HasNext  bool                       `json:"has_next"`
+	NextID   string                     `json:"next_id,omitempty"`
+}
+
 type IdentityUserDeletionImpact struct {
 	UserID                        string                        `json:"user_id"`
 	ProfileBindings               []IdentityProfileBinding      `json:"profile_bindings"`

@@ -68,11 +68,11 @@ func roleDefinitionPublicationCatalog(t *testing.T) *IdentityPermissionCatalogAp
 	return catalog
 }
 
-func TestRolePermissionPublishRequiresOnlyItsExactAction(t *testing.T) {
+func TestRolePermissionPublishRequiresItsExactActionAndExplicitGrantCeiling(t *testing.T) {
 	repository := &identityScopedRepository{roles: []identitymodel.IdentityRole{{RoleID: "reviewer", Key: "reviewer", Label: "Reviewer", Status: identitymodel.IdentityStatusActive}}}
 	publisher := &roleDefinitionPublisherSpy{}
 	service := NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repository, nil), roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish), GrantableRoleKeys: []string{"*"}}}
 	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
 
 	configuration, err := service.PublishPermissions(ctx, "reviewer", identitymodel.IdentityRolePermissionPublicationRequest{
@@ -98,7 +98,7 @@ func TestRolePermissionPublishPreservesExistingBundledPermission(t *testing.T) {
 	bundled := identitycontract.IdentityOrganizationUnitDeliveryResolvePermission
 	publisher := &roleDefinitionPublisherSpy{currentRole: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(bundled)}}
 	service := NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repository, nil), roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish), GrantableRoleKeys: []string{"*"}}}
 	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
 
 	requested := identityTestRolePermissions(bundled, identityTestDirectBusinessPermission)
@@ -117,7 +117,7 @@ func TestRolePermissionPublishCannotRewriteExistingBundledPermissionScope(t *tes
 	bundled := identitycontract.IdentityOrganizationUnitDeliveryResolvePermission
 	publisher := &roleDefinitionPublisherSpy{currentRole: identitymodel.RoleSchema{Permissions: identityTestScopedRolePermissions(identitymodel.IdentityDataScopeOwner, bundled)}}
 	service := NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repository, nil), roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish), GrantableRoleKeys: []string{"*"}}}
 	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
 
 	_, err := service.PublishPermissions(ctx, "reviewer", identitymodel.IdentityRolePermissionPublicationRequest{
@@ -135,7 +135,7 @@ func TestRolePermissionPublishCannotRewriteExistingBundledPermissionScope(t *tes
 func TestRoleCreateIsFailClosedForDataAuthority(t *testing.T) {
 	publisher := &roleDefinitionPublisherSpy{}
 	service := NewIdentityRoleDefinitionPublicationService(nil, roleDefinitionPublicationCatalog(t), publisher)
-	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolesCreate)}}
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolesCreate), GrantableRoleKeys: []string{"*"}}}
 
 	configuration, err := service.Create(t.Context(), identitymodel.IdentityRoleDefinitionMutationRequest{
 		Role: identitymodel.RoleSchema{
@@ -161,5 +161,46 @@ func TestRoleCreateIsFailClosedForDataAuthority(t *testing.T) {
 	}
 	if configuration.SchemaVersion != "1" || configuration.SchemaHash != "created-hash" {
 		t.Fatalf("created configuration = %#v", configuration)
+	}
+}
+
+func TestRolePermissionPublishRejectsPermissionAndScopeEscalation(t *testing.T) {
+	newService := func() (*IdentityRoleDefinitionPublicationService, *roleDefinitionPublisherSpy) {
+		repository := &identityScopedRepository{roles: []identitymodel.IdentityRole{{RoleID: "reviewer", Key: "reviewer", Label: "Reviewer", Status: identitymodel.IdentityStatusActive}}}
+		publisher := &roleDefinitionPublisherSpy{}
+		return NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repository, nil), roleDefinitionPublicationCatalog(t), publisher), publisher
+	}
+	request := identitymodel.IdentityRolePermissionPublicationRequest{
+		Permissions: identityTestRolePermissions(identityTestDirectBusinessPermission), ExpectedSchemaHash: "before-hash",
+		BusinessReason: "grant business permission", OperationID: "publish-ceiling",
+	}
+	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
+
+	service, publisher := newService()
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary", Role: identitymodel.RoleSchema{Permissions: identityTestRolePermissions(identitycontract.IdentityActionRolePermissionsPublish)}}
+	if _, err := service.PublishPermissions(ctx, "reviewer", request, principal); apperror.CodeOf(err) != "backend.identity.permission_grant_ceiling_exceeded" {
+		t.Fatalf("missing permission ceiling error=%v", err)
+	}
+	if len(publisher.publishedPermissions) != 0 {
+		t.Fatalf("permission escalation was published: %#v", publisher.publishedPermissions)
+	}
+
+	service, publisher = newService()
+	principal.Role.Permissions = append(principal.Role.Permissions, identityTestScopedRolePermissions(identitymodel.IdentityDataScopeOwner, identityTestDirectBusinessPermission)...)
+	if _, err := service.PublishPermissions(ctx, "reviewer", request, principal); apperror.CodeOf(err) != "backend.identity.permission_grant_ceiling_exceeded" {
+		t.Fatalf("scope ceiling error=%v", err)
+	}
+	if len(publisher.publishedPermissions) != 0 {
+		t.Fatalf("scope escalation was published: %#v", publisher.publishedPermissions)
+	}
+
+	service, publisher = newService()
+	request.Permissions = identityTestScopedRolePermissions(identitymodel.IdentityDataScopeOwner, identityTestDirectBusinessPermission)
+	request.OperationID = "publish-within-ceiling"
+	if _, err := service.PublishPermissions(ctx, "reviewer", request, principal); err != nil {
+		t.Fatalf("permission within ceiling rejected: %v", err)
+	}
+	if len(publisher.publishedPermissions) != 1 || publisher.publishedPermissions[0].DataScope != identitymodel.IdentityDataScopeOwner {
+		t.Fatalf("within-ceiling permission not published: %#v", publisher.publishedPermissions)
 	}
 }

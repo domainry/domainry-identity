@@ -10,10 +10,12 @@ import (
 
 func TestMetadataRuntimeComposesProjectObjectsWithoutReplacingIdentityObjects(t *testing.T) {
 	runtime := NewMetadataRuntime(metadataservice.SchemaSnapshotState{Objects: []definitionmodel.ObjectSchema{{Key: "identity_user", Fields: []definitionmodel.FieldSchema{{Key: "email"}}}}})
-	runtime.ReplaceProjectObjects([]definitionmodel.ObjectSchema{
+	if err := runtime.ReplaceProjectObjectsForOwner("project:crm", []definitionmodel.ObjectSchema{
 		{Key: "customer", Fields: []definitionmodel.FieldSchema{{Key: "name"}}},
 		{Key: "identity_user", Fields: []definitionmodel.FieldSchema{{Key: "application_override"}}},
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	objects := runtime.EffectiveAccessObjects()
 	if len(objects) != 2 || objects[0].Key != "customer" || objects[1].Key != "identity_user" {
 		t.Fatalf("objects=%#v", objects)
@@ -25,10 +27,33 @@ func TestMetadataRuntimeComposesProjectObjectsWithoutReplacingIdentityObjects(t 
 		t.Fatalf("project catalog polluted Identity metadata: %#v", schema.Objects)
 	}
 
-	runtime.ReplaceProjectObjects(nil)
+	if err := runtime.ReplaceProjectObjectsForOwner("project:crm", nil); err != nil {
+		t.Fatal(err)
+	}
 	objects = runtime.EffectiveAccessObjects()
 	if len(objects) != 1 || objects[0].Key != "identity_user" {
 		t.Fatalf("project catalog was not replaceable: %#v", objects)
+	}
+}
+
+func TestMetadataRuntimeKeepsRemoteProjectObjectsSourceOwned(t *testing.T) {
+	runtime := NewMetadataRuntime(metadataservice.SchemaSnapshotState{})
+	if err := runtime.ReplaceProjectObjectsForOwner("project:workplace", []definitionmodel.ObjectSchema{{Key: "booking"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.ReplaceProjectObjectsForOwner("project:knowledge", []definitionmodel.ObjectSchema{{Key: "knowledge_page"}}); err != nil {
+		t.Fatal(err)
+	}
+	objects := runtime.ProjectObjects()
+	if len(objects) != 2 || objects[0].Key != "booking" || objects[1].Key != "knowledge_page" {
+		t.Fatalf("objects=%#v", objects)
+	}
+	if err := runtime.ReplaceProjectObjectsForOwner("project:other", []definitionmodel.ObjectSchema{{Key: "booking"}}); err == nil {
+		t.Fatal("expected cross-owner object collision")
+	}
+	objects = runtime.ProjectObjects()
+	if len(objects) != 2 {
+		t.Fatalf("failed publication changed object catalog: %#v", objects)
 	}
 }
 

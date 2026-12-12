@@ -10,6 +10,7 @@ import (
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 	identitydatascope "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity/datascope"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/timevalue"
+	identitytransaction "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/transaction"
 	"github.com/domainry/domainry-orm/batch"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 	"github.com/domainry/domainry-orm/query"
@@ -25,6 +26,11 @@ type Backend interface {
 
 type Execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+type ScopedExecer interface {
+	Execer
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
 type Store struct {
@@ -257,11 +263,30 @@ func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, tenantI
 		return false, err
 	}
 	userID, roleID = strings.TrimSpace(userID), strings.TrimSpace(roleID)
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return s.RemoveUserAssignmentWithExecutorWithinDataScope(ctx, executor, tenantID, userID, roleID, scope)
+	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	removed, err := s.RemoveUserAssignmentWithExecutorWithinDataScope(ctx, tx, tenantID, userID, roleID, scope)
+	if err != nil || !removed {
+		return removed, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) RemoveUserAssignmentWithExecutorWithinDataScope(ctx context.Context, executor ScopedExecer, tenantID, userID, roleID string, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+	tenantID, err := tenant(tenantID)
+	if err != nil {
+		return false, err
+	}
+	userID, roleID = strings.TrimSpace(userID), strings.TrimSpace(roleID)
 	candidatePredicates := []query.Predicate{query.Equal("user_id", userID)}
 	if !scope.Unrestricted {
 		candidatePredicates = append(candidatePredicates, identitydatascope.UserPredicate(scope, query.Column("user_id"), query.Column("org_id")))
@@ -272,7 +297,7 @@ func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, tenantI
 		return false, fmt.Errorf("build scoped identity user-role removal candidate: %w", err)
 	}
 	var persistedUserID string
-	if err := tx.QueryRowContext(ctx, statement, arguments...).Scan(&persistedUserID); err == sql.ErrNoRows {
+	if err := executor.QueryRowContext(ctx, statement, arguments...).Scan(&persistedUserID); err == sql.ErrNoRows {
 		return false, nil
 	} else if err != nil {
 		return false, err
@@ -286,10 +311,7 @@ func (s *Store) RemoveUserAssignmentWithinDataScope(ctx context.Context, tenantI
 	if err != nil {
 		return false, fmt.Errorf("build scoped identity user-role assignment delete: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
+	if _, err := executor.ExecContext(ctx, statement, arguments...); err != nil {
 		return false, err
 	}
 	return true, nil

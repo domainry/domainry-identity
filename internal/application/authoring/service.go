@@ -23,19 +23,20 @@ var (
 const defaultLeaseTTL = 30 * time.Second
 
 type Service struct {
-	repository Repository
-	now        func() time.Time
-	newID      func() string
+	repository  Repository
+	transaction Transaction
+	now         func() time.Time
+	newID       func() string
 }
 
-func NewService(repository Repository, now func() time.Time, newID func() string) *Service {
+func NewService(repository Repository, transaction Transaction, now func() time.Time, newID func() string) *Service {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	if newID == nil {
 		newID = requestcontext.NewRequestID
 	}
-	return &Service{repository: repository, now: now, newID: newID}
+	return &Service{repository: repository, transaction: transaction, now: now, newID: newID}
 }
 
 func (s *Service) ExecuteUpsert(
@@ -54,17 +55,8 @@ func (s *Service) ExecuteUpsert(
 	if authorize == nil || current == nil || execute == nil {
 		return ExecutionResult{}, apperror.New(apperror.KindUnavailable, "backend.authoring.owner_contract_unavailable", nil, nil)
 	}
-	if err := authorize(); err != nil {
+	if err := authorize(ctx); err != nil {
 		return ExecutionResult{}, err
-	}
-	// Idempotency-Key is also used by lifecycle command routes. A direct
-	// authoring envelope is selected only by its builder/precondition headers;
-	// this keeps older owner routes that merely forward an idempotency key from
-	// being misclassified as builder authoring requests.
-	managed := request.BuilderTaskID != "" || request.ExpectedResourceHash != ""
-	if !managed {
-		value, err := execute()
-		return ExecutionResult{Value: value}, err
 	}
 	if request.CapabilityKey == "" || request.ResourceID == "" || request.BuilderTaskID == "" {
 		return ExecutionResult{}, apperror.New(apperror.KindBadRequest, "backend.authoring.request_identity_required", nil, nil)
@@ -73,7 +65,7 @@ func (s *Service) ExecuteUpsert(
 		return ExecutionResult{}, apperror.New(apperror.KindBadRequest, idempotency.ErrorCodeMissingKey, nil, nil)
 	}
 	if request.ExpectedResourceHash == "" {
-		request.ExpectedResourceHash = "empty"
+		return ExecutionResult{}, apperror.New(apperror.KindBadRequest, "backend.authoring.expected_resource_hash_required", nil, nil)
 	}
 	if trustedTaskID := TrustedBuilderTaskID(ctx); trustedTaskID != "" && trustedTaskID != request.BuilderTaskID {
 		return ExecutionResult{}, apperror.New(apperror.KindForbidden, "backend.authoring.builder_task_mismatch", nil, nil)
@@ -85,8 +77,8 @@ func (s *Service) ExecuteUpsert(
 	if err != nil {
 		return ExecutionResult{}, apperror.New(apperror.KindBadRequest, "backend.authoring.payload_invalid", err, nil)
 	}
-	return s.executeManaged(ctx, principal, request.IdempotencyKey, request.CapabilityKey+".upsert", request.CapabilityKey, request.ResourceID, fingerprint, func() (outcome, error) {
-		value, found, loadErr := current()
+	return s.executeManaged(ctx, principal, request.IdempotencyKey, request.CapabilityKey+".upsert", request.CapabilityKey, request.ResourceID, fingerprint, func(transactionContext context.Context) (outcome, error) {
+		value, found, loadErr := current(transactionContext)
 		if loadErr != nil {
 			return outcome{}, loadErr
 		}
@@ -97,11 +89,11 @@ func (s *Service) ExecuteUpsert(
 		if request.ExpectedResourceHash != actualHash {
 			return outcome{}, apperror.New(apperror.KindConflict, "backend.authoring.resource_hash_conflict", nil, map[string]string{"expected": request.ExpectedResourceHash, "actual": actualHash})
 		}
-		result, executeErr := execute()
+		result, executeErr := execute(transactionContext)
 		if executeErr != nil {
 			return outcome{}, executeErr
 		}
-		persisted, persistedFound, loadErr := current()
+		persisted, persistedFound, loadErr := current(transactionContext)
 		if loadErr != nil {
 			return outcome{}, loadErr
 		}
@@ -130,7 +122,7 @@ func (s *Service) ExecuteCommand(ctx context.Context, request CommandRequest, pr
 	if authorize == nil || execute == nil {
 		return ExecutionResult{}, apperror.New(apperror.KindUnavailable, "backend.authoring.owner_contract_unavailable", nil, nil)
 	}
-	if err := authorize(); err != nil {
+	if err := authorize(ctx); err != nil {
 		return ExecutionResult{}, err
 	}
 	fingerprint, err := idempotency.Fingerprint(idempotency.FingerprintInput{
@@ -139,8 +131,8 @@ func (s *Service) ExecuteCommand(ctx context.Context, request CommandRequest, pr
 	if err != nil {
 		return ExecutionResult{}, apperror.New(apperror.KindBadRequest, "backend.authoring.payload_invalid", err, nil)
 	}
-	return s.executeManaged(ctx, principal, request.IdempotencyKey, request.UseCase, request.ResourceType, request.ResourceID, fingerprint, func() (outcome, error) {
-		value, executeErr := execute()
+	return s.executeManaged(ctx, principal, request.IdempotencyKey, request.UseCase, request.ResourceType, request.ResourceID, fingerprint, func(transactionContext context.Context) (outcome, error) {
+		value, executeErr := execute(transactionContext)
 		return outcome{Value: value}, executeErr
 	})
 }
@@ -152,8 +144,8 @@ type outcome struct {
 	ErrorCode    string             `json:"error_code,omitempty"`
 }
 
-func (s *Service) executeManaged(ctx context.Context, principal identitymodel.Principal, key, useCase, resourceType, targetID, fingerprint string, execute func() (outcome, error)) (ExecutionResult, error) {
-	if s == nil || s.repository == nil {
+func (s *Service) executeManaged(ctx context.Context, principal identitymodel.Principal, key, useCase, resourceType, targetID, fingerprint string, execute func(context.Context) (outcome, error)) (ExecutionResult, error) {
+	if s == nil || s.repository == nil || s.transaction == nil {
 		return ExecutionResult{}, apperror.New(apperror.KindUnavailable, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
 	now := s.now().UTC()
@@ -180,28 +172,50 @@ func (s *Service) executeManaged(ctx context.Context, principal identitymodel.Pr
 	default:
 		return ExecutionResult{}, apperror.New(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
 	}
-	value, ownerErr := execute()
+	var value outcome
+	var ownerErr error
+	var completed Receipt
+	transactionErr := s.transaction(ctx, func(transactionContext context.Context) error {
+		value, ownerErr = execute(transactionContext)
+		if ownerErr != nil {
+			return ownerErr
+		}
+		encoded, marshalErr := json.Marshal(value)
+		if marshalErr != nil {
+			ownerErr = apperror.New(apperror.KindInternal, "backend.authoring.result_invalid", marshalErr, nil)
+			return ownerErr
+		}
+		var completeErr error
+		completed, completeErr = s.repository.Complete(transactionContext, Completion{
+			OperationID: claim.Receipt.OperationID, TenantID: claim.Receipt.TenantID, LeaseOwner: claim.Receipt.LeaseOwner,
+			FencingToken: claim.Receipt.FencingToken, Status: idempotency.StatusSucceeded, Result: encoded, CompletedAt: s.now().UTC(),
+		})
+		if completeErr != nil {
+			return apperror.New(apperror.KindConflict, idempotency.ErrorCodeLeaseLost, completeErr, nil)
+		}
+		return nil
+	})
 	if ownerErr != nil {
 		value.ErrorKind = apperror.KindOf(ownerErr)
 		value.ErrorCode = apperror.CodeOf(ownerErr)
+		encoded, marshalErr := json.Marshal(value)
+		if marshalErr != nil {
+			ownerErr = apperror.New(apperror.KindInternal, "backend.authoring.result_invalid", marshalErr, nil)
+			encoded = []byte(`{"error_kind":"internal","error_code":"backend.authoring.result_invalid"}`)
+		}
+		completed, completeErr := s.repository.Complete(ctx, Completion{
+			OperationID: claim.Receipt.OperationID, TenantID: claim.Receipt.TenantID, LeaseOwner: claim.Receipt.LeaseOwner,
+			FencingToken: claim.Receipt.FencingToken, Status: idempotency.StatusFailedTerminal, Result: encoded, CompletedAt: s.now().UTC(),
+		})
+		if completeErr != nil {
+			return ExecutionResult{}, apperror.New(apperror.KindConflict, idempotency.ErrorCodeLeaseLost, completeErr, nil)
+		}
+		return ExecutionResult{Value: value.Value, OperationID: completed.OperationID, ResourceHash: value.ResourceHash}, ownerErr
 	}
-	encoded, marshalErr := json.Marshal(value)
-	if marshalErr != nil {
-		ownerErr = apperror.New(apperror.KindInternal, "backend.authoring.result_invalid", marshalErr, nil)
-		encoded = []byte(`{"error_kind":"internal","error_code":"backend.authoring.result_invalid"}`)
+	if transactionErr != nil {
+		return ExecutionResult{}, transactionErr
 	}
-	status := idempotency.StatusSucceeded
-	if ownerErr != nil {
-		status = idempotency.StatusFailedTerminal
-	}
-	completed, completeErr := s.repository.Complete(ctx, Completion{
-		OperationID: claim.Receipt.OperationID, TenantID: claim.Receipt.TenantID, LeaseOwner: claim.Receipt.LeaseOwner,
-		FencingToken: claim.Receipt.FencingToken, Status: status, Result: encoded, CompletedAt: s.now().UTC(),
-	})
-	if completeErr != nil {
-		return ExecutionResult{}, apperror.New(apperror.KindConflict, idempotency.ErrorCodeLeaseLost, completeErr, nil)
-	}
-	return ExecutionResult{Value: value.Value, OperationID: completed.OperationID, ResourceHash: value.ResourceHash}, ownerErr
+	return ExecutionResult{Value: value.Value, OperationID: completed.OperationID, ResourceHash: value.ResourceHash}, nil
 }
 
 func replayResult(receipt Receipt) (ExecutionResult, error) {
