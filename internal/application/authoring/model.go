@@ -71,4 +71,5 @@ type ExecutionResult struct {
 type CurrentResource func(context.Context) (value any, found bool, err error)
 type Authorize func(context.Context) error
 type Execute func(context.Context) (any, error)
+type PrepareExecute func(context.Context) (Execute, error)
 type Transaction func(context.Context, func(context.Context) error) error

@@ -68,7 +68,8 @@ type IdentityLoginPolicies interface {
 type IdentityEnterpriseDomains interface {
 	ListEnterpriseDomains(context.Context, identitymodel.Principal) ([]authmodel.AuthEnterpriseDomain, error)
 	CreateEnterpriseDomain(context.Context, identitymodel.Principal, authmodel.AuthEnterpriseDomainCreate) (authmodel.AuthEnterpriseDomain, error)
-	VerifyEnterpriseDomain(context.Context, identitymodel.Principal, string, int64) (authmodel.AuthEnterpriseDomain, error)
+	PrepareEnterpriseDomainVerification(context.Context, identitymodel.Principal, string, int64) (authmodel.AuthEnterpriseDomainVerification, error)
+	CommitEnterpriseDomainVerification(context.Context, identitymodel.Principal, authmodel.AuthEnterpriseDomainVerification) (authmodel.AuthEnterpriseDomain, error)
 }
 
 type IdentityUserSecurityBatch interface {

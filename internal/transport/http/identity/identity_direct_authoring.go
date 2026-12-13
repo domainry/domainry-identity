@@ -84,6 +84,24 @@ func (h *IdentityHandler) executeIdentityAuthoringCommand(
 	}, execute)
 }
 
+func (h *IdentityHandler) executeIdentityPreparedAuthoringCommand(
+	ctx context.Context,
+	useCase, resourceType, resourceID, idempotencyKey string,
+	payload any,
+	principal identitymodel.Principal,
+	prepare identityauthoring.PrepareExecute,
+) (identityAuthoringResult, error) {
+	if h.authoring == nil {
+		return identityAuthoringResult{}, apperror.New(apperror.KindUnavailable, idempotency.ErrorCodeReceiptUnavailable, nil, nil)
+	}
+	return h.authoring.ExecutePreparedCommand(ctx, identityauthoring.CommandRequest{
+		UseCase: useCase, ResourceType: resourceType, ResourceID: resourceID,
+		IdempotencyKey: idempotencyKey, Payload: payload,
+	}, principal, func(context.Context) error {
+		return identityAuthoringScopeAllowed(principal)
+	}, prepare)
+}
+
 func (h *IdentityHandler) writeIdentityAuthoringResult(w http.ResponseWriter, r *http.Request, status int, result identityAuthoringResult, err error) {
 	if err != nil {
 		h.writeServiceError(w, r, err)

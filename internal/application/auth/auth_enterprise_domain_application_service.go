@@ -17,6 +17,7 @@ import (
 const (
 	authEnterpriseDomainChallengeTTL    = 24 * time.Hour
 	authEnterpriseDomainVerificationTTL = 30 * 24 * time.Hour
+	authEnterpriseDomainDNSLookupTTL    = 5 * time.Second
 )
 
 type AuthEnterpriseDomainTXTResolver interface {
@@ -89,64 +90,81 @@ func (s *AuthApplicationService) CreateEnterpriseDomain(ctx context.Context, pri
 	return item, nil
 }
 
-func (s *AuthApplicationService) VerifyEnterpriseDomain(ctx context.Context, principal identitymodel.Principal, domainID string, expectedRevision int64) (authmodel.AuthEnterpriseDomain, error) {
+func (s *AuthApplicationService) PrepareEnterpriseDomainVerification(ctx context.Context, principal identitymodel.Principal, domainID string, expectedRevision int64) (authmodel.AuthEnterpriseDomainVerification, error) {
+	repository, err := s.enterpriseDomainRepository(principal)
+	if err != nil {
+		return authmodel.AuthEnterpriseDomainVerification{}, err
+	}
+	domainID = strings.TrimSpace(domainID)
+	if domainID == "" {
+		return authmodel.AuthEnterpriseDomainVerification{}, authMutationError(apperror.KindBadRequest, "auth.enterprise_domain_id_required")
+	}
+	if expectedRevision < 1 {
+		return authmodel.AuthEnterpriseDomainVerification{}, authMutationError(apperror.KindBadRequest, "auth.enterprise_domain_revision_invalid")
+	}
+	item, found, err := repository.GetAuthEnterpriseDomain(ctx, principal.TenantID, domainID)
+	if err != nil {
+		return authmodel.AuthEnterpriseDomainVerification{}, err
+	}
+	if !found {
+		return authmodel.AuthEnterpriseDomainVerification{}, authMutationError(apperror.KindNotFound, "auth.enterprise_domain_not_found")
+	}
+	if item.Revision != expectedRevision {
+		return authmodel.AuthEnterpriseDomainVerification{}, authMutationError(apperror.KindConflict, "auth.enterprise_domain_revision_conflict")
+	}
+	now := time.Now().UTC()
+	effective := effectiveAuthEnterpriseDomain(item, now)
+	if effective.Status == authmodel.AuthEnterpriseDomainVerified {
+		return authmodel.AuthEnterpriseDomainVerification{Snapshot: effective, ExpectedRevision: expectedRevision}, nil
+	}
+	challengeExpiresAt, parseErr := time.Parse(time.RFC3339Nano, item.ChallengeExpiresAt)
+	if parseErr != nil || !challengeExpiresAt.After(now) || item.Status != authmodel.AuthEnterpriseDomainPending {
+		return authmodel.AuthEnterpriseDomainVerification{}, authMutationError(apperror.KindConflict, "auth.enterprise_domain_challenge_expired")
+	}
+	if s.enterpriseDomainResolver == nil {
+		return authmodel.AuthEnterpriseDomainVerification{}, authMutationError(apperror.KindUnavailable, "auth.enterprise_domain_resolver_unavailable")
+	}
+	lookupContext, cancel := context.WithTimeout(ctx, authEnterpriseDomainDNSLookupTTL)
+	defer cancel()
+	records, err := s.enterpriseDomainResolver.LookupTXT(lookupContext, item.DNSRecordName)
+	if err != nil {
+		return authmodel.AuthEnterpriseDomainVerification{}, authMutationErrorWithCause(apperror.KindUnavailable, "auth.enterprise_domain_dns_lookup_failed", err)
+	}
+	for _, record := range records {
+		if strings.TrimSpace(record) == item.DNSRecordValue {
+			return authmodel.AuthEnterpriseDomainVerification{Snapshot: item, ExpectedRevision: expectedRevision}, nil
+		}
+	}
+	return authmodel.AuthEnterpriseDomainVerification{}, authMutationError(apperror.KindBadRequest, "auth.enterprise_domain_dns_record_missing")
+}
+
+func (s *AuthApplicationService) CommitEnterpriseDomainVerification(ctx context.Context, principal identitymodel.Principal, verification authmodel.AuthEnterpriseDomainVerification) (authmodel.AuthEnterpriseDomain, error) {
 	repository, err := s.enterpriseDomainRepository(principal)
 	if err != nil {
 		return authmodel.AuthEnterpriseDomain{}, err
 	}
-	domainID = strings.TrimSpace(domainID)
-	if domainID == "" {
-		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindBadRequest, "auth.enterprise_domain_id_required")
+	snapshot := verification.Snapshot
+	if strings.TrimSpace(snapshot.DomainID) == "" || verification.ExpectedRevision < 1 || snapshot.Revision != verification.ExpectedRevision {
+		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindBadRequest, "auth.enterprise_domain_verification_invalid")
 	}
-	if expectedRevision < 1 {
-		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindBadRequest, "auth.enterprise_domain_revision_invalid")
-	}
-	item, found, err := repository.GetAuthEnterpriseDomain(ctx, principal.TenantID, domainID)
+	item, found, err := repository.GetAuthEnterpriseDomain(ctx, principal.TenantID, snapshot.DomainID)
 	if err != nil {
 		return authmodel.AuthEnterpriseDomain{}, err
 	}
 	if !found {
 		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindNotFound, "auth.enterprise_domain_not_found")
 	}
-	if item.Revision != expectedRevision {
+	if item.Revision != verification.ExpectedRevision || item.Domain != snapshot.Domain || item.Status != snapshot.Status ||
+		item.DNSRecordName != snapshot.DNSRecordName || item.DNSRecordValue != snapshot.DNSRecordValue || item.ChallengeExpiresAt != snapshot.ChallengeExpiresAt {
 		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindConflict, "auth.enterprise_domain_revision_conflict")
 	}
 	now := time.Now().UTC()
-	effective := effectiveAuthEnterpriseDomain(item, now)
-	if effective.Status == authmodel.AuthEnterpriseDomainVerified {
-		return effective, nil
+	if effectiveAuthEnterpriseDomain(item, now).Status == authmodel.AuthEnterpriseDomainVerified {
+		return item, nil
 	}
 	challengeExpiresAt, parseErr := time.Parse(time.RFC3339Nano, item.ChallengeExpiresAt)
 	if parseErr != nil || !challengeExpiresAt.After(now) || item.Status != authmodel.AuthEnterpriseDomainPending {
-		item.Status = authmodel.AuthEnterpriseDomainExpired
-		item.Revision++
-		item.UpdatedBy = principal.UserID
-		item.UpdatedAt = now.Format(time.RFC3339Nano)
-		changed, err := repository.PublishAuthEnterpriseDomain(ctx, item, expectedRevision)
-		if err != nil {
-			return authmodel.AuthEnterpriseDomain{}, err
-		}
-		if !changed {
-			return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindConflict, "auth.enterprise_domain_revision_conflict")
-		}
 		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindConflict, "auth.enterprise_domain_challenge_expired")
-	}
-	if s.enterpriseDomainResolver == nil {
-		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindUnavailable, "auth.enterprise_domain_resolver_unavailable")
-	}
-	records, err := s.enterpriseDomainResolver.LookupTXT(ctx, item.DNSRecordName)
-	if err != nil {
-		return authmodel.AuthEnterpriseDomain{}, authMutationErrorWithCause(apperror.KindUnavailable, "auth.enterprise_domain_dns_lookup_failed", err)
-	}
-	matched := false
-	for _, record := range records {
-		if strings.TrimSpace(record) == item.DNSRecordValue {
-			matched = true
-			break
-		}
-	}
-	if !matched {
-		return authmodel.AuthEnterpriseDomain{}, authMutationError(apperror.KindBadRequest, "auth.enterprise_domain_dns_record_missing")
 	}
 	before := item
 	item.Status = authmodel.AuthEnterpriseDomainVerified
@@ -155,7 +173,7 @@ func (s *AuthApplicationService) VerifyEnterpriseDomain(ctx context.Context, pri
 	item.Revision++
 	item.UpdatedBy = principal.UserID
 	item.UpdatedAt = now.Format(time.RFC3339Nano)
-	changed, err := repository.PublishAuthEnterpriseDomain(ctx, item, expectedRevision)
+	changed, err := repository.PublishAuthEnterpriseDomain(ctx, item, verification.ExpectedRevision)
 	if err != nil {
 		return authmodel.AuthEnterpriseDomain{}, err
 	}

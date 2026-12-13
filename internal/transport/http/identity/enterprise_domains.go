@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	identityauthoring "github.com/domainry/domainry-identity/internal/application/authoring"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 )
 
@@ -57,8 +58,14 @@ func (h *IdentityHandler) verifyIdentityEnterpriseDomain(w http.ResponseWriter, 
 	}
 	domainID := strings.TrimSpace(r.PathValue("domainID"))
 	principal := h.principal(r)
-	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.enterprise_domain.verify", "auth_enterprise_domain", domainID, r.Header.Get("Idempotency-Key"), input, principal, func(ctx context.Context) (any, error) {
-		return h.enterpriseDomains.VerifyEnterpriseDomain(ctx, principal, domainID, input.ExpectedRevision)
+	result, err := h.executeIdentityPreparedAuthoringCommand(r.Context(), "identity.enterprise_domain.verify", "auth_enterprise_domain", domainID, r.Header.Get("Idempotency-Key"), input, principal, func(ctx context.Context) (identityauthoring.Execute, error) {
+		verification, prepareErr := h.enterpriseDomains.PrepareEnterpriseDomainVerification(ctx, principal, domainID, input.ExpectedRevision)
+		if prepareErr != nil {
+			return nil, prepareErr
+		}
+		return func(transactionContext context.Context) (any, error) {
+			return h.enterpriseDomains.CommitEnterpriseDomainVerification(transactionContext, principal, verification)
+		}, nil
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	h.writeIdentityAuthoringResult(w, r, http.StatusOK, result, err)

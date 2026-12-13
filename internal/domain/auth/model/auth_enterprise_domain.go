@@ -35,6 +35,11 @@ type AuthEnterpriseDomainCreate struct {
 	Domain string `json:"domain"`
 }
 
+type AuthEnterpriseDomainVerification struct {
+	Snapshot         AuthEnterpriseDomain
+	ExpectedRevision int64
+}
+
 func NormalizeAuthEnterpriseDomain(value string) (string, error) {
 	value = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
 	if value == "" || strings.HasPrefix(value, "*.") || strings.ContainsAny(value, "/@:*[]") {
