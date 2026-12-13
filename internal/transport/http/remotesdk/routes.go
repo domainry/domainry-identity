@@ -15,6 +15,10 @@ type applicationServiceTokenAuthority interface {
 	VerifyApplicationServiceToken(context.Context, identitysdk.VerifyApplicationServiceTokenRequest) (identitysdk.ApplicationServicePrincipal, error)
 }
 
+type browserOTPVerifier interface {
+	VerifyBrowserOTP(context.Context, identitysdk.ApplicationKey, string, string, string) (identitysdk.AuthenticationOutcome, error)
+}
+
 type actionAssuranceBinding interface {
 	ActionAssurance() identitysdk.ActionAssurance
 }
@@ -158,6 +162,32 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		support.writeJSON(w, http.StatusOK, challenge)
+	})
+	registrar.HandleFunc("POST /identity/browser/providers/{provider}/verify", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input struct {
+			ApplicationKey identitysdk.ApplicationKey `json:"application_key"`
+			State          string                     `json:"state"`
+			Code           string                     `json:"code"`
+		}
+		if !support.decodeJSON(w, r, &input) {
+			return
+		}
+		if browserRegistry == nil || !browserRegistry.Authorize(r.Header.Get("Authorization"), input.ApplicationKey) {
+			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
+			return
+		}
+		verifier, ok := binding.(browserOTPVerifier)
+		if !ok {
+			support.writeError(w, r, http.StatusNotImplemented, "identity.challenge_authentication_unavailable")
+			return
+		}
+		outcome, err := verifier.VerifyBrowserOTP(r.Context(), input.ApplicationKey, r.PathValue("provider"), input.State, input.Code)
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
+		support.writeJSON(w, http.StatusOK, outcome)
 	})
 	registrar.HandleFunc("POST /identity/browser/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var request identitysdk.RefreshRequest

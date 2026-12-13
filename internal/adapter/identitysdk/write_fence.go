@@ -29,6 +29,10 @@ type FederatedLoginTransactionReader interface {
 	FederatedLoginTenant(context.Context, string, string, time.Time) (string, bool, error)
 }
 
+type browserOTPTransactionReader interface {
+	BrowserOTPApplication(context.Context, string, string, string, time.Time) (string, error)
+}
+
 func (binding *sdkBinding) requireMutableTenant(ctx context.Context, tenantID identitysdk.TenantID) error {
 	tenant := strings.TrimSpace(string(tenantID))
 	if !identitysdk.TenantID(tenant).Valid() {

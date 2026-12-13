@@ -293,6 +293,36 @@ func (s AuthStore) FederatedLoginTenant(ctx context.Context, provider, state str
 	return tenantID, true, nil
 }
 
+func (s AuthStore) BrowserOTPApplication(ctx context.Context, tenantID, provider, state string, now time.Time) (string, error) {
+	provider, state = strings.ToLower(strings.TrimSpace(provider)), strings.TrimSpace(state)
+	stateHash := authLoginStateHash(state)
+	statement, args, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenantID).
+		Columns("payload_json").Where(query.And(
+		query.Equal("state_hash", stateHash), query.Equal("provider_key", provider),
+		query.Equal("challenge_status", authmodel.AuthChallengeStatusActive), query.Equal("consumed_at", int64(0)),
+		query.GreaterThan("expires_at", now.UTC().UnixMilli()),
+	)).Limit(1).Build()
+	if err != nil {
+		return "", err
+	}
+	var envelope string
+	if err := s.db.QueryRowContext(ctx, statement, args...).Scan(&envelope); err != nil {
+		if err == sql.ErrNoRows {
+			return "", nil
+		}
+		return "", err
+	}
+	plain, err := s.loginSecrets.Decrypt(ctx, tenantID, stateHash, envelope)
+	if err != nil {
+		return "", err
+	}
+	challenge, err := unmarshalPersistedAuthProviderChallenge(plain)
+	if err != nil {
+		return "", err
+	}
+	return challenge.ApplicationKey, nil
+}
+
 func (s AuthStore) ConsumeAuthOTPTransaction(ctx context.Context, tenantID, provider, state, code string, allowedPurposes []string, expectedUserID string, maxAttempts int, now time.Time) (authmodel.AuthProviderChallenge, bool, error) {
 	tenantID, err := authTenantID(tenantID)
 	if err != nil {

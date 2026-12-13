@@ -491,6 +491,30 @@ func (adapter sdkAuthentication) VerifyOTPOutcome(ctx context.Context, request i
 	return adapter.authenticationOutcome(ctx, outcome, "", err)
 }
 
+func (binding *sdkBinding) VerifyBrowserOTP(ctx context.Context, application identitysdk.ApplicationKey, provider, state, code string) (identitysdk.AuthenticationOutcome, error) {
+	tenant, err := binding.federatedLoginTenant(ctx, provider, state)
+	if err != nil {
+		return identitysdk.AuthenticationOutcome{}, err
+	}
+	if err := binding.requireMutableTenant(ctx, tenant); err != nil {
+		return identitysdk.AuthenticationOutcome{}, err
+	}
+	reader, ok := binding.loginTransactions.(browserOTPTransactionReader)
+	if !ok {
+		return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.login_transaction_unavailable"}
+	}
+	owner, err := reader.BrowserOTPApplication(ctx, string(tenant), provider, state, binding.clock.Now().UTC())
+	if err != nil {
+		return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.login_transaction_unavailable", Cause: err}
+	}
+	if !application.Valid() || owner != string(application) {
+		return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.provider_state_invalid"}
+	}
+	return (sdkAuthentication{binding: binding}).VerifyOTPOutcome(ctx, identitysdk.VerifyOTPRequest{
+		TenantID: tenant, Provider: provider, State: state, Code: code,
+	})
+}
+
 func (adapter sdkAuthentication) RefreshSession(ctx context.Context, request identitysdk.RefreshRequest) (identitysdk.AuthSession, error) {
 	if !request.TenantID.Valid() && adapter.binding.resolveRefreshTenant != nil {
 		tenantID, found, err := adapter.binding.resolveRefreshTenant(ctx, strings.TrimSpace(request.RefreshToken))

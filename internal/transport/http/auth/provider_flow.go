@@ -97,13 +97,7 @@ func (h *AuthHandler) authProviderVerify(w http.ResponseWriter, r *http.Request)
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	var tenantID string
-	var ok bool
-	if strings.TrimSpace(req.TenantID) == "" && strings.TrimSpace(req.State) != "" {
-		tenantID, ok = h.requireMutableFederatedLogin(w, r, provider, req.State)
-	} else {
-		tenantID, ok = h.requireTenant(w, r, req.TenantID)
-	}
+	tenantID, ok := h.requireTenant(w, r, req.TenantID)
 	if !ok {
 		return
 	}
