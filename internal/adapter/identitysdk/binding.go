@@ -21,53 +21,55 @@ import (
 )
 
 type BindingDependencies struct {
-	Subjects              SubjectLifecycle
-	TenantResolver        identitysdk.TenantResolver
-	Config                config.Config
-	Authentication        *authapplication.AuthApplicationService
-	ProviderConfiguration *authapplication.AuthProviderApplicationService
-	ProviderFlows         *authapplication.AuthProviderFlowApplicationService
-	ProviderCallback      authcontract.AuthProviderCallbackAdapter
-	ProviderPassword      authcontract.AuthProviderPasswordAdapter
-	EffectiveAccess       *identityapplication.IdentityEffectiveAccessApplicationService
-	Identity              *identityapplication.IdentityApplicationService
-	Applications          *authapplication.AuthApplicationRegistrationService
-	Permissions           *identityapplication.IdentityPermissionCatalogApplicationService
-	RoleCatalog           *identityapplication.IdentityGlobalRoleCatalogApplicationService
-	HandlerDelivery       *identityapplication.IdentityHandlerDeliveryApplicationService
-	OrganizationUnits     *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
-	Clock                 identitysdk.Clock
-	MutationFence         IdentityMutationFence
-	OperationsPersistence OperationsPersistence
-	LoginTransactions     FederatedLoginTransactionReader
-	ResolveLoginTenant    func(context.Context, string) (identitysdk.TenantID, bool, error)
-	ResolveRefreshTenant  func(context.Context, string) (identitysdk.TenantID, bool, error)
+	Subjects                      SubjectLifecycle
+	TenantResolver                identitysdk.TenantResolver
+	Config                        config.Config
+	Authentication                *authapplication.AuthApplicationService
+	ProviderConfiguration         *authapplication.AuthProviderApplicationService
+	ProviderFlows                 *authapplication.AuthProviderFlowApplicationService
+	ProviderCallback              authcontract.AuthProviderCallbackAdapter
+	ProviderPassword              authcontract.AuthProviderPasswordAdapter
+	EffectiveAccess               *identityapplication.IdentityEffectiveAccessApplicationService
+	Identity                      *identityapplication.IdentityApplicationService
+	Applications                  *authapplication.AuthApplicationRegistrationService
+	Permissions                   *identityapplication.IdentityPermissionCatalogApplicationService
+	RoleCatalog                   *identityapplication.IdentityGlobalRoleCatalogApplicationService
+	HandlerDelivery               *identityapplication.IdentityHandlerDeliveryApplicationService
+	OrganizationUnits             *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
+	Clock                         identitysdk.Clock
+	MutationFence                 IdentityMutationFence
+	OperationsPersistence         OperationsPersistence
+	LoginTransactions             FederatedLoginTransactionReader
+	ResolveLoginTenant            func(context.Context, string) (identitysdk.TenantID, bool, error)
+	ResolveRefreshTenant          func(context.Context, string) (identitysdk.TenantID, bool, error)
+	ResolveEnterpriseDomainTenant func(context.Context, string, time.Time) (string, bool, error)
 }
 
 type sdkBinding struct {
-	subjects                  SubjectLifecycle
-	tenantResolver            identitysdk.TenantResolver
-	descriptor                identitysdk.Descriptor
-	auth                      *authapplication.AuthApplicationService
-	providers                 *authapplication.AuthProviderApplicationService
-	flows                     *authapplication.AuthProviderFlowApplicationService
-	providerCallback          authcontract.AuthProviderCallbackAdapter
-	providerPassword          authcontract.AuthProviderPasswordAdapter
-	access                    *identityapplication.IdentityEffectiveAccessApplicationService
-	identity                  *identityapplication.IdentityApplicationService
-	applications              *authapplication.AuthApplicationRegistrationService
-	permissions               *identityapplication.IdentityPermissionCatalogApplicationService
-	roleCatalog               *identityapplication.IdentityGlobalRoleCatalogApplicationService
-	handlerDelivery           *identityapplication.IdentityHandlerDeliveryApplicationService
-	organizationUnits         *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
-	clock                     identitysdk.Clock
-	mutationFence             IdentityMutationFence
-	operationsPersistence     OperationsPersistence
-	loginTransactions         FederatedLoginTransactionReader
-	loginApplicationTenantID  identitysdk.TenantID
-	globalBrowserApplications map[string][]string
-	resolveLoginTenant        func(context.Context, string) (identitysdk.TenantID, bool, error)
-	resolveRefreshTenant      func(context.Context, string) (identitysdk.TenantID, bool, error)
+	subjects                      SubjectLifecycle
+	tenantResolver                identitysdk.TenantResolver
+	descriptor                    identitysdk.Descriptor
+	auth                          *authapplication.AuthApplicationService
+	providers                     *authapplication.AuthProviderApplicationService
+	flows                         *authapplication.AuthProviderFlowApplicationService
+	providerCallback              authcontract.AuthProviderCallbackAdapter
+	providerPassword              authcontract.AuthProviderPasswordAdapter
+	access                        *identityapplication.IdentityEffectiveAccessApplicationService
+	identity                      *identityapplication.IdentityApplicationService
+	applications                  *authapplication.AuthApplicationRegistrationService
+	permissions                   *identityapplication.IdentityPermissionCatalogApplicationService
+	roleCatalog                   *identityapplication.IdentityGlobalRoleCatalogApplicationService
+	handlerDelivery               *identityapplication.IdentityHandlerDeliveryApplicationService
+	organizationUnits             *identityapplication.IdentityOrganizationUnitDeliveryApplicationService
+	clock                         identitysdk.Clock
+	mutationFence                 IdentityMutationFence
+	operationsPersistence         OperationsPersistence
+	loginTransactions             FederatedLoginTransactionReader
+	loginApplicationTenantID      identitysdk.TenantID
+	globalBrowserApplications     map[string][]string
+	resolveLoginTenant            func(context.Context, string) (identitysdk.TenantID, bool, error)
+	resolveRefreshTenant          func(context.Context, string) (identitysdk.TenantID, bool, error)
+	resolveEnterpriseDomainTenant func(context.Context, string, time.Time) (string, bool, error)
 }
 
 func NewBinding(dependencies BindingDependencies) (identitysdk.Binding, error) {
@@ -89,7 +91,8 @@ func NewBinding(dependencies BindingDependencies) (identitysdk.Binding, error) {
 		subjects: dependencies.Subjects, mutationFence: dependencies.MutationFence, operationsPersistence: dependencies.OperationsPersistence, loginTransactions: dependencies.LoginTransactions,
 		loginApplicationTenantID:  identitysdk.TenantID(strings.TrimSpace(dependencies.Config.IdentityTenantID)),
 		globalBrowserApplications: cloneGlobalBrowserApplications(dependencies.Config.IdentityGlobalBrowserApplications),
-		resolveLoginTenant:        dependencies.ResolveLoginTenant, resolveRefreshTenant: dependencies.ResolveRefreshTenant}
+		resolveLoginTenant:        dependencies.ResolveLoginTenant, resolveRefreshTenant: dependencies.ResolveRefreshTenant,
+		resolveEnterpriseDomainTenant: dependencies.ResolveEnterpriseDomainTenant}
 	return binding, nil
 }
 
@@ -262,16 +265,36 @@ func sdkActionAssuranceReceipt(receipt authmodel.AuthActionAssuranceReceipt) ide
 var _ identitysdk.ActionAssurance = sdkActionAssurance{}
 
 func (adapter sdkAuthentication) Providers(ctx context.Context, query identitysdk.ProviderQuery) ([]identitysdk.Provider, error) {
+	enterprise := query.EnterpriseDomain != ""
+	if enterprise {
+		if query.TenantID != "" {
+			return nil, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.enterprise_login_request_invalid"}
+		}
+		tenant, err := adapter.binding.enterpriseLoginTenant(ctx, query.EnterpriseDomain)
+		if err != nil || tenant == "" {
+			return []identitysdk.Provider{}, err
+		}
+		query.TenantID = tenant
+	}
 	if !query.TenantID.Valid() {
 		return nil, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "backend.tenant_scope_required"}
 	}
-	values, err := adapter.binding.providers.ListPublic(requestcontext.WithTenantID(ctx, string(query.TenantID)))
+	tenantContext := requestcontext.WithTenantID(ctx, string(query.TenantID))
+	listPublic := adapter.binding.providers.ListPublic
+	if enterprise {
+		listPublic = adapter.binding.providers.ListPublicEnterprise
+	}
+	values, err := listPublic(tenantContext)
 	if err != nil {
 		return nil, sdkBoundaryError(err)
 	}
 	providers := make([]identitysdk.Provider, 0, len(values))
 	for _, value := range values {
 		provider := identitysdk.Provider{Key: sdkMapString(value, "key"), Label: sdkMapString(value, "label"), Type: sdkMapString(value, "type"), Enabled: sdkMapBool(value, "enabled"), Priority: sdkMapString(value, "priority"), Market: sdkMapString(value, "market"), Issuer: sdkMapString(value, "issuer"), AuthURL: sdkMapString(value, "auth_url"), RedirectURL: sdkMapString(value, "redirect_url"), Scope: sdkMapString(value, "scope")}
+		if enterprise {
+			providers = append(providers, identitysdk.Provider{Key: provider.Key, Label: provider.Label, Type: provider.Type, Enabled: true})
+			continue
+		}
 		provider.Markets, provider.Channels = sdkMapStrings(value, "markets"), sdkMapStrings(value, "channels")
 		providers = append(providers, provider)
 	}
@@ -335,6 +358,27 @@ func (adapter sdkAuthentication) LoginWithPasswordOutcome(ctx context.Context, r
 
 func (adapter sdkAuthentication) BeginFederatedLogin(ctx context.Context, request identitysdk.BeginFederatedLoginRequest) (identitysdk.ProviderChallenge, error) {
 	application := identitysdk.ApplicationRef{TenantID: adapter.binding.loginApplicationTenantID, ApplicationKey: request.ApplicationKey}
+	if request.EnterpriseDomain != "" {
+		if request.TenantID != "" {
+			return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.enterprise_login_request_invalid"}
+		}
+		tenant, err := adapter.binding.enterpriseLoginTenant(ctx, request.EnterpriseDomain)
+		if err != nil {
+			return identitysdk.ProviderChallenge{}, err
+		}
+		if tenant == "" {
+			return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.provider_not_configured"}
+		}
+		application.TenantID = tenant
+		tenantContext := requestcontext.WithTenantID(ctx, string(tenant))
+		eligible, err := adapter.binding.providers.TenantFederationEnabled(tenantContext, request.Provider)
+		if err != nil {
+			return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
+		}
+		if !eligible {
+			return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.provider_not_configured"}
+		}
+	}
 	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_invalid"}
 	}
@@ -352,6 +396,31 @@ func (adapter sdkAuthentication) BeginFederatedLogin(ctx context.Context, reques
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
 	}
 	return sdkProviderChallenge(result), nil
+}
+
+func (binding *sdkBinding) enterpriseLoginTenant(ctx context.Context, domain string) (identitysdk.TenantID, error) {
+	normalized, err := authmodel.NormalizeAuthEnterpriseDomain(domain)
+	if err != nil {
+		return "", &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.enterprise_login_request_invalid"}
+	}
+	if binding.resolveEnterpriseDomainTenant == nil {
+		return "", &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.enterprise_login_unavailable"}
+	}
+	rawTenant, found, err := binding.resolveEnterpriseDomainTenant(ctx, normalized, binding.clock.Now())
+	if err != nil {
+		return "", &identitysdk.Error{Class: identitysdk.ErrorClassUnavailable, Code: "identity.enterprise_login_unavailable", Cause: err}
+	}
+	tenantID := identitysdk.TenantID(rawTenant)
+	if !found || !tenantID.Valid() {
+		return "", nil
+	}
+	if err := binding.requireMutableTenant(ctx, tenantID); err != nil {
+		if classified, ok := err.(*identitysdk.Error); ok && (classified.Class == identitysdk.ErrorClassForbidden || classified.Class == identitysdk.ErrorClassConflict) {
+			return "", nil
+		}
+		return "", err
+	}
+	return tenantID, nil
 }
 
 func (adapter sdkAuthentication) ExchangeAuthorizationCode(ctx context.Context, request identitysdk.ExchangeAuthorizationCodeRequest) (identitysdk.AuthSession, error) {

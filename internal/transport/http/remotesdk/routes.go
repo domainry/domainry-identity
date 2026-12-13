@@ -107,11 +107,36 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		// password/tenant-discovery path without exposing cross-tenant metadata.
 		support.writeJSON(w, http.StatusOK, []identitysdk.Provider{})
 	})
+	registrar.HandleFunc("POST /identity/browser/providers/discover", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		application := identitysdk.ApplicationKey(strings.TrimSpace(r.Header.Get("X-Domainry-Application-Key")))
+		if browserRegistry == nil || !browserRegistry.Authorize(r.Header.Get("Authorization"), application) {
+			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
+			return
+		}
+		var input struct {
+			EnterpriseDomain string `json:"enterprise_domain"`
+		}
+		if !support.decodeJSON(w, r, &input) {
+			return
+		}
+		if strings.TrimSpace(input.EnterpriseDomain) == "" || len(input.EnterpriseDomain) > 253 {
+			support.writeError(w, r, http.StatusBadRequest, "identity.enterprise_login_request_invalid")
+			return
+		}
+		providers, err := binding.Authentication().Providers(r.Context(), identitysdk.ProviderQuery{EnterpriseDomain: input.EnterpriseDomain})
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
+		support.writeJSON(w, http.StatusOK, providers)
+	})
 	registrar.HandleFunc("POST /identity/browser/providers/{provider}/start", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			ApplicationKey identitysdk.ApplicationKey `json:"application_key"`
-			ReturnURL      string                     `json:"return_url"`
-			Phone          string                     `json:"phone,omitempty"`
+			ApplicationKey   identitysdk.ApplicationKey `json:"application_key"`
+			EnterpriseDomain string                     `json:"enterprise_domain,omitempty"`
+			ReturnURL        string                     `json:"return_url"`
+			Phone            string                     `json:"phone,omitempty"`
 		}
 		if !support.decodeJSON(w, r, &input) {
 			return
@@ -125,7 +150,7 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			return
 		}
 		challenge, err := binding.Authentication().BeginFederatedLogin(r.Context(), identitysdk.BeginFederatedLoginRequest{
-			ApplicationKey: input.ApplicationKey, Provider: r.PathValue("provider"), ReturnURL: input.ReturnURL, Phone: input.Phone,
+			ApplicationKey: input.ApplicationKey, Provider: r.PathValue("provider"), ReturnURL: input.ReturnURL, Phone: input.Phone, EnterpriseDomain: input.EnterpriseDomain,
 		})
 		if err != nil {
 			support.writeServiceError(w, r, err)

@@ -324,6 +324,7 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		EffectiveAccess: effectiveAccess, Identity: identityApp,
 		Applications: applicationRegistrations, Permissions: permissionCatalog, RoleCatalog: globalRoleCatalog, HandlerDelivery: handlerDelivery, OrganizationUnits: organizationUnits,
 		Clock: options.Clock, MutationFence: store, OperationsPersistence: identityStore, LoginTransactions: authStore,
+		ResolveEnterpriseDomainTenant: authStore.VerifiedEnterpriseDomainTenant,
 		ResolveLoginTenant: func(ctx context.Context, login string) (identitysdk.TenantID, bool, error) {
 			tenantID, found, err := identityStore.GlobalLoginTenant(ctx, login)
 			return identitysdk.TenantID(tenantID), found, err

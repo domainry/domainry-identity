@@ -50,6 +50,14 @@ func NewAuthProviderApplicationService(configs []map[string]any, defaultAutoCrea
 }
 
 func (s *AuthProviderApplicationService) ListPublic(ctx context.Context) ([]map[string]any, error) {
+	return s.listPublic(ctx, false)
+}
+
+func (s *AuthProviderApplicationService) ListPublicEnterprise(ctx context.Context) ([]map[string]any, error) {
+	return s.listPublic(ctx, true)
+}
+
+func (s *AuthProviderApplicationService) listPublic(ctx context.Context, enterprise bool) ([]map[string]any, error) {
 	resolver, err := s.scopedResolver(ctx)
 	if err != nil {
 		return nil, err
@@ -60,6 +68,9 @@ func (s *AuthProviderApplicationService) ListPublic(ctx context.Context) ([]map[
 		enabled, _ := value["enabled"].(bool)
 		providerType, _ := value["type"].(string)
 		if !enabled || !publicLoginProviderType(providerType) {
+			continue
+		}
+		if enterprise && !tenantFederationProvider(providerType, value["configured_from"]) {
 			continue
 		}
 		item := map[string]any{
@@ -73,6 +84,15 @@ func (s *AuthProviderApplicationService) ListPublic(ctx context.Context) ([]map[
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+func (s *AuthProviderApplicationService) TenantFederationEnabled(ctx context.Context, key string) (bool, error) {
+	provider, found, err := s.ResolveEnabled(ctx, key)
+	return found && tenantFederationProvider(provider.Type, provider.ConfiguredFrom), err
+}
+
+func tenantFederationProvider(providerType string, configuredFrom any) bool {
+	return configuredFrom == "setup" && (providerType == "oidc" || providerType == "saml")
 }
 
 func (s *AuthProviderApplicationService) ListManagement(ctx context.Context, principal identitymodel.Principal) ([]map[string]any, error) {

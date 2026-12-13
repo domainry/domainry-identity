@@ -11,6 +11,33 @@ import (
 	"github.com/domainry/domainry-orm/query"
 )
 
+func (s AuthStore) VerifiedEnterpriseDomainTenant(ctx context.Context, domain string, now time.Time) (string, bool, error) {
+	statement, arguments, err := query.NewSelectBuilder(s.store.SQLRenderer(), authEnterpriseDomainTable).
+		Columns("tenant_id").Where(query.And(
+		query.Equal("domain_name", domain), query.Equal("status", authmodel.AuthEnterpriseDomainVerified),
+		query.GreaterThan("verified_until", now.UTC().UnixMilli()),
+	)).Limit(2).Build()
+	if err != nil {
+		return "", false, fmt.Errorf("build enterprise sign-in tenant lookup: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, statement, arguments...)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return "", false, rows.Err()
+	}
+	var tenant string
+	if err := rows.Scan(&tenant); err != nil {
+		return "", false, err
+	}
+	if rows.Next() {
+		return "", false, nil
+	}
+	return tenant, true, rows.Err()
+}
+
 const authEnterpriseDomainTable = "_identity_auth_enterprise_domains"
 
 var authEnterpriseDomainColumns = []string{
