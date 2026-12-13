@@ -224,6 +224,28 @@ func TestFederatedCallbackRejectsUnlinkedIdentityWhenAutoCreateIsDisabled(t *tes
 	}
 }
 
+func TestTenantManagedProviderKeepsAuthenticatedSessionInChallengeTenant(t *testing.T) {
+	auth, _, authRepository := newFaultAuthDomainService()
+	authRepository.loginTenants["employee@example.test"] = "tenant-other"
+	providers := NewAuthProviderDomainService([]map[string]any{{
+		"key": "enterprise_oidc", "type": "oidc", "enabled": true, "configured_from": "setup",
+		"auth_url": "https://id.example/authorize", "client_id": "client", "redirect_url": "https://app.example/callback",
+		"auto_create_users": true, "default_role_key": "sales",
+	}}, true)
+	flows := NewAuthProviderFlowDomainService(auth, providers)
+	started, err := flows.Start(t.Context(), "tenant-enterprise", "enterprise_oidc", "GET", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertion := authmodel.AuthExternalIdentityAssertion{
+		Provider: "enterprise_oidc", Subject: "employee", Email: "employee@example.test", ProviderSubjectVerified: true,
+	}
+	session, err := flows.ExchangeAndCompleteCallback(t.Context(), "tenant-enterprise", "enterprise_oidc", started.State, authmodel.AuthProviderCallbackInput{}, assertionAdapter{assertion: assertion})
+	if err != nil || session.TenantID != "tenant-enterprise" {
+		t.Fatal("tenant-managed identity must create a session only for the tenant that started the login", err)
+	}
+}
+
 func TestVerifiedOIDCCallbackLinksOnlyTheAuthenticatedChallengeUser(t *testing.T) {
 	auth, identityRepository, authRepository := newFaultAuthDomainService()
 	identityRepository.users = []identitymodel.IdentityUser{activeExternalIdentityUser("user-current", "current@example.test")}

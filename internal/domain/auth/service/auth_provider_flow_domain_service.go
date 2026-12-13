@@ -594,22 +594,24 @@ func (s *AuthProviderFlowDomainService) ExchangeAndCompleteCallbackWithChallenge
 		}
 		return result, challenge, nil
 	}
-	resolvedTenantID, found, err := s.auth.ExternalIdentityTenant(ctx, assertion.Provider, assertion.Subject)
-	if err != nil {
-		return authmodel.AuthSession{}, challenge, err
-	}
-	if !found {
-		resolvedTenantID, found, err = s.auth.ExternalLoginTenant(ctx, assertion.Email)
+	resolvedTenantID := challenge.TenantID
+	// A tenant-managed signing authority selects identities only inside its own tenant.
+	if config.ConfiguredFrom != "setup" {
+		discoveredTenantID, found, err := s.auth.ExternalIdentityTenant(ctx, assertion.Provider, assertion.Subject)
 		if err != nil {
 			return authmodel.AuthSession{}, challenge, err
 		}
-	}
-	if !found {
-		policy := s.providers.AuthExternalLoginPolicy(ctx, config)
-		if !policy.AutoCreateUsers {
+		if !found {
+			discoveredTenantID, found, err = s.auth.ExternalLoginTenant(ctx, assertion.Email)
+			if err != nil {
+				return authmodel.AuthSession{}, challenge, err
+			}
+		}
+		if found {
+			resolvedTenantID = discoveredTenantID
+		} else if !s.providers.AuthExternalLoginPolicy(ctx, config).AutoCreateUsers {
 			return authmodel.AuthSession{}, challenge, forbidden("auth.external_account_unlinked")
 		}
-		resolvedTenantID = challenge.TenantID
 	}
 	resolvedContext := requestcontext.WithTenantID(ctx, resolvedTenantID)
 	if strings.EqualFold(config.Type, "saml") {
