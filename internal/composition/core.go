@@ -242,6 +242,7 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		},
 	)
 	authApp.ConfigureInitialCredentialRotation(cfg.AuthInitialCredentialRotationRequired)
+	authApp.ConfigureGlobalBrowserRedirects(cfg.IdentityGlobalBrowserApplications)
 	authApp.ConfigureEnterpriseDomainResolver(net.DefaultResolver)
 	if err := authApp.ConfigureCredentialEmail(options.CredentialEmail, options.CredentialSetupURL); err != nil {
 		return fail(fmt.Errorf("configure Identity credential emails: %w", err))

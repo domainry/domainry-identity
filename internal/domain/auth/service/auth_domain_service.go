@@ -31,6 +31,7 @@ type AuthDomainService struct {
 	secret                            []byte
 	issuer                            string
 	audience                          string
+	globalBrowserRedirects            map[string][]string
 	activeKID                         string
 	activePrivateKey                  ed25519.PrivateKey
 	verificationKeys                  map[string]ed25519.PublicKey

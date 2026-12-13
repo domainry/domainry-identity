@@ -338,6 +338,9 @@ func (adapter sdkAuthentication) BeginFederatedLogin(ctx context.Context, reques
 	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_invalid"}
 	}
+	if request.TenantID != "" && request.TenantID != application.TenantID {
+		return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.tenant_mismatch"}
+	}
 	if err := adapter.binding.requireMutableTenant(ctx, application.TenantID); err != nil {
 		return identitysdk.ProviderChallenge{}, err
 	}

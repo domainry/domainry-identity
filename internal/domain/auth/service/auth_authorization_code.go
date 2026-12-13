@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,13 @@ import (
 
 func (s *AuthDomainService) IssueAuthorizationCode(ctx context.Context, applicationKey, redirectURL string, session authmodel.AuthSession) (string, error) {
 	return s.issueAuthorizationCode(ctx, applicationKey, redirectURL, session, "", "", true)
+}
+
+func (s *AuthDomainService) ConfigureGlobalBrowserRedirects(routes map[string][]string) {
+	s.globalBrowserRedirects = make(map[string][]string, len(routes))
+	for application, redirects := range routes {
+		s.globalBrowserRedirects[application] = slices.Clone(redirects)
+	}
 }
 
 func (s *AuthDomainService) IssueBrowserAuthorizationCode(ctx context.Context, tenantID, refreshToken, sourceApplicationKey, targetApplicationKey, redirectURL, codeChallenge, codeChallengeMethod string) (string, error) {
@@ -68,11 +76,7 @@ func (s *AuthDomainService) issueAuthorizationCode(ctx context.Context, applicat
 		return "", badRequest("auth.authorization_code_request_invalid")
 	}
 	if validateRegisteredRedirect {
-		applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
-		if !ok {
-			return "", internalError("authorization application store unavailable", nil)
-		}
-		registered, err := applications.AuthorizationRedirectRegistered(ctx, session.TenantID, applicationKey, redirectURL)
+		registered, err := s.authorizationRedirectRegistered(ctx, session.TenantID, applicationKey, redirectURL)
 		if err != nil {
 			return "", err
 		}
@@ -96,6 +100,17 @@ func (s *AuthDomainService) issueAuthorizationCode(ctx context.Context, applicat
 		ExpiresAt: now.Add(time.Minute).Format(time.RFC3339Nano), CreatedAt: now.Format(time.RFC3339Nano),
 	})
 	return code, err
+}
+
+func (s *AuthDomainService) authorizationRedirectRegistered(ctx context.Context, tenantID, applicationKey, redirectURL string) (bool, error) {
+	if redirects, configured := s.globalBrowserRedirects[applicationKey]; configured {
+		return slices.Contains(redirects, redirectURL), nil
+	}
+	applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
+	if !ok {
+		return false, internalError("authorization application store unavailable", nil)
+	}
+	return applications.AuthorizationRedirectRegistered(ctx, tenantID, applicationKey, redirectURL)
 }
 
 func (s *AuthDomainService) ExchangeAuthorizationCode(ctx context.Context, code, applicationKey, redirectURL, codeVerifier string) (authmodel.AuthSession, error) {

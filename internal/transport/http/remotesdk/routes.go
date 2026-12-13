@@ -107,6 +107,33 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		// password/tenant-discovery path without exposing cross-tenant metadata.
 		support.writeJSON(w, http.StatusOK, []identitysdk.Provider{})
 	})
+	registrar.HandleFunc("POST /identity/browser/providers/{provider}/start", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			ApplicationKey identitysdk.ApplicationKey `json:"application_key"`
+			ReturnURL      string                     `json:"return_url"`
+			Phone          string                     `json:"phone,omitempty"`
+		}
+		if !support.decodeJSON(w, r, &input) {
+			return
+		}
+		if browserRegistry == nil || !browserRegistry.Authorize(r.Header.Get("Authorization"), input.ApplicationKey) {
+			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
+			return
+		}
+		if strings.TrimSpace(input.ReturnURL) == "" {
+			support.writeError(w, r, http.StatusBadRequest, "identity.redirect_url_invalid")
+			return
+		}
+		challenge, err := binding.Authentication().BeginFederatedLogin(r.Context(), identitysdk.BeginFederatedLoginRequest{
+			ApplicationKey: input.ApplicationKey, Provider: r.PathValue("provider"), ReturnURL: input.ReturnURL, Phone: input.Phone,
+		})
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		support.writeJSON(w, http.StatusOK, challenge)
+	})
 	registrar.HandleFunc("POST /identity/browser/refresh", func(w http.ResponseWriter, r *http.Request) {
 		var request identitysdk.RefreshRequest
 		if !support.decodeJSON(w, r, &request) {
