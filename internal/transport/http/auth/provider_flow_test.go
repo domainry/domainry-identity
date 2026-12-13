@@ -272,7 +272,7 @@ func TestAuthProviderStartAllowsNilAndEmptyPostBodies(t *testing.T) {
 func TestAuthProviderVerifyCoversSuccessStateAndExternalLoginFailures(t *testing.T) {
 	fixture := newAuthProviderFlowFixture(t)
 	otp := startProviderFlow(t, fixture, "whatsapp", `{"tenant_id":"tenant-a","phone":"+8613800000000"}`)
-	body := `{"tenant_id":"tenant-a","state":"` + stringFromAny(otp["state"]) + `","code":"` + stringFromAny(otp["code"]) + `"}`
+	body := `{"state":"` + stringFromAny(otp["state"]) + `","code":"` + stringFromAny(otp["code"]) + `"}`
 	surfaceRequest := providerFlowRequest(http.MethodPost, "/", "whatsapp", body)
 	surfaceRequest.Header.Set("X-Domainry-Product-Surface", "consumer_portal")
 	success := httptest.NewRecorder()
