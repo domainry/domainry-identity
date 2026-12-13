@@ -36,8 +36,9 @@ func (h *IdentityHandler) createIdentityEnterpriseDomain(w http.ResponseWriter, 
 		h.writeServiceError(w, r, err)
 		return
 	}
-	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.enterprise_domain.create", "auth_enterprise_domain", domain, r.Header.Get("Idempotency-Key"), input, h.principal(r), func(ctx context.Context) (any, error) {
-		return h.enterpriseDomains.CreateEnterpriseDomain(ctx, h.principal(r), input)
+	principal := h.principal(r)
+	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.enterprise_domain.create", "auth_enterprise_domain", domain, r.Header.Get("Idempotency-Key"), input, principal, func(ctx context.Context) (any, error) {
+		return h.enterpriseDomains.CreateEnterpriseDomain(ctx, principal, input)
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	h.writeIdentityAuthoringResult(w, r, http.StatusCreated, result, err)
@@ -55,8 +56,9 @@ func (h *IdentityHandler) verifyIdentityEnterpriseDomain(w http.ResponseWriter, 
 		return
 	}
 	domainID := strings.TrimSpace(r.PathValue("domainID"))
-	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.enterprise_domain.verify", "auth_enterprise_domain", domainID, r.Header.Get("Idempotency-Key"), input, h.principal(r), func(ctx context.Context) (any, error) {
-		return h.enterpriseDomains.VerifyEnterpriseDomain(ctx, h.principal(r), domainID, input.ExpectedRevision)
+	principal := h.principal(r)
+	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.enterprise_domain.verify", "auth_enterprise_domain", domainID, r.Header.Get("Idempotency-Key"), input, principal, func(ctx context.Context) (any, error) {
+		return h.enterpriseDomains.VerifyEnterpriseDomain(ctx, principal, domainID, input.ExpectedRevision)
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	h.writeIdentityAuthoringResult(w, r, http.StatusOK, result, err)
