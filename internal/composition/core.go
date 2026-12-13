@@ -326,8 +326,20 @@ func NewWithManifest(ctx context.Context, cfg config.Config, store *database.Ide
 		Clock: options.Clock, MutationFence: store, OperationsPersistence: identityStore, LoginTransactions: authStore,
 		ResolveEnterpriseDomainTenant: authStore.VerifiedEnterpriseDomainTenant,
 		ResolveLoginTenant: func(ctx context.Context, login string) (identitysdk.TenantID, bool, error) {
-			tenantID, found, err := identityStore.GlobalLoginTenant(ctx, login)
-			return identitysdk.TenantID(tenantID), found, err
+			subject, found, err := identityStore.FindIdentitySubjectByLogin(ctx, login)
+			if err != nil || !found {
+				return "", false, err
+			}
+			if subject.Status != identitymodel.IdentityStatusActive {
+				return "", false, nil
+			}
+			memberships, err := identityStore.ListActiveIdentityTenantMemberships(ctx, subject.SubjectID)
+			if err != nil || len(memberships) == 0 {
+				return "", false, err
+			}
+			// The first membership anchors password and MFA verification. The
+			// authentication flow still filters selectable memberships by policy.
+			return identitysdk.TenantID(memberships[0].TenantID), true, nil
 		},
 		ResolveRefreshTenant: func(ctx context.Context, refreshToken string) (identitysdk.TenantID, bool, error) {
 			tenantID, found, err := authStore.GlobalRefreshTokenTenant(ctx, authpolicy.AuthHashRefreshToken(refreshToken))

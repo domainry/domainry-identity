@@ -89,15 +89,11 @@ func (s *AuthDomainService) SwitchSessionTenantForApplication(ctx context.Contex
 		return authmodel.AuthSession{}, forbidden("identity.tenant_membership_unavailable")
 	}
 
-	applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
-	if !ok {
-		return authmodel.AuthSession{}, internalError("target Tenant application repository is unavailable", nil)
-	}
-	application, found, err := applications.GetAuthApplication(ctx, targetTenantID, applicationKey)
+	registered, err := s.tenantSessionApplicationRegistered(ctx, targetTenantID, applicationKey)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	if !found || application.Status != authmodel.AuthApplicationActive {
+	if !registered {
 		return authmodel.AuthSession{}, forbidden("identity.application_not_registered")
 	}
 
@@ -202,10 +198,6 @@ func (s *AuthDomainService) tenantMembershipCandidates(ctx context.Context, subj
 	if !ok {
 		return nil, internalError("installation subject membership repository is unavailable", nil)
 	}
-	applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
-	if !ok {
-		return nil, internalError("target Tenant application repository is unavailable", nil)
-	}
 	active, err := memberships.ListActiveIdentityTenantMemberships(ctx, subjectID)
 	if err != nil {
 		return nil, err
@@ -217,11 +209,11 @@ func (s *AuthDomainService) tenantMembershipCandidates(ctx context.Context, subj
 			continue
 		}
 		tenantID := tenant.String()
-		application, found, lookupErr := applications.GetAuthApplication(ctx, tenantID, applicationKey)
+		registered, lookupErr := s.tenantSessionApplicationRegistered(ctx, tenantID, applicationKey)
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
-		if !found || application.Status != authmodel.AuthApplicationActive {
+		if !registered {
 			continue
 		}
 		tenantContext := requestcontext.WithTenantID(ctx, tenantID)
@@ -310,15 +302,11 @@ func (s *AuthDomainService) CompleteTenantSelectionForApplication(ctx context.Co
 	if !found || strings.TrimSpace(membership.UserID) == "" {
 		return authmodel.AuthSession{}, forbidden("identity.tenant_membership_unavailable")
 	}
-	applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
-	if !ok {
-		return authmodel.AuthSession{}, internalError("target Tenant application repository is unavailable", nil)
-	}
-	application, found, err := applications.GetAuthApplication(ctx, targetTenantID, applicationKey)
+	registered, err := s.tenantSessionApplicationRegistered(ctx, targetTenantID, applicationKey)
 	if err != nil {
 		return authmodel.AuthSession{}, err
 	}
-	if !found || application.Status != authmodel.AuthApplicationActive {
+	if !registered {
 		return authmodel.AuthSession{}, forbidden("identity.application_not_registered")
 	}
 	targetContext := requestcontext.WithTenantID(ctx, targetTenantID)
@@ -349,6 +337,18 @@ func (s *AuthDomainService) CompleteTenantSelectionForApplication(ctx context.Co
 		return authmodel.AuthSession{}, forbidden("auth.tenant_selection_reused")
 	}
 	return result, nil
+}
+
+func (s *AuthDomainService) tenantSessionApplicationRegistered(ctx context.Context, tenantID, applicationKey string) (bool, error) {
+	if _, global := s.globalBrowserRedirects[applicationKey]; global {
+		return true, nil
+	}
+	applications, ok := s.identityStore.(authrepository.AuthApplicationRepository)
+	if !ok {
+		return false, internalError("target Tenant application repository is unavailable", nil)
+	}
+	application, found, err := applications.GetAuthApplication(ctx, tenantID, applicationKey)
+	return found && application.Status == authmodel.AuthApplicationActive, err
 }
 
 func (s *AuthDomainService) validateTenantSwitchAuthentication(ctx context.Context, tenantID, userID string, current identitymodel.AuthRefreshToken) error {

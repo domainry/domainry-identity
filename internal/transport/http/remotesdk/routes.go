@@ -84,6 +84,10 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
 			return
 		}
+		if request.TenantID != "" {
+			support.writeError(w, r, http.StatusBadRequest, "identity.tenant_scope_forbidden")
+			return
+		}
 		challengeBinding, ok := binding.(identitysdk.ChallengeAuthenticationBinding)
 		if !ok || challengeBinding.ChallengeAuthentication() == nil {
 			support.writeError(w, r, http.StatusNotImplemented, "identity.challenge_authentication_unavailable")
@@ -200,6 +204,49 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		}
 		request.TenantID = ""
 		session, err := binding.Authentication().RefreshSession(r.Context(), request)
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
+		support.writeJSON(w, http.StatusOK, session)
+	})
+	registrar.HandleFunc("POST /identity/browser/session/tenant", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var request struct {
+			TenantID            identitysdk.TenantID       `json:"tenant_id"`
+			ApplicationKey      identitysdk.ApplicationKey `json:"application_key"`
+			AccessToken         string                     `json:"access_token"`
+			RefreshToken        string                     `json:"refresh_token"`
+			SelectionCredential string                     `json:"selection_credential"`
+		}
+		if !support.decodeJSON(w, r, &request) {
+			return
+		}
+		if browserRegistry == nil || !browserRegistry.Authorize(r.Header.Get("Authorization"), request.ApplicationKey) {
+			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
+			return
+		}
+		authentication, ok := binding.Authentication().(identitysdk.SessionTenantAuthentication)
+		if !ok {
+			support.writeError(w, r, http.StatusNotImplemented, "identity.session_tenant_authentication_unavailable")
+			return
+		}
+		var session identitysdk.AuthSession
+		var err error
+		switch {
+		case request.AccessToken != "" && request.RefreshToken != "" && request.SelectionCredential == "":
+			session, err = authentication.SwitchSessionTenant(r.Context(), identitysdk.SwitchTenantRequest{
+				TenantID: request.TenantID, ApplicationKey: request.ApplicationKey,
+				AccessToken: request.AccessToken, RefreshToken: request.RefreshToken,
+			})
+		case request.SelectionCredential != "" && request.AccessToken == "" && request.RefreshToken == "":
+			session, err = authentication.CompleteTenantSelection(r.Context(), identitysdk.CompleteTenantSelectionRequest{
+				TenantID: request.TenantID, ApplicationKey: request.ApplicationKey, SelectionCredential: request.SelectionCredential,
+			})
+		default:
+			support.writeError(w, r, http.StatusBadRequest, "identity.session_tenant_switch_invalid")
+			return
+		}
 		if err != nil {
 			support.writeServiceError(w, r, err)
 			return

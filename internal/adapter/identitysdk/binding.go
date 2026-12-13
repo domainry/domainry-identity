@@ -332,12 +332,18 @@ func (adapter sdkAuthentication) LoginWithProviderPassword(ctx context.Context, 
 
 func (adapter sdkAuthentication) LoginWithPasswordOutcome(ctx context.Context, request identitysdk.PasswordLoginRequest) (identitysdk.AuthenticationOutcome, error) {
 	if !request.TenantID.Valid() && adapter.binding.resolveLoginTenant != nil {
+		_, global := adapter.binding.globalBrowserApplications[string(request.ApplicationKey)]
+		if !global {
+			return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "identity.application_not_registered"}
+		}
 		tenantID, found, err := adapter.binding.resolveLoginTenant(ctx, strings.TrimSpace(request.Login))
 		if err != nil {
 			return identitysdk.AuthenticationOutcome{}, sdkBoundaryError(err)
 		}
 		if found {
 			request.TenantID = tenantID
+		} else {
+			return identitysdk.AuthenticationOutcome{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.invalid_credentials"}
 		}
 	}
 	if !request.TenantID.Valid() {
