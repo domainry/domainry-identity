@@ -1,9 +1,11 @@
 package service
 
 import (
-	"encoding/base64"
 	"net/url"
 	"strings"
+	"time"
+
+	"github.com/crewjam/saml"
 )
 
 func buildProviderAuthURL(authURL string, clientID string, redirectURL string, scope string, state string, nonce string, codeChallenge ...string) string {
@@ -43,16 +45,25 @@ func buildSAMLProviderAuthURL(ssoURL string, entityID string, acsURL string, rel
 	if err != nil {
 		return ""
 	}
-	query := parsed.Query()
-	query.Set("RelayState", strings.TrimSpace(relayState))
 	id := "_" + strings.TrimSpace(relayState)
 	if len(requestID) > 0 && strings.TrimSpace(requestID[0]) != "" {
 		id = strings.TrimSpace(requestID[0])
 	}
-	request := `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="` + id + `" Version="2.0" AssertionConsumerServiceURL="` + strings.TrimSpace(acsURL) + `"><saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">` + strings.TrimSpace(entityID) + `</saml:Issuer></samlp:AuthnRequest>`
-	query.Set("SAMLRequest", base64.StdEncoding.EncodeToString([]byte(request)))
+	query := parsed.Query()
+	for _, key := range []string{"SAMLRequest", "SAMLResponse", "RelayState", "SigAlg", "Signature"} {
+		query.Del(key)
+	}
 	parsed.RawQuery = query.Encode()
-	return parsed.String()
+	request := saml.AuthnRequest{
+		ID: id, Version: "2.0", IssueInstant: time.Now().UTC(), Destination: parsed.String(),
+		AssertionConsumerServiceURL: strings.TrimSpace(acsURL), ProtocolBinding: saml.HTTPPostBinding,
+		Issuer: &saml.Issuer{Value: strings.TrimSpace(entityID)},
+	}
+	redirect, err := request.Redirect(url.QueryEscape(strings.TrimSpace(relayState)), &saml.ServiceProvider{})
+	if err != nil {
+		return ""
+	}
+	return redirect.String()
 }
 
 func normalizeProvider(provider string) string {

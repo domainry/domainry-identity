@@ -1,10 +1,13 @@
 package service
 
 import (
-	"encoding/base64"
+	"encoding/xml"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
+
+	"github.com/crewjam/saml"
 )
 
 func TestOIDCProviderAuthorizationURL(t *testing.T) {
@@ -32,13 +35,19 @@ func TestSAMLProviderAuthorizationURL(t *testing.T) {
 	if buildSAMLProviderAuthURL("%", "entity", "callback", "state") != "" {
 		t.Fatal("invalid SAML URL must remain blank")
 	}
-	query := parseProviderURL(t, buildSAMLProviderAuthURL("https://identity.example/sso", " entity ", " callback ", " relay "))
+	redirect := buildSAMLProviderAuthURL("https://identity.example/sso", " entity ", " callback ", " relay ")
+	query := parseProviderURL(t, redirect)
 	if query.Get("RelayState") != "relay" {
 		t.Fatalf("unexpected relay state: %v", query)
 	}
-	request, err := base64.StdEncoding.DecodeString(query.Get("SAMLRequest"))
-	if err != nil || !strings.Contains(string(request), `AssertionConsumerServiceURL="callback"`) || !strings.Contains(string(request), `>entity</saml:Issuer>`) {
-		t.Fatalf("unexpected SAML request %q: %v", request, err)
+	request, err := saml.NewIdpAuthnRequest(&saml.IdentityProvider{}, httptest.NewRequest(http.MethodGet, redirect, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var authorization saml.AuthnRequest
+	if err := xml.Unmarshal(request.RequestBuffer, &authorization); err != nil || authorization.AssertionConsumerServiceURL != "callback" ||
+		authorization.Issuer == nil || authorization.Issuer.Value != "entity" || authorization.IssueInstant.IsZero() || authorization.ProtocolBinding != saml.HTTPPostBinding {
+		t.Fatalf("unexpected SAML redirect request: %v", err)
 	}
 }
 
