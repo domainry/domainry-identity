@@ -383,7 +383,7 @@ func (s AuthStore) ConsumeAuthOTPTransaction(ctx context.Context, tenantID, prov
 		valid = challenge.Code != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(challenge.Code)), []byte(strings.TrimSpace(code))) == 1
 	}
 	updateBuilder := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_login_transactions", tenantID).
-		Set("attempts", attempts).Set("updated_at", nowMillis)
+		Set("updated_at", nowMillis)
 	if valid || attempts+1 >= maxAttempts {
 		updateBuilder.Set("consumed_at", nowMillis)
 		if valid {
