@@ -103,11 +103,11 @@ func (h *IdentityHandler) executeIdentityPreparedAuthoringCommand(
 }
 
 func (h *IdentityHandler) writeIdentityAuthoringResult(w http.ResponseWriter, r *http.Request, status int, result identityAuthoringResult, err error) {
+	writeIdentityOperationHeaders(w, result)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
-	writeIdentityOperationHeaders(w, result)
 	if result.ResourceHash != "" {
 		w.Header().Set(identityResourceHashHeader, result.ResourceHash)
 	}
@@ -119,11 +119,11 @@ func (h *IdentityHandler) writeIdentityAuthoringResult(w http.ResponseWriter, r 
 }
 
 func (h *IdentityHandler) writeIdentityAuthoringNoContent(w http.ResponseWriter, r *http.Request, result identityAuthoringResult, err error) {
+	writeIdentityOperationHeaders(w, result)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
-	writeIdentityOperationHeaders(w, result)
 	if result.ResourceHash != "" {
 		w.Header().Set(identityResourceHashHeader, result.ResourceHash)
 	}
