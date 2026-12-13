@@ -203,9 +203,9 @@ func (h *AuthHandler) authProviderCallback(w http.ResponseWriter, r *http.Reques
 		h.writeError(w, r, http.StatusForbidden, "auth.provider_state_invalid")
 		return
 	}
-	if err != nil && strings.Contains(err.Error(), "token_exchange") {
-		h.providerFailureAudit(r, provider, "token_exchange")
-		h.writeError(w, r, http.StatusBadGateway, "auth.provider_token_exchange_not_configured")
+	if err != nil && code == "auth.provider_unavailable" && apperror.KindOf(err) == apperror.KindUnavailable {
+		h.providerFailureAudit(r, provider, "provider_unavailable")
+		h.writeError(w, r, http.StatusServiceUnavailable, "auth.provider_unavailable")
 		return
 	}
 	if err != nil {

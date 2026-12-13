@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/domainry/domainry-foundation/apperror"
 	authapplication "github.com/domainry/domainry-identity/internal/application/auth"
 	authcontract "github.com/domainry/domainry-identity/internal/domain/auth/contract"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
@@ -354,8 +355,8 @@ func TestAuthProviderCallbackMapsConfigurationStateExchangeAndLoginErrors(t *tes
 		code      string
 		auditKind string
 	}{
-		"exchange": {err: errors.New("token_exchange unavailable"), status: http.StatusBadGateway, code: "auth.provider_token_exchange_not_configured", auditKind: "token_exchange"},
-		"login":    {err: errors.New("assertion rejected"), status: http.StatusForbidden, code: "auth.external_account_unlinked", auditKind: "external_login"},
+		"provider unavailable": {err: apperror.New(apperror.KindUnavailable, "auth.provider_unavailable", nil, nil), status: http.StatusServiceUnavailable, code: "auth.provider_unavailable", auditKind: "provider_unavailable"},
+		"login rejected":       {err: errors.New("assertion rejected"), status: http.StatusForbidden, code: "auth.external_account_unlinked", auditKind: "external_login"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fixture.callback.err = test.err

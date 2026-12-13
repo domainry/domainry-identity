@@ -1,7 +1,5 @@
 package identityprovider
 
-import authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
-
 import (
 	"bytes"
 	"context"
@@ -11,10 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/telemetry"
+	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 	"golang.org/x/oauth2"
 )
 
@@ -51,10 +52,16 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 	if err != nil || parsedIssuer.Scheme != "https" || parsedIssuer.Host == "" || parsedIssuer.User != nil || parsedIssuer.ForceQuery || parsedIssuer.RawQuery != "" || parsedIssuer.Fragment != "" {
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc issuer must be a canonical HTTPS URL")
 	}
-	providerContext := oidc.ClientContext(telemetry.WithHTTPClientOperation(ctx, "identity.oidc.exchange"), callbackHTTPClient)
+	providerClient := *callbackHTTPClient
+	transport := &oidcCallbackTransport{next: providerClient.Transport}
+	if transport.next == nil {
+		transport.next = http.DefaultTransport
+	}
+	providerClient.Transport = transport
+	providerContext := oidc.ClientContext(telemetry.WithHTTPClientOperation(ctx, "identity.oidc.exchange"), &providerClient)
 	discovered, err := oidc.NewProvider(providerContext, issuer)
 	if err != nil {
-		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc discovery failed: %w", err)
+		return authmodel.AuthExternalIdentityAssertion{}, transport.callbackError()
 	}
 	endpoint := discovered.Endpoint()
 	userInfoURL := discovered.UserInfoEndpoint()
@@ -66,16 +73,18 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 	oauthConfig := oauth2.Config{ClientID: strings.TrimSpace(config.ClientID), ClientSecret: config.ClientSecret, Endpoint: endpoint, RedirectURL: strings.TrimSpace(config.RedirectURL), Scopes: strings.Fields(config.Scope)}
 	token, err := oauthConfig.Exchange(providerContext, strings.TrimSpace(code), oauth2.SetAuthURLParam("code_verifier", strings.TrimSpace(challenge.CodeVerifier)))
 	if err != nil {
-		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc token exchange failed: %w", err)
+		return authmodel.AuthExternalIdentityAssertion{}, transport.callbackError()
 	}
+	transport.unavailable.Store(false)
 	rawIDToken, _ := token.Extra("id_token").(string)
 	if strings.TrimSpace(rawIDToken) == "" {
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc token response missing id_token")
 	}
 	verified, err := discovered.Verifier(&oidc.Config{ClientID: strings.TrimSpace(config.ClientID)}).Verify(providerContext, rawIDToken)
 	if err != nil {
-		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc id_token invalid: %w", err)
+		return authmodel.AuthExternalIdentityAssertion{}, transport.callbackError()
 	}
+	transport.unavailable.Store(false)
 	var standard struct {
 		Nonce           string `json:"nonce"`
 		AuthorizedParty string `json:"azp"`
@@ -96,7 +105,7 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 	if userInfoURL != "" {
 		userInfo, userInfoErr := discovered.UserInfo(providerContext, oauth2.StaticTokenSource(token))
 		if userInfoErr != nil {
-			return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc userinfo failed: %w", userInfoErr)
+			return authmodel.AuthExternalIdentityAssertion{}, transport.callbackError()
 		}
 		if userInfo.Subject != verified.Subject {
 			return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc userinfo subject mismatch")
@@ -125,6 +134,34 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 		AvatarURL: FirstNonEmptyClaim(claims, "picture"), Claims: claims, Metadata: `{"source":"verified_oidc_id_token"}`,
 		ProviderSubjectVerified: true,
 	}, nil
+}
+
+// Some OIDC library errors lose their cause or include the remote response body.
+// Keep the classification on this callback's transport, including asynchronous JWKS requests.
+type oidcCallbackTransport struct {
+	next        http.RoundTripper
+	unavailable atomic.Bool
+}
+
+func (transport *oidcCallbackTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := transport.next.RoundTrip(request)
+	if err != nil {
+		if request.Context().Err() != context.Canceled {
+			transport.unavailable.Store(true)
+		}
+		return nil, err
+	}
+	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+		transport.unavailable.Store(true)
+	}
+	return response, nil
+}
+
+func (transport *oidcCallbackTransport) callbackError() error {
+	if transport.unavailable.Load() {
+		return apperror.New(apperror.KindUnavailable, "auth.provider_unavailable", nil, nil)
+	}
+	return apperror.New(apperror.KindForbidden, "auth.external_account_unlinked", nil, nil)
 }
 
 func verifiedOIDCEmail(claims map[string]any) string {
