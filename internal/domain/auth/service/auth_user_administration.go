@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/domainry/domainry-foundation/apperror"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 	authrepository "github.com/domainry/domainry-identity/internal/domain/auth/repository"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
@@ -230,7 +231,7 @@ func (s *AuthDomainService) RevokeMFAFactorWithinDataScope(ctx context.Context, 
 		return badRequest("backend.identity.user_not_found", "user", userID)
 	}
 	if !found {
-		return badRequest("auth.mfa_factor_not_found")
+		return apperror.New(apperror.KindConflict, "auth.mfa_factor_changed", nil, nil)
 	}
 	return nil
 }

@@ -176,12 +176,12 @@ func (s AuthStore) RevokeIdentityMFAFactorWithinDataScope(ctx context.Context, t
 	if err != nil || !visible {
 		return visible, false, err
 	}
-	predicates := []query.Predicate{query.Equal("user_id", userID), query.Equal("mfa_factor_id", factorID)}
+	predicates := []query.Predicate{query.Equal("user_id", userID), query.Equal("mfa_factor_id", factorID), query.Equal("status", "active")}
 	if !scope.Unrestricted {
 		predicates = append(predicates, identitydatascope.UserExists(tenantID, query.TableColumn("_identity_mfa_factors", "user_id"), scope))
 	}
 	statement, arguments, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", tenantID).
-		Set("status", "disabled").Set("updated_at", identitypersistence.TimeMillis(identitypersistence.NowString())).
+		Set("status", "disabled").Set("totp_secret", nil).Set("updated_at", identitypersistence.TimeMillis(identitypersistence.NowString())).
 		Where(query.And(predicates...)).Build()
 	if err != nil {
 		return true, false, fmt.Errorf("build scoped identity MFA factor revoke: %w", err)

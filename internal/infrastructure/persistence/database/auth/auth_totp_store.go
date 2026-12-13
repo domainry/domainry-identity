@@ -54,13 +54,17 @@ func (s AuthStore) CreateTOTPEnrollment(ctx context.Context, challenge authmodel
 	if err != nil {
 		return err
 	}
+	envelope, err := s.totpSecrets.Encrypt(ctx, ws, candidateID, plain)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	// A single stable row per user prevents concurrent enrollments from creating
-	// two active factors. Replacement of an active binding requires revocation.
+	// Keep the row and its lockout budget, but give every enrollment a new
+	// factor ID so an administrative revocation cannot disable a replacement.
 	insert, args, err := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
 		Columns("mfa_factor_id", "user_id", "factor_type", "label", "provider", "status", "created_at", "updated_at").
 		Values(candidateID, challenge.UserID, "totp", "验证码应用", authmodel.TOTPProvider, "pending", now, now).
@@ -71,23 +75,10 @@ func (s AuthStore) CreateTOTPEnrollment(ctx context.Context, challenge authmodel
 	if _, err := tx.ExecContext(ctx, insert, args...); err != nil {
 		return err
 	}
-	lookup, lookupArgs, err := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
-		Columns("mfa_factor_id").Where(query.And(query.Equal("user_id", challenge.UserID), query.Equal("factor_type", "totp"), query.Equal("provider", authmodel.TOTPProvider))).Limit(1).Build()
-	if err != nil {
-		return err
-	}
-	var factorID string
-	if err := tx.QueryRowContext(ctx, lookup, lookupArgs...).Scan(&factorID); err != nil {
-		return err
-	}
-	envelope, err := s.totpSecrets.Encrypt(ctx, ws, factorID, plain)
-	if err != nil {
-		return err
-	}
 	update, args, err := query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_mfa_factors", ws).
-		Set("totp_secret", envelope).Set("provider_ref", challenge.RequestID).Set("status", "pending").Set("verified_at", int64(0)).
+		Set("mfa_factor_id", candidateID).Set("totp_secret", envelope).Set("provider_ref", challenge.RequestID).Set("status", "pending").Set("verified_at", int64(0)).
 		Set("totp_step", -1).Set("updated_at", now).
-		Where(query.And(query.Equal("mfa_factor_id", factorID), query.Equal("user_id", challenge.UserID), query.NotEqual("status", "active"))).Build()
+		Where(query.And(query.Equal("user_id", challenge.UserID), query.Equal("factor_type", "totp"), query.Equal("provider", authmodel.TOTPProvider), query.NotEqual("status", "active"))).Build()
 	if err != nil {
 		return err
 	}
