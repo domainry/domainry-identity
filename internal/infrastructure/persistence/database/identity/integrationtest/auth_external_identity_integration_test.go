@@ -273,8 +273,8 @@ func (r *externalAuthRepository) GetAuthEnterpriseDomainByName(context.Context, 
 	return authmodel.AuthEnterpriseDomain{}, false, nil
 }
 
-func (r *externalAuthRepository) UpsertAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain) error {
-	return nil
+func (r *externalAuthRepository) PublishAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain, int64) (bool, error) {
+	return true, nil
 }
 
 func (r *externalAuthRepository) TenantEnterpriseDomainPolicyConfigured(context.Context, string) (bool, error) {

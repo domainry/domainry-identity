@@ -36,6 +36,7 @@ type AuthProviderCredential struct {
 	DefaultRoleKey         string                    `json:"default_role_key,omitempty"`
 	RoleMappings           []AuthProviderRoleMapping `json:"role_mappings,omitempty"`
 	UpdatedBy              string                    `json:"updated_by,omitempty"`
+	Revision               int64                     `json:"revision"`
 	CreatedAt              string                    `json:"created_at,omitempty"`
 	UpdatedAt              string                    `json:"updated_at,omitempty"`
 }
@@ -47,6 +48,7 @@ type AuthProviderRoleMapping struct {
 }
 
 type AuthProviderCredentialUpsertRequest struct {
+	ExpectedRevision       int64                     `json:"expected_revision"`
 	Label                  string                    `json:"label,omitempty"`
 	ConnectionKey          string                    `json:"connection_key,omitempty"`
 	Type                   string                    `json:"type,omitempty"`

@@ -310,6 +310,7 @@ func EnsureIdentitySchema(ctx context.Context, s Store) error {
 			"provider_key " + text + " NOT NULL",
 			"configuration_json TEXT NOT NULL",
 			"secret_envelope TEXT NOT NULL",
+			"revision BIGINT NOT NULL DEFAULT 1",
 			"updated_by " + text + " NOT NULL",
 			"created_at BIGINT NOT NULL",
 			"updated_at BIGINT NOT NULL",

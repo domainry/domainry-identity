@@ -411,8 +411,8 @@ func (r *faultExternalAuthRepository) GetAuthEnterpriseDomainByName(context.Cont
 	return authmodel.AuthEnterpriseDomain{}, false, nil
 }
 
-func (r *faultExternalAuthRepository) UpsertAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain) error {
-	return nil
+func (r *faultExternalAuthRepository) PublishAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain, int64) (bool, error) {
+	return true, nil
 }
 
 func (r *faultExternalAuthRepository) GetAuthTenantLoginPolicy(context.Context, string) (authmodel.AuthTenantLoginPolicy, bool, error) {

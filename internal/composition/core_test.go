@@ -106,7 +106,7 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 		Known: true, TenantID: cfg.IdentityTenantID, UserID: succeeded.ActorID,
 		Role: identitymodel.RoleSchema{Permissions: identitymodel.RolePermissionsWithScope(identitymodel.IdentityDataScopeAll, "auth.providers.setup")},
 	}
-	if _, err := core.ProviderConfiguration.SaveSetup(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), "sms", authmodel.AuthProviderCredentialUpsertRequest{
+	if _, _, err := core.ProviderConfiguration.SaveSetup(requestcontext.WithTenantID(t.Context(), cfg.IdentityTenantID), "sms", "core-provider-sms", authmodel.AuthProviderCredentialUpsertRequest{
 		Type: "otp", OTPProvider: "mock", AllowedPurposes: []string{authmodel.AuthChallengePurposeLoginMFA},
 	}, providerPrincipal); err != nil {
 		t.Fatal(err)

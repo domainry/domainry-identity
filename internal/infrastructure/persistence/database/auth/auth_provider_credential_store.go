@@ -25,7 +25,7 @@ func (s AuthStore) ListAuthProviderCredentials(ctx context.Context, tenantID str
 		return nil, err
 	}
 	statement, args, buildErr := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_provider_credentials", tenantID).
-		Columns("provider_key", "configuration_json", "secret_envelope", "updated_by", "created_at", "updated_at").OrderBy(query.Ascending("provider_key")).Build()
+		Columns("provider_key", "configuration_json", "secret_envelope", "revision", "updated_by", "created_at", "updated_at").OrderBy(query.Ascending("provider_key")).Build()
 	if buildErr != nil {
 		return nil, buildErr
 	}
@@ -45,11 +45,11 @@ func (s AuthStore) ListAuthProviderCredentials(ctx context.Context, tenantID str
 	return result, rows.Err()
 }
 
-func (s AuthStore) UpsertAuthProviderCredential(ctx context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderCredential, error) {
+func (s AuthStore) PublishAuthProviderCredential(ctx context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderCredential, bool, error) {
 	tenantID, err := authTenantID(principal.TenantID)
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if err != nil || provider == "" {
-		return authmodel.AuthProviderCredential{}, fmt.Errorf("tenant and provider are required")
+		return authmodel.AuthProviderCredential{}, false, fmt.Errorf("tenant and provider are required")
 	}
 	credential := authmodel.AuthProviderCredential{
 		ProviderKey: provider, Label: strings.TrimSpace(request.Label), ConnectionKey: strings.TrimSpace(request.ConnectionKey), TenantID: tenantID,
@@ -74,9 +74,12 @@ func (s AuthStore) UpsertAuthProviderCredential(ctx context.Context, provider st
 	}
 	current, found, err := s.authProviderCredential(ctx, tenantID, provider)
 	if err != nil {
-		return authmodel.AuthProviderCredential{}, err
+		return authmodel.AuthProviderCredential{}, false, err
 	}
 	if found {
+		if request.ExpectedRevision != current.Revision {
+			return authmodel.AuthProviderCredential{}, false, nil
+		}
 		credential.CreatedAt = current.CreatedAt
 		if credential.ClientSecret == "" {
 			credential.ClientSecret = current.ClientSecret
@@ -84,7 +87,10 @@ func (s AuthStore) UpsertAuthProviderCredential(ctx context.Context, provider st
 		if credential.VerificationKey == "" {
 			credential.VerificationKey = current.VerificationKey
 		}
+	} else if request.ExpectedRevision != 0 {
+		return authmodel.AuthProviderCredential{}, false, nil
 	}
+	credential.Revision = request.ExpectedRevision + 1
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if credential.CreatedAt == "" {
 		credential.CreatedAt = now
@@ -94,31 +100,44 @@ func (s AuthStore) UpsertAuthProviderCredential(ctx context.Context, provider st
 	configurationValue.CreatedAt, configurationValue.UpdatedAt = "", ""
 	configuration, err := json.Marshal(configurationValue)
 	if err != nil {
-		return authmodel.AuthProviderCredential{}, err
+		return authmodel.AuthProviderCredential{}, false, err
 	}
 	secretJSON, _ := json.Marshal(providerSecretPayload{ClientSecret: credential.ClientSecret, VerificationKey: credential.VerificationKey})
 	envelope, err := s.secrets.Encrypt(ctx, tenantID, provider, secretJSON)
 	if err != nil {
-		return authmodel.AuthProviderCredential{}, fmt.Errorf("encrypt auth provider credential: %w", err)
+		return authmodel.AuthProviderCredential{}, false, fmt.Errorf("encrypt auth provider credential: %w", err)
 	}
-	insert := query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_auth_provider_credentials", tenantID).
-		Columns("provider_key", "configuration_json", "secret_envelope", "updated_by", "created_at", "updated_at").
-		Values(provider, string(configuration), envelope, credential.UpdatedBy, identitypersistence.TimeMillis(credential.CreatedAt), identitypersistence.TimeMillis(credential.UpdatedAt))
-	s.store.ApplyUpsert(insert, []string{"tenant_id", "provider_key"},
-		"configuration_json", "secret_envelope", "updated_by", "created_at", "updated_at")
-	statement, args, buildErr := insert.Build()
+	var statement string
+	var args []any
+	var buildErr error
+	if request.ExpectedRevision == 0 {
+		statement, args, buildErr = query.NewTenantInsertBuilder(s.store.SQLRenderer(), "_identity_auth_provider_credentials", tenantID).
+			Columns("provider_key", "configuration_json", "secret_envelope", "revision", "updated_by", "created_at", "updated_at").
+			Values(provider, string(configuration), envelope, credential.Revision, credential.UpdatedBy, identitypersistence.TimeMillis(credential.CreatedAt), identitypersistence.TimeMillis(credential.UpdatedAt)).
+			OnConflictDoNothing("tenant_id", "provider_key").Build()
+	} else {
+		statement, args, buildErr = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), "_identity_auth_provider_credentials", tenantID).
+			Set("configuration_json", string(configuration)).Set("secret_envelope", envelope).Set("revision", credential.Revision).
+			Set("updated_by", credential.UpdatedBy).Set("updated_at", identitypersistence.TimeMillis(credential.UpdatedAt)).
+			Where(query.And(query.Equal("provider_key", provider), query.Equal("revision", request.ExpectedRevision))).Build()
+	}
 	if buildErr != nil {
-		return authmodel.AuthProviderCredential{}, buildErr
+		return authmodel.AuthProviderCredential{}, false, buildErr
 	}
-	if _, err := s.db.ExecContext(ctx, statement, args...); err != nil {
-		return authmodel.AuthProviderCredential{}, err
+	result, err := s.db.ExecContext(ctx, statement, args...)
+	if err != nil {
+		return authmodel.AuthProviderCredential{}, false, err
 	}
-	return credential, nil
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return authmodel.AuthProviderCredential{}, false, err
+	}
+	return credential, changed == 1, nil
 }
 
 func (s AuthStore) authProviderCredential(ctx context.Context, tenantID, provider string) (authmodel.AuthProviderCredential, bool, error) {
 	statement, args, buildErr := query.NewTenantSelectBuilder(s.store.SQLRenderer(), "_identity_auth_provider_credentials", tenantID).
-		Columns("provider_key", "configuration_json", "secret_envelope", "updated_by", "created_at", "updated_at").
+		Columns("provider_key", "configuration_json", "secret_envelope", "revision", "updated_by", "created_at", "updated_at").
 		Where(query.Equal("provider_key", provider)).Limit(1).Build()
 	if buildErr != nil {
 		return authmodel.AuthProviderCredential{}, false, buildErr
@@ -136,7 +155,7 @@ func (s AuthStore) scanAuthProviderCredential(ctx context.Context, tenantID stri
 	var credential authmodel.AuthProviderCredential
 	var configuration, envelope string
 	var createdAt, updatedAt int64
-	if err := scanner.Scan(&credential.ProviderKey, &configuration, &envelope, &credential.UpdatedBy, &createdAt, &updatedAt); err != nil {
+	if err := scanner.Scan(&credential.ProviderKey, &configuration, &envelope, &credential.Revision, &credential.UpdatedBy, &createdAt, &updatedAt); err != nil {
 		return credential, err
 	}
 	if err := json.Unmarshal([]byte(configuration), &credential); err != nil {

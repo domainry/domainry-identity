@@ -66,9 +66,9 @@ func (r *tenantGuardAuthRepository) CompleteAuthMutation(context.Context, string
 
 type tenantGuardProviderWriter struct{ calls int }
 
-func (writer *tenantGuardProviderWriter) UpsertAuthProviderCredential(context.Context, string, authmodel.AuthProviderCredentialUpsertRequest, identitymodel.Principal) (authmodel.AuthProviderCredential, error) {
+func (writer *tenantGuardProviderWriter) PublishAuthProviderCredential(context.Context, string, authmodel.AuthProviderCredentialUpsertRequest, identitymodel.Principal) (authmodel.AuthProviderCredential, bool, error) {
 	writer.calls++
-	return authmodel.AuthProviderCredential{}, nil
+	return authmodel.AuthProviderCredential{}, true, nil
 }
 
 func TestAuthApplicationAuthorizesTenantBeforeRepositoryAccess(t *testing.T) {
@@ -95,7 +95,7 @@ func TestAuthApplicationAuthorizesTenantBeforeRepositoryAccess(t *testing.T) {
 
 	writer := &tenantGuardProviderWriter{}
 	provider := NewAuthProviderApplicationService([]map[string]any{{"key": "oidc", "type": "oidc"}}, false, writer)
-	if _, err := provider.SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, principal); err == nil || apperror.KindOf(err) != apperror.KindForbidden {
+	if _, _, err := provider.SaveSetup(t.Context(), "oidc", "provider-tenant-guard", authmodel.AuthProviderCredentialUpsertRequest{}, principal); err == nil || apperror.KindOf(err) != apperror.KindForbidden {
 		t.Fatalf("missing provider tenant was not rejected: %v", err)
 	}
 	if writer.calls != 0 {

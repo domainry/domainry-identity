@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/idempotency"
 	"github.com/domainry/domainry-foundation/requestcontext"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
+	authrepository "github.com/domainry/domainry-identity/internal/domain/auth/repository"
 	authdomain "github.com/domainry/domainry-identity/internal/domain/auth/service"
 	identitycontract "github.com/domainry/domainry-identity/internal/domain/identity/contract"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
@@ -16,7 +18,7 @@ import (
 var customAuthProviderKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,63}$`)
 
 type AuthProviderCredentialWriter interface {
-	UpsertAuthProviderCredential(context.Context, string, authmodel.AuthProviderCredentialUpsertRequest, identitymodel.Principal) (authmodel.AuthProviderCredential, error)
+	PublishAuthProviderCredential(context.Context, string, authmodel.AuthProviderCredentialUpsertRequest, identitymodel.Principal) (authmodel.AuthProviderCredential, bool, error)
 }
 
 type AuthProviderCredentialReader interface {
@@ -27,6 +29,7 @@ type AuthProviderApplicationService struct {
 	baseResolver      *authdomain.AuthProviderDomainService
 	credentials       AuthProviderCredentialWriter
 	credentialReader  AuthProviderCredentialReader
+	mutations         authrepository.AuthMutationRepository
 	baseConfigs       []map[string]any
 	defaultAutoCreate bool
 }
@@ -41,6 +44,7 @@ func NewAuthProviderApplicationService(configs []map[string]any, defaultAutoCrea
 	if len(credentials) > 0 {
 		service.credentials = credentials[0]
 		service.credentialReader, _ = credentials[0].(AuthProviderCredentialReader)
+		service.mutations, _ = credentials[0].(authrepository.AuthMutationRepository)
 	}
 	return service
 }
@@ -167,14 +171,27 @@ func cloneAuthProviderConfigurations(values []map[string]any) []map[string]any {
 	return out
 }
 
-func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderConfig, error) {
+func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider, idempotencyKey string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderConfig, bool, error) {
 	if err := authorizeAuthProviderManagement(principal, identitycontract.IdentityActionAuthProvidersSetup); err != nil {
-		return authmodel.AuthProviderConfig{}, err
+		return authmodel.AuthProviderConfig{}, false, err
+	}
+	if request.ExpectedRevision < 0 {
+		return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_revision_invalid")
+	}
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if idempotencyKey == "" {
+		return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindBadRequest, idempotency.ErrorCodeMissingKey)
+	}
+	if s.credentials == nil {
+		return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindInternal, "auth.provider_credential_writer_not_configured")
+	}
+	if s.mutations == nil {
+		return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindInternal, idempotency.ErrorCodeReceiptUnavailable)
 	}
 	ctx = requestcontext.WithTenantID(ctx, principal.TenantID)
 	resolver, err := s.scopedResolver(ctx)
 	if err != nil {
-		return authmodel.AuthProviderConfig{}, err
+		return authmodel.AuthProviderConfig{}, false, err
 	}
 	config, ok := resolver.Find(ctx, provider)
 	newProvider := false
@@ -182,7 +199,7 @@ func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider
 		provider = strings.ToLower(strings.TrimSpace(provider))
 		providerType := strings.ToLower(strings.TrimSpace(request.Type))
 		if !customAuthProviderKeyPattern.MatchString(provider) || (providerType != "oidc" && providerType != "oauth2" && providerType != "saml" && providerType != "ldap") {
-			return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindNotFound, "auth.provider_unknown")
+			return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindNotFound, "auth.provider_unknown")
 		}
 		label := strings.TrimSpace(request.Label)
 		if label == "" {
@@ -198,7 +215,7 @@ func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider
 		request.Type = config.Type
 	}
 	if !newProvider && !sameAuthProviderType(config.Key, config.Type, request.Type, request.Adapter) {
-		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_type_change_not_allowed")
+		return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_type_change_not_allowed")
 	}
 	if strings.TrimSpace(request.Adapter) == "" {
 		request.Adapter = config.Adapter
@@ -227,24 +244,16 @@ func (s *AuthProviderApplicationService) SaveSetup(ctx context.Context, provider
 		}
 		allowedPurposes, err := authmodel.NormalizeAuthProviderAllowedPurposes(request.AllowedPurposes)
 		if err != nil {
-			return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_allowed_purposes_invalid")
+			return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_allowed_purposes_invalid")
 		}
 		request.AllowedPurposes = allowedPurposes
 	} else if request.AllowedPurposes != nil {
-		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_allowed_purposes_invalid")
+		return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_allowed_purposes_invalid")
 	}
 	if !configurableAuthProviderType(request.Type) {
-		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_type_not_supported")
+		return authmodel.AuthProviderConfig{}, false, authProviderApplicationError(apperror.KindBadRequest, "auth.provider_type_not_supported")
 	}
-	if s.credentials == nil {
-		return authmodel.AuthProviderConfig{}, authProviderApplicationError(apperror.KindInternal, "auth.provider_credential_writer_not_configured")
-	}
-	credential, err := s.credentials.UpsertAuthProviderCredential(ctx, provider, request, principal)
-	if err != nil {
-		return authmodel.AuthProviderConfig{}, err
-	}
-	authProviderApplyCredential(&config, credential)
-	return config.Clone(), nil
+	return s.publishSetup(ctx, provider, idempotencyKey, request, principal, config)
 }
 
 func MergeTypedAuthProviderCredentials(configs []map[string]any, credentials []authmodel.AuthProviderCredential) []map[string]any {
@@ -366,7 +375,7 @@ func authProviderApplyCredential(config *authmodel.AuthProviderConfig, value aut
 	for _, mapping := range value.RoleMappings {
 		config.RoleMappings = append(config.RoleMappings, authmodel.AuthExternalRoleMapping{Claim: mapping.Claim, Match: mapping.Match, RoleKey: mapping.RoleKey})
 	}
-	config.ConfiguredFrom, config.UpdatedAt = "setup", value.UpdatedAt
+	config.ConfiguredFrom, config.Revision, config.UpdatedAt = "setup", value.Revision, value.UpdatedAt
 }
 
 func authProviderApplicationError(kind apperror.ErrorKind, code string) error {

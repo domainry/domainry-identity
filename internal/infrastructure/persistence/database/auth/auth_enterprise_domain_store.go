@@ -69,25 +69,37 @@ func (s AuthStore) authEnterpriseDomain(ctx context.Context, tenantID string, pr
 	return item, err == nil, err
 }
 
-func (s AuthStore) UpsertAuthEnterpriseDomain(ctx context.Context, item authmodel.AuthEnterpriseDomain) error {
+func (s AuthStore) PublishAuthEnterpriseDomain(ctx context.Context, item authmodel.AuthEnterpriseDomain, expectedRevision int64) (bool, error) {
 	tenantID, err := authTenantID(item.TenantID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	insert := query.NewTenantInsertBuilder(s.store.SQLRenderer(), authEnterpriseDomainTable, tenantID).
-		Columns(authEnterpriseDomainColumns...).Values(
-		item.DomainID, item.Domain, item.Status, item.DNSRecordName, item.DNSRecordValue,
-		identitypersistence.TimeMillis(item.ChallengeExpiresAt), identitypersistence.TimeMillis(item.VerifiedAt), identitypersistence.TimeMillis(item.VerifiedUntil),
-		item.Revision, item.CreatedBy, item.UpdatedBy, identitypersistence.TimeMillis(item.CreatedAt), identitypersistence.TimeMillis(item.UpdatedAt),
-	)
-	s.store.ApplyUpsert(insert, []string{"tenant_id", "domain_name"},
-		"domain_id", "status", "dns_record_name", "dns_record_value", "challenge_expires_at", "verified_at", "verified_until", "revision", "created_by", "updated_by", "created_at", "updated_at")
-	statement, arguments, err := insert.Build()
+	var statement string
+	var arguments []any
+	if expectedRevision == 0 {
+		statement, arguments, err = query.NewTenantInsertBuilder(s.store.SQLRenderer(), authEnterpriseDomainTable, tenantID).
+			Columns(authEnterpriseDomainColumns...).Values(
+			item.DomainID, item.Domain, item.Status, item.DNSRecordName, item.DNSRecordValue,
+			identitypersistence.TimeMillis(item.ChallengeExpiresAt), identitypersistence.TimeMillis(item.VerifiedAt), identitypersistence.TimeMillis(item.VerifiedUntil),
+			item.Revision, item.CreatedBy, item.UpdatedBy, identitypersistence.TimeMillis(item.CreatedAt), identitypersistence.TimeMillis(item.UpdatedAt),
+		).OnConflictDoNothing("tenant_id", "domain_name").Build()
+	} else {
+		statement, arguments, err = query.NewTenantUpdateBuilder(s.store.SQLRenderer(), authEnterpriseDomainTable, tenantID).
+			Set("status", item.Status).Set("dns_record_name", item.DNSRecordName).Set("dns_record_value", item.DNSRecordValue).
+			Set("challenge_expires_at", identitypersistence.TimeMillis(item.ChallengeExpiresAt)).
+			Set("verified_at", identitypersistence.TimeMillis(item.VerifiedAt)).Set("verified_until", identitypersistence.TimeMillis(item.VerifiedUntil)).
+			Set("revision", item.Revision).Set("updated_by", item.UpdatedBy).Set("updated_at", identitypersistence.TimeMillis(item.UpdatedAt)).
+			Where(query.And(query.Equal("domain_id", item.DomainID), query.Equal("revision", expectedRevision))).Build()
+	}
 	if err != nil {
-		return fmt.Errorf("build enterprise domain upsert: %w", err)
+		return false, fmt.Errorf("build enterprise domain publish: %w", err)
 	}
-	_, err = s.db.ExecContext(ctx, statement, arguments...)
-	return err
+	result, err := s.db.ExecContext(ctx, statement, arguments...)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	return changed == 1, err
 }
 
 func (s AuthStore) TenantEnterpriseDomainPolicyConfigured(ctx context.Context, tenantID string) (bool, error) {

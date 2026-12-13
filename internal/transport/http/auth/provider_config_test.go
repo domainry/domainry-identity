@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/domainry/domainry-foundation/idempotency"
 	authapplication "github.com/domainry/domainry-identity/internal/application/auth"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
@@ -23,10 +24,20 @@ type authProviderWriterStub struct {
 	request    authmodel.AuthProviderCredentialUpsertRequest
 }
 
-func (w *authProviderWriterStub) UpsertAuthProviderCredential(_ context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, _ identitymodel.Principal) (authmodel.AuthProviderCredential, error) {
+func (w *authProviderWriterStub) PublishAuthProviderCredential(_ context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, _ identitymodel.Principal) (authmodel.AuthProviderCredential, bool, error) {
 	w.calls++
 	w.provider, w.request = provider, request
-	return w.credential, w.err
+	return w.credential, w.err == nil, w.err
+}
+
+func (w *authProviderWriterStub) TryBeginAuthMutation(_ context.Context, _ string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
+	receipt := request.Receipt
+	receipt.ID, receipt.LeaseOwner, receipt.FencingToken = "provider-handler-receipt", request.LeaseOwner, 1
+	return authmodel.AuthMutationClaimResult{Decision: idempotency.DecisionAcquired, Receipt: receipt}, nil
+}
+
+func (w *authProviderWriterStub) CompleteAuthMutation(context.Context, string, authmodel.AuthMutationCompletion) (authmodel.AuthMutationReceipt, error) {
+	return authmodel.AuthMutationReceipt{}, nil
 }
 
 type authProviderHandlerCapture struct {
@@ -74,6 +85,7 @@ func newAuthProviderHandler(t *testing.T, writer *authProviderWriterStub) (*Auth
 func authProviderRequest(method, body, provider string) *http.Request {
 	request := httptest.NewRequest(method, "/", strings.NewReader(body))
 	request.SetPathValue("provider", provider)
+	request.Header.Set("Idempotency-Key", "provider-handler-key")
 	return request
 }
 

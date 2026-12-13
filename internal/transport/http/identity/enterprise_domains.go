@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -30,13 +31,16 @@ func (h *IdentityHandler) createIdentityEnterpriseDomain(w http.ResponseWriter, 
 	if !h.decodeJSON(w, r, &input) {
 		return
 	}
-	item, err := h.enterpriseDomains.CreateEnterpriseDomain(r.Context(), h.principal(r), input)
+	domain, err := authmodel.NormalizeAuthEnterpriseDomain(input.Domain)
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
 	}
+	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.enterprise_domain.create", "auth_enterprise_domain", domain, r.Header.Get("Idempotency-Key"), input, h.principal(r), func(ctx context.Context) (any, error) {
+		return h.enterpriseDomains.CreateEnterpriseDomain(ctx, h.principal(r), input)
+	})
 	w.Header().Set("Cache-Control", "no-store")
-	h.writeJSON(w, http.StatusCreated, item)
+	h.writeIdentityAuthoringResult(w, r, http.StatusCreated, result, err)
 }
 
 func (h *IdentityHandler) verifyIdentityEnterpriseDomain(w http.ResponseWriter, r *http.Request) {
@@ -44,11 +48,16 @@ func (h *IdentityHandler) verifyIdentityEnterpriseDomain(w http.ResponseWriter, 
 		h.writeError(w, r, http.StatusServiceUnavailable, "auth.enterprise_domain_unavailable")
 		return
 	}
-	item, err := h.enterpriseDomains.VerifyEnterpriseDomain(r.Context(), h.principal(r), strings.TrimSpace(r.PathValue("domainID")))
-	if err != nil {
-		h.writeServiceError(w, r, err)
+	var input struct {
+		ExpectedRevision int64 `json:"expected_revision"`
+	}
+	if !h.decodeJSON(w, r, &input) {
 		return
 	}
+	domainID := strings.TrimSpace(r.PathValue("domainID"))
+	result, err := h.executeIdentityAuthoringCommand(r.Context(), "identity.enterprise_domain.verify", "auth_enterprise_domain", domainID, r.Header.Get("Idempotency-Key"), input, h.principal(r), func(ctx context.Context) (any, error) {
+		return h.enterpriseDomains.VerifyEnterpriseDomain(ctx, h.principal(r), domainID, input.ExpectedRevision)
+	})
 	w.Header().Set("Cache-Control", "no-store")
-	h.writeJSON(w, http.StatusOK, item)
+	h.writeIdentityAuthoringResult(w, r, http.StatusOK, result, err)
 }

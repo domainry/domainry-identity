@@ -68,10 +68,13 @@ func (h *AuthHandler) authProviderSetupSave(w http.ResponseWriter, r *http.Reque
 	if !h.decodeJSON(w, r, &req) {
 		return
 	}
-	nextConfig, err := h.providerConfiguration.SaveSetup(r.Context(), provider, req, h.principal(r))
+	nextConfig, replayed, err := h.providerConfiguration.SaveSetup(r.Context(), provider, r.Header.Get("Idempotency-Key"), req, h.principal(r))
 	if err != nil {
 		h.writeServiceError(w, r, err)
 		return
+	}
+	if replayed {
+		w.Header().Set("Idempotency-Replayed", "true")
 	}
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"provider":    nextConfig.SafeMap(),

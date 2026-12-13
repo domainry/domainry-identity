@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/domainry/domainry-foundation/apperror"
+	"github.com/domainry/domainry-foundation/idempotency"
 	"github.com/domainry/domainry-foundation/requestcontext"
 	authmodel "github.com/domainry/domainry-identity/internal/domain/auth/model"
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
@@ -22,7 +23,7 @@ type authProviderEdgeWriter struct {
 	listErr     error
 }
 
-func (w *authProviderEdgeWriter) UpsertAuthProviderCredential(_ context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderCredential, error) {
+func (w *authProviderEdgeWriter) PublishAuthProviderCredential(_ context.Context, provider string, request authmodel.AuthProviderCredentialUpsertRequest, principal identitymodel.Principal) (authmodel.AuthProviderCredential, bool, error) {
 	w.calls++
 	w.provider, w.request = provider, request
 	if w.err == nil {
@@ -31,7 +32,17 @@ func (w *authProviderEdgeWriter) UpsertAuthProviderCredential(_ context.Context,
 		}
 		w.credentials[principal.TenantID] = []authmodel.AuthProviderCredential{w.credential}
 	}
-	return w.credential, w.err
+	return w.credential, w.err == nil, w.err
+}
+
+func (w *authProviderEdgeWriter) TryBeginAuthMutation(_ context.Context, _ string, request authmodel.AuthMutationClaimRequest) (authmodel.AuthMutationClaimResult, error) {
+	receipt := request.Receipt
+	receipt.ID, receipt.LeaseOwner, receipt.FencingToken = "provider-receipt", request.LeaseOwner, 1
+	return authmodel.AuthMutationClaimResult{Decision: idempotency.DecisionAcquired, Receipt: receipt}, nil
+}
+
+func (w *authProviderEdgeWriter) CompleteAuthMutation(context.Context, string, authmodel.AuthMutationCompletion) (authmodel.AuthMutationReceipt, error) {
+	return authmodel.AuthMutationReceipt{}, nil
 }
 
 func (w *authProviderEdgeWriter) ListAuthProviderCredentials(_ context.Context, tenantID string) ([]authmodel.AuthProviderCredential, error) {
@@ -43,28 +54,28 @@ func TestAuthProviderSaveSetupEdges(t *testing.T) {
 	principal := authMutationPrincipal()
 	invalidTenant := principal
 	invalidTenant.TenantID = " "
-	if _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, invalidTenant); apperror.CodeOf(err) != "backend.tenant_scope_required" {
+	if _, _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", "provider-invalid-tenant", authmodel.AuthProviderCredentialUpsertRequest{}, invalidTenant); apperror.CodeOf(err) != "backend.tenant_scope_required" {
 		t.Fatalf("invalid tenant error=%v", err)
 	}
 	nonAdmin := principal
 	nonAdmin.Role.Permissions = nil
-	if _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, nonAdmin); apperror.CodeOf(err) != "auth.permission_denied" {
+	if _, _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", "provider-non-admin", authmodel.AuthProviderCredentialUpsertRequest{}, nonAdmin); apperror.CodeOf(err) != "auth.permission_denied" {
 		t.Fatalf("non-admin error=%v", err)
 	}
-	if _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, identitymodel.Principal{}); apperror.CodeOf(err) != "auth.token_required" {
+	if _, _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", "provider-unknown-principal", authmodel.AuthProviderCredentialUpsertRequest{}, identitymodel.Principal{}); apperror.CodeOf(err) != "auth.token_required" {
 		t.Fatalf("unknown principal error=%v", err)
 	}
-	if _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, principal); apperror.CodeOf(err) != "auth.provider_credential_writer_not_configured" {
+	if _, _, err := NewAuthProviderApplicationService([]map[string]any{config}, false).SaveSetup(t.Context(), "oidc", "provider-missing-writer", authmodel.AuthProviderCredentialUpsertRequest{}, principal); apperror.CodeOf(err) != "auth.provider_credential_writer_not_configured" {
 		t.Fatalf("missing writer error=%v", err)
 	}
 	writer := &authProviderEdgeWriter{err: errors.New("write failed")}
 	service := NewAuthProviderApplicationService([]map[string]any{config}, false, writer)
-	if _, err := service.SaveSetup(t.Context(), "missing", authmodel.AuthProviderCredentialUpsertRequest{}, principal); apperror.CodeOf(err) != "auth.provider_unknown" {
+	if _, _, err := service.SaveSetup(t.Context(), "missing", "provider-missing", authmodel.AuthProviderCredentialUpsertRequest{}, principal); apperror.CodeOf(err) != "auth.provider_unknown" {
 		t.Fatalf("unknown provider error=%v", err)
 	}
 	writer.err = nil
 	writer.credential = authmodel.AuthProviderCredential{ProviderKey: "partner_oidc", Type: "oidc", Issuer: "https://id.example", AuthURL: "https://id.example/authorize", ClientID: "client", ClientSecret: "secret", RedirectURL: "https://app.example/callback"}
-	custom, err := service.SaveSetup(t.Context(), "partner_oidc", authmodel.AuthProviderCredentialUpsertRequest{Type: "oidc", Issuer: "https://id.example", AuthURL: "https://id.example/authorize", ClientID: "client", ClientSecret: "secret", RedirectURL: "https://app.example/callback"}, principal)
+	custom, _, err := service.SaveSetup(t.Context(), "partner_oidc", "provider-custom", authmodel.AuthProviderCredentialUpsertRequest{Type: "oidc", Issuer: "https://id.example", AuthURL: "https://id.example/authorize", ClientID: "client", ClientSecret: "secret", RedirectURL: "https://app.example/callback"}, principal)
 	if err != nil || !custom.Enabled || custom.Key != "partner_oidc" {
 		t.Fatalf("custom provider=%+v err=%v", custom, err)
 	}
@@ -72,7 +83,7 @@ func TestAuthProviderSaveSetupEdges(t *testing.T) {
 		t.Fatalf("custom provider was not tenant-effective: provider=%+v found=%v err=%v", effective, ok, resolveErr)
 	}
 	writer.err = errors.New("write failed")
-	if _, err := service.SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{}, principal); !errors.Is(err, writer.err) {
+	if _, _, err := service.SaveSetup(t.Context(), "oidc", "provider-write-error", authmodel.AuthProviderCredentialUpsertRequest{}, principal); !errors.Is(err, writer.err) {
 		t.Fatalf("writer error=%v", err)
 	}
 	if writer.request.Type != "oidc" || writer.request.Issuer != "issuer" || writer.request.AuthURL != "auth" || writer.request.TokenURL != "token" || writer.request.UserInfoURL != "user-info" || writer.request.Scope != "openid" || writer.request.RedirectURL != "redirect" {
@@ -81,7 +92,7 @@ func TestAuthProviderSaveSetupEdges(t *testing.T) {
 
 	writer.err = nil
 	writer.credential = authmodel.AuthProviderCredential{ProviderKey: "oidc", Type: "oidc", ClientID: "client", ClientSecret: "secret", RedirectURL: "redirect", AutoCreateUsers: true, DefaultRoleKey: "operator", RoleMappings: []authmodel.AuthProviderRoleMapping{{Claim: "groups", Match: "ops", RoleKey: "operator"}}, UpdatedAt: "now"}
-	updated, err := service.SaveSetup(t.Context(), "OIDC", authmodel.AuthProviderCredentialUpsertRequest{Type: "oidc", Issuer: "custom-issuer"}, principal)
+	updated, _, err := service.SaveSetup(t.Context(), "OIDC", "provider-update", authmodel.AuthProviderCredentialUpsertRequest{Type: "oidc", Issuer: "custom-issuer"}, principal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,11 +102,11 @@ func TestAuthProviderSaveSetupEdges(t *testing.T) {
 	if writer.request.Type != "oidc" || writer.request.Issuer != "custom-issuer" {
 		t.Fatalf("explicit request overwritten: %+v", writer.request)
 	}
-	if _, err := service.SaveSetup(t.Context(), "oidc", authmodel.AuthProviderCredentialUpsertRequest{Type: "custom"}, principal); apperror.CodeOf(err) != "auth.provider_type_change_not_allowed" {
+	if _, _, err := service.SaveSetup(t.Context(), "oidc", "provider-type-change", authmodel.AuthProviderCredentialUpsertRequest{Type: "custom"}, principal); apperror.CodeOf(err) != "auth.provider_type_change_not_allowed" {
 		t.Fatalf("unsupported provider type error=%v", err)
 	}
 	explicit := authmodel.AuthProviderCredentialUpsertRequest{Type: "oidc", Issuer: "i", AuthURL: "a", TokenURL: "t", UserInfoURL: "u", Scope: "s", RedirectURL: "r"}
-	if _, err := service.SaveSetup(t.Context(), "oidc", explicit, principal); err != nil || !reflect.DeepEqual(writer.request, explicit) {
+	if _, _, err := service.SaveSetup(t.Context(), "oidc", "provider-explicit", explicit, principal); err != nil || !reflect.DeepEqual(writer.request, explicit) {
 		t.Fatalf("explicit request=%+v err=%v", writer.request, err)
 	}
 }
@@ -148,7 +159,7 @@ func TestOTPProviderAllowedPurposesAreValidatedAndApplied(t *testing.T) {
 		ProviderKey: "sms", Type: "otp", OTPProvider: "mock", AllowedPurposes: []string{authmodel.AuthChallengePurposeAction},
 	}}
 	service := NewAuthProviderApplicationService([]map[string]any{{"key": "sms", "type": "otp"}}, false, writer)
-	config, err := service.SaveSetup(t.Context(), "sms", authmodel.AuthProviderCredentialUpsertRequest{
+	config, _, err := service.SaveSetup(t.Context(), "sms", "provider-sms", authmodel.AuthProviderCredentialUpsertRequest{
 		Type: "otp", OTPProvider: "mock", AllowedPurposes: []string{authmodel.AuthChallengePurposeAction},
 	}, authMutationPrincipal())
 	if err != nil || !config.Enabled || !config.SupportsChallengePurpose(authmodel.AuthChallengePurposeAction) || config.SupportsChallengePurpose(authmodel.AuthChallengePurposeLoginMFA) {
@@ -156,7 +167,7 @@ func TestOTPProviderAllowedPurposesAreValidatedAndApplied(t *testing.T) {
 	}
 	for _, purposes := range [][]string{{}, {"unknown"}, {authmodel.AuthChallengePurposeAction, authmodel.AuthChallengePurposeAction}} {
 		calls := writer.calls
-		if _, err := service.SaveSetup(t.Context(), "sms", authmodel.AuthProviderCredentialUpsertRequest{Type: "otp", OTPProvider: "mock", AllowedPurposes: purposes}, authMutationPrincipal()); apperror.CodeOf(err) != "auth.provider_allowed_purposes_invalid" || writer.calls != calls {
+		if _, _, err := service.SaveSetup(t.Context(), "sms", "provider-invalid-purpose", authmodel.AuthProviderCredentialUpsertRequest{Type: "otp", OTPProvider: "mock", AllowedPurposes: purposes}, authMutationPrincipal()); apperror.CodeOf(err) != "auth.provider_allowed_purposes_invalid" || writer.calls != calls {
 			t.Fatalf("purposes=%#v calls=%d error=%v", purposes, writer.calls, err)
 		}
 	}
@@ -167,7 +178,7 @@ func TestLINEProviderCanSelectLIFFTokenExchangeWithoutClientSecret(t *testing.T)
 		ProviderKey: "line", Type: "code_exchange", Adapter: "line_liff", ClientID: "channel-id", AutoCreateUsers: true, DefaultRoleKey: "member_onboarding",
 	}}
 	service := NewAuthProviderApplicationService([]map[string]any{{"key": "line", "type": "oidc"}}, false, writer)
-	config, err := service.SaveSetup(t.Context(), "line", authmodel.AuthProviderCredentialUpsertRequest{
+	config, _, err := service.SaveSetup(t.Context(), "line", "provider-line", authmodel.AuthProviderCredentialUpsertRequest{
 		Type: "code_exchange", Adapter: "line_liff", ClientID: "channel-id", AutoCreateUsers: boolPointer(true), DefaultRoleKey: "member_onboarding",
 	}, authMutationPrincipal())
 	if err != nil || !config.Enabled || config.ClientID != "channel-id" || config.ClientSecretConfigured || config.DefaultRoleKey != "member_onboarding" {

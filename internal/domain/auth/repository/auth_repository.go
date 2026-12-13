@@ -95,7 +95,7 @@ type AuthEnterpriseDomainRepository interface {
 	ListAuthEnterpriseDomains(context.Context, string) ([]authmodel.AuthEnterpriseDomain, error)
 	GetAuthEnterpriseDomain(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error)
 	GetAuthEnterpriseDomainByName(context.Context, string, string) (authmodel.AuthEnterpriseDomain, bool, error)
-	UpsertAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain) error
+	PublishAuthEnterpriseDomain(context.Context, authmodel.AuthEnterpriseDomain, int64) (bool, error)
 	TenantEnterpriseDomainPolicyConfigured(context.Context, string) (bool, error)
 	TenantDomainVerified(context.Context, string, string, time.Time) (bool, error)
 }
