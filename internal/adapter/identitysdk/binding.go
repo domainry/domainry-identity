@@ -370,14 +370,6 @@ func (adapter sdkAuthentication) BeginFederatedLogin(ctx context.Context, reques
 			return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.provider_not_configured"}
 		}
 		application.TenantID = tenant
-		tenantContext := requestcontext.WithTenantID(ctx, string(tenant))
-		eligible, err := adapter.binding.providers.TenantFederationEnabled(tenantContext, request.Provider)
-		if err != nil {
-			return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
-		}
-		if !eligible {
-			return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.provider_not_configured"}
-		}
 	}
 	if !application.TenantID.Valid() || !application.ApplicationKey.Valid() {
 		return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassBadRequest, Code: "identity.application_scope_invalid"}
@@ -391,7 +383,17 @@ func (adapter sdkAuthentication) BeginFederatedLogin(ctx context.Context, reques
 	if err := adapter.binding.validateApplicationRedirect(ctx, application, request.ReturnURL); err != nil {
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
 	}
-	result, err := adapter.binding.flows.StartForApplication(requestcontext.WithTenantID(ctx, string(application.TenantID)), string(application.TenantID), request.Provider, "POST", request.Phone, string(application.ApplicationKey), request.ReturnURL)
+	tenantContext := requestcontext.WithTenantID(ctx, string(application.TenantID))
+	if _, global := adapter.binding.globalBrowserApplications[string(application.ApplicationKey)]; global || request.EnterpriseDomain != "" {
+		tenantManaged, err := adapter.binding.providers.TenantFederationEnabled(tenantContext, request.Provider)
+		if err != nil {
+			return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
+		}
+		if tenantManaged != (request.EnterpriseDomain != "") {
+			return identitysdk.ProviderChallenge{}, &identitysdk.Error{Class: identitysdk.ErrorClassForbidden, Code: "auth.provider_not_configured"}
+		}
+	}
+	result, err := adapter.binding.flows.StartForApplication(tenantContext, string(application.TenantID), request.Provider, "POST", request.Phone, string(application.ApplicationKey), request.ReturnURL)
 	if err != nil {
 		return identitysdk.ProviderChallenge{}, sdkBoundaryError(err)
 	}
