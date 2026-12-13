@@ -43,12 +43,12 @@ func ExchangeOIDCCallback(ctx context.Context, provider, code string, config aut
 }
 
 func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config authmodel.AuthProviderConfig, challenge authmodel.AuthProviderChallenge) (authmodel.AuthExternalIdentityAssertion, error) {
-	issuer := strings.TrimRight(strings.TrimSpace(config.Issuer), "/")
+	issuer := strings.TrimSpace(config.Issuer)
 	if issuer == "" || strings.TrimSpace(config.ClientID) == "" || strings.TrimSpace(config.RedirectURL) == "" || strings.TrimSpace(challenge.Nonce) == "" || strings.TrimSpace(challenge.CodeVerifier) == "" {
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc issuer, client, redirect, nonce and PKCE verifier are required")
 	}
 	parsedIssuer, err := url.Parse(issuer)
-	if err != nil || parsedIssuer.Scheme != "https" || parsedIssuer.Host == "" || parsedIssuer.User != nil || parsedIssuer.Fragment != "" {
+	if err != nil || parsedIssuer.Scheme != "https" || parsedIssuer.Host == "" || parsedIssuer.User != nil || parsedIssuer.ForceQuery || parsedIssuer.RawQuery != "" || parsedIssuer.Fragment != "" {
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc issuer must be a canonical HTTPS URL")
 	}
 	providerContext := oidc.ClientContext(telemetry.WithHTTPClientOperation(ctx, "identity.oidc.exchange"), callbackHTTPClient)
@@ -57,7 +57,10 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc discovery failed: %w", err)
 	}
 	endpoint := discovered.Endpoint()
-	if config.AuthURL != "" && strings.TrimSpace(config.AuthURL) != endpoint.AuthURL || config.TokenURL != "" && strings.TrimSpace(config.TokenURL) != endpoint.TokenURL {
+	userInfoURL := discovered.UserInfoEndpoint()
+	if config.AuthURL != "" && strings.TrimSpace(config.AuthURL) != endpoint.AuthURL ||
+		config.TokenURL != "" && strings.TrimSpace(config.TokenURL) != endpoint.TokenURL ||
+		config.UserInfoURL != "" && strings.TrimSpace(config.UserInfoURL) != userInfoURL {
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc configured endpoints do not exactly match discovery")
 	}
 	oauthConfig := oauth2.Config{ClientID: strings.TrimSpace(config.ClientID), ClientSecret: config.ClientSecret, Endpoint: endpoint, RedirectURL: strings.TrimSpace(config.RedirectURL), Scopes: strings.Fields(config.Scope)}
@@ -74,16 +77,9 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc id_token invalid: %w", err)
 	}
 	var standard struct {
-		Nonce             string   `json:"nonce"`
-		AuthorizedParty   string   `json:"azp"`
-		IssuedAt          int64    `json:"iat"`
-		Email             string   `json:"email"`
-		EmailVerified     bool     `json:"email_verified"`
-		Name              string   `json:"name"`
-		PreferredUsername string   `json:"preferred_username"`
-		Picture           string   `json:"picture"`
-		Groups            []string `json:"groups"`
-		Roles             []string `json:"roles"`
+		Nonce           string `json:"nonce"`
+		AuthorizedParty string `json:"azp"`
+		IssuedAt        int64  `json:"iat"`
 	}
 	if err := verified.Claims(&standard); err != nil || standard.Nonce != challenge.Nonce || standard.IssuedAt > time.Now().Add(time.Minute).Unix() || (standard.AuthorizedParty != "" || len(verified.Audience) > 1) && standard.AuthorizedParty != config.ClientID {
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc id_token claims invalid")
@@ -96,7 +92,8 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 		return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc id_token claim projection invalid")
 	}
 	claims := claimsFromMap(raw)
-	if discovered.UserInfoEndpoint() != "" {
+	email := verifiedOIDCEmail(raw)
+	if userInfoURL != "" {
 		userInfo, userInfoErr := discovered.UserInfo(providerContext, oauth2.StaticTokenSource(token))
 		if userInfoErr != nil {
 			return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc userinfo failed: %w", userInfoErr)
@@ -108,17 +105,35 @@ func exchangeStandardOIDC(ctx context.Context, providerKey, code string, config 
 		if err := userInfo.Claims(&userInfoClaims); err != nil {
 			return authmodel.AuthExternalIdentityAssertion{}, fmt.Errorf("oidc userinfo claims invalid")
 		}
+		if email == "" {
+			email = verifiedOIDCEmail(userInfoClaims)
+		}
 		for key, value := range claimsFromMap(userInfoClaims) {
 			claims[key] = value
 		}
 	}
+	for _, claim := range []string{"email", "mail", "emailaddress", "email_verified", "email_domain"} {
+		delete(claims, claim)
+	}
+	if email != "" {
+		claims["email"], claims["email_verified"] = email, "true"
+	}
 	claims["issuer"] = verified.Issuer
 	return authmodel.AuthExternalIdentityAssertion{
 		Provider: strings.ToLower(strings.TrimSpace(providerKey)), Subject: verified.Subject,
-		Email: FirstNonEmptyClaim(claims, "email"), DisplayName: FirstNonEmptyClaim(claims, "name", "preferred_username", "email"),
+		Email: email, DisplayName: FirstNonEmptyClaim(claims, "name", "preferred_username", "email"),
 		AvatarURL: FirstNonEmptyClaim(claims, "picture"), Claims: claims, Metadata: `{"source":"verified_oidc_id_token"}`,
 		ProviderSubjectVerified: true,
 	}, nil
+}
+
+func verifiedOIDCEmail(claims map[string]any) string {
+	email, hasEmail := claims["email"].(string)
+	verified, _ := claims["email_verified"].(bool)
+	if !hasEmail || !verified {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(email))
 }
 
 func isFeishu(provider string) bool {
