@@ -163,7 +163,7 @@ func (h *IdentityHandler) createIdentityUser(w http.ResponseWriter, r *http.Requ
 	h.writeJSON(w, http.StatusCreated, identityUserProvisioningResponse{
 		IdentityUser:       persisted,
 		InitialPassword:    initialPassword,
-		MustChangePassword: true,
+		MustChangePassword: persisted.AccountType != identitymodel.IdentityAccountService && persisted.AccountType != identitymodel.IdentityAccountAutomation,
 	})
 }
 

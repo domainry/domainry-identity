@@ -196,6 +196,7 @@ func TestIdentityMenuMutationHandlers(t *testing.T) {
 	repo.lastMenuIDs = nil
 	response.status, response.err = 0, nil
 	w, request = identityRoleRequest(http.MethodPut, "/identity/roles/role-1/menus", `{"menu_ids":["menu-1"]}`, map[string]string{"roleID": " role-1 "})
+	expectCurrentResource(t, request, "identity.role_menu_assignment", "role-1", repo.menuLinks)
 	handler.setIdentityRoleMenus(w, request)
 	if response.status != http.StatusOK || response.err != nil || repo.lastRoleID != "role-1" || len(repo.lastMenuIDs) != 1 {
 		t.Fatalf("set menus response = status %d role %q menus %#v err %v", response.status, repo.lastRoleID, repo.lastMenuIDs, response.err)

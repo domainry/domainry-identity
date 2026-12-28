@@ -204,3 +204,21 @@ func TestRolePermissionPublishRejectsPermissionAndScopeEscalation(t *testing.T) 
 		t.Fatalf("within-ceiling permission not published: %#v", publisher.publishedPermissions)
 	}
 }
+
+func TestDisableRoleRetainsRevokedAssignmentHistory(t *testing.T) {
+	repo := &identityScopedRepository{
+		roles:       []identitymodel.IdentityRole{{RoleID: "role-1", Key: "reviewer", Label: "Reviewer", Status: identitymodel.IdentityStatusActive}},
+		assignments: []identitymodel.IdentityUserRoleAssignment{{RoleID: "role-1", UserID: "user-a", Status: "revoked"}},
+	}
+	service := NewIdentityRoleDefinitionPublicationService(NewIdentityApplicationService(repo, nil), roleDefinitionPublicationCatalog(t), &roleDefinitionPublisherSpy{})
+	principal := identitymodel.Principal{Known: true, TenantID: "tenant-primary"}
+	ctx := requestcontext.WithTenantID(context.Background(), "tenant-primary")
+	request := identitymodel.IdentityRoleDefinitionDeleteRequest{ExpectedSchemaHash: "before-hash", BusinessReason: "retire role", OperationID: "retire-1"}
+	if err := service.Delete(ctx, "role-1", request, principal); err != nil {
+		t.Fatal(err)
+	}
+	repo.assignments = append(repo.assignments, identitymodel.IdentityUserRoleAssignment{RoleID: "reviewer", UserID: "user-b", Status: "active"})
+	if err := service.Delete(ctx, "role-1", request, principal); err == nil {
+		t.Fatal("active assignment should block disabling the role")
+	}
+}

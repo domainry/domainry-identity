@@ -98,15 +98,15 @@ func IdentityBuiltinAuthorizationActions() []identitymodel.IdentityActionDefinit
 		anonymousAction("identity.scim.groups.patch", "SCIM 目录组", "更新", "PATCH", "/scim/v2/Groups/{resourceID}", "更新 SCIM 目录组成员"),
 		anonymousAction("identity.scim.groups.delete", "SCIM 目录组", "删除", "DELETE", "/scim/v2/Groups/{resourceID}", "删除 SCIM 目录组"),
 
-		permissionAction("identity.organization_units.list", "组织机构管理", "列出", "GET", "/identity/organization-units", "列出组织机构", organizationUnits),
-		permissionAction("identity.organization_units.get", "组织机构管理", "查看", "GET", "/identity/organization-units/{organizationUnitID}", "查看组织机构", nil),
-		permissionAction("identity.organization_units.versions", "组织机构管理", "查看版本", "GET", "/identity/organization-units/{organizationUnitID}/versions", "查看组织机构版本", nil),
-		permissionAction("identity.organization_units.create", "组织机构管理", "创建", "POST", "/identity/organization-units", "创建组织机构", nil),
-		permissionAction("identity.organization_units.validate", "组织机构管理", "校验", "POST", "/identity/organization-units/{organizationUnitID}/validate", "校验组织机构定义", nil),
-		permissionAction("identity.organization_units.update", "组织机构管理", "更新", "PATCH", "/identity/organization-units/{organizationUnitID}", "更新组织机构", nil),
+		permissionAction("identity.organization_units.list", "组织维护", "列出", "GET", "/identity/organization-units", "列出组织机构", organizationUnits),
+		permissionAction("identity.organization_units.get", "组织维护", "查看", "GET", "/identity/organization-units/{organizationUnitID}", "查看组织机构", nil),
+		permissionAction("identity.organization_units.versions", "组织维护", "查看版本", "GET", "/identity/organization-units/{organizationUnitID}/versions", "查看组织机构版本", nil),
+		permissionAction("identity.organization_units.create", "组织维护", "创建", "POST", "/identity/organization-units", "创建组织机构", nil),
+		permissionAction("identity.organization_units.validate", "组织维护", "校验", "POST", "/identity/organization-units/{organizationUnitID}/validate", "校验组织机构定义", nil),
+		permissionAction("identity.organization_units.update", "组织维护", "更新", "PATCH", "/identity/organization-units/{organizationUnitID}", "更新组织机构", nil),
 
 		permissionAction("identity.users.list", "账号管理", "列出", "GET", "/identity/users", "列出用户", accounts),
-		permissionAction("identity.users.search", "账号管理", "搜索", "GET", "/identity/users/search", "搜索用户", nil),
+		permissionAction("identity.users.search", "账号管理", "成员查询", "GET", "/identity/users/search", "按授权数据范围搜索成员", nil),
 		permissionAction("identity.accounts.search", "账号管理", "账号搜索", "GET", "/identity/accounts/search", "搜索账号", nil),
 		selfPageAction("identity.users.get", "账号管理", "查看", "GET", "/identity/users/{userID}", "查看用户", "identity.user.self", accountDetail),
 		permissionAction("identity.users.deletion_impact", "账号管理", "删除影响", "GET", "/identity/users/{userID}/deletion-impact", "查看用户删除影响", nil),
@@ -393,11 +393,19 @@ func buildIdentityBuiltinAction(spec identityBuiltinActionSpec) identitymodel.Id
 		definition.Pages = []identitymodel.IdentityPageActionBinding{*spec.page}
 	}
 	if spec.permission {
+		// Only directory operations with scoped handlers can be delegated by a tenant.
+		// Account lifecycle, role administration and provider configuration stay internal.
+		grantMode := actioncontract.PermissionGrantInternal
+		switch key {
+		case "identity.users.search", "identity.organization_units.list", "identity.organization_units.get",
+			"identity.organization_units.create", "identity.organization_units.update":
+			grantMode = actioncontract.PermissionGrantDirect
+		}
 		definition.Permission = &identitymodel.IdentityPermissionDefinitionContract{
 			Key: key, Owner: IdentityBuiltinAuthorizationOwner, ModuleKey: "identity", GroupKey: capabilityKey,
 			ResourceKey: capabilityKey, OperationKey: operationKey,
 			Label: strings.TrimSpace(spec.capabilityLabel) + " · " + strings.TrimSpace(spec.operationLabel), Description: spec.label,
-			Category: "Identity 权限管理", GrantMode: actioncontract.PermissionGrantInternal,
+			Category: "Identity 权限管理", GrantMode: grantMode,
 			ScopeKind: actioncontract.PermissionScopeNone, DefaultLocale: "zh-CN",
 			I18n:            identityPermissionLocalizedText(capabilityKey, spec.capabilityLabel, operationKey, spec.operationLabel, spec.label),
 			LifecycleStatus: actioncontract.LifecycleActive,

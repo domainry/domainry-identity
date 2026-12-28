@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +15,13 @@ import (
 func identityRoleRequest(method, target, body string, pathValues map[string]string) (*httptest.ResponseRecorder, *http.Request) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(method, target, strings.NewReader(body))
+	if method != http.MethodGet {
+		var id [16]byte
+		rand.Read(id[:])
+		request.Header.Set("Idempotency-Key", hex.EncodeToString(id[:]))
+		request.Header.Set("Builder-Task-ID", "identity-test")
+		request.Header.Set("Expected-Schema-Hash", "empty")
+	}
 	request = request.WithContext(requestcontext.WithTenantID(request.Context(), "tenant-1"))
 	for key, value := range pathValues {
 		request.SetPathValue(key, value)
@@ -257,4 +266,13 @@ func TestIdentityRoleMutationServiceErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func expectCurrentResource(t *testing.T, request *http.Request, capability, id string, current any) {
+	t.Helper()
+	hash, err := identityAuthoringResourceHash(capability, id, current, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Expected-Schema-Hash", hash)
 }

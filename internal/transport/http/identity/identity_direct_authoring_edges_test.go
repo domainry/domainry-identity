@@ -33,17 +33,17 @@ func TestIdentityDirectAuthoringPrimitiveEdges(t *testing.T) {
 		{name: "failure", err: expectedErr},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			principal := identitymodel.Principal{Known: true, TenantID: "tenant-1"}
+			principal := identitymodel.Principal{Known: true, TenantID: "tenant-1", UserID: "test-author"}
+			persisted := false
 			result, err := handler.executeIdentityAuthoringUpsert(
-				context.Background(), "identity.role", "role-1", "", "", "", nil,
+				context.Background(), "identity.role", "role-1", "test-task", "test-"+test.name, "empty", nil,
 				principal,
 				func(context.Context) (any, bool, error) {
-					t.Fatal("current callback should not run without operations")
-					return nil, false, nil
+					return "value", persisted, nil
 				},
-				func(context.Context) (any, error) { return "value", test.err },
+				func(context.Context) (any, error) { persisted = test.err == nil; return "value", test.err },
 			)
-			if !errors.Is(err, test.err) || result.Value != "value" {
+			if !errors.Is(err, test.err) || result.OperationID == "" || (test.err == nil && (result.Value != "value" || result.ResourceHash == "")) || (test.err != nil && result.Value != nil) {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
 		})

@@ -75,6 +75,9 @@ func TestIdentityUserMutationHandlers(t *testing.T) {
 			handler, response := newIdentityHTTPHandler(repository)
 			response.status, response.value, response.err = 0, nil, nil
 			w, request := identityRoleRequest(test.method, "/identity/users/test", test.body, test.path)
+			if test.method == http.MethodPatch {
+				expectCurrentResource(t, request, "identity.user", test.wantID, repository.users[0])
+			}
 			test.call(handler, w, request)
 			status := response.status
 			if test.wantStatus == http.StatusNoContent {
@@ -158,6 +161,7 @@ func TestCreateIdentityUserRejectsExistingAccountWithoutRotatingCredential(t *te
 		nil,
 	)
 
+	expectCurrentResource(t, request, "identity.user", "user-1", repository.users[0])
 	handler.createIdentityUser(w, request)
 
 	if response.status != http.StatusConflict || apperror.CodeOf(response.err) != "backend.identity.user_already_exists" {
@@ -184,8 +188,8 @@ func TestCreateIdentityUserRollsBackWhenCredentialIssueFails(t *testing.T) {
 	if response.status != http.StatusInternalServerError || response.err != errIdentityHTTPTest {
 		t.Fatalf("status=%d err=%v", response.status, response.err)
 	}
-	if repository.removeUserCalls != 1 || repository.lastUserID != "user-1" {
-		t.Fatalf("rollback calls=%d user=%q", repository.removeUserCalls, repository.lastUserID)
+	if repository.upsertUserCalls != 1 || len(repository.users) != 0 || repository.removeUserCalls != 0 {
+		t.Fatalf("transaction rollback: upserts=%d remaining=%d compensating deletes=%d", repository.upsertUserCalls, len(repository.users), repository.removeUserCalls)
 	}
 }
 
@@ -222,6 +226,9 @@ func TestIdentityUserMutationHandlersRejectInvalidJSONAndServiceFailures(t *test
 			}
 			handler, response := newIdentityHTTPHandler(test.repo)
 			w, request := identityRoleRequest(http.MethodPost, "/identity/users/user-1", test.body, map[string]string{"userID": "user-1"})
+			if test.name == "update" {
+				expectCurrentResource(t, request, "identity.user", "user-1", test.repo.users[0])
+			}
 			test.call(handler, w, request)
 			if response.status != http.StatusInternalServerError || response.err != errIdentityHTTPTest {
 				t.Fatalf("status=%d err=%v", response.status, response.err)

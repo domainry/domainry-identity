@@ -210,6 +210,46 @@ func RegisterRoutes(registrar RouteRegistrar, binding identitysdk.Binding, suppo
 		}
 		support.writeJSON(w, http.StatusOK, session)
 	})
+	// The calling gateway owns the browser cookie. Only an authenticated
+	// application may receive the rotated refresh credential in the response.
+	registrar.HandleFunc("POST /identity/browser/change-password", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		application := identitysdk.ApplicationKey(strings.TrimSpace(r.Header.Get("X-Domainry-Application-Key")))
+		if browserRegistry == nil || !browserRegistry.Authorize(r.Header.Get("Authorization"), application) {
+			support.writeError(w, r, http.StatusUnauthorized, "identity.browser_application_credential_invalid")
+			return
+		}
+		var input struct {
+			AccessToken     string `json:"access_token"`
+			CurrentPassword string `json:"current_password"`
+			NewPassword     string `json:"new_password"`
+		}
+		if !support.decodeJSON(w, r, &input) {
+			return
+		}
+		verified, err := binding.Tokens().Verify(r.Context(), identitysdk.VerifyTokenRequest{
+			AccessToken: input.AccessToken, Audience: application,
+		})
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
+		for _, tenant := range []string{r.Header.Get("X-Tenant-ID"), r.Header.Get("X-Domainry-Tenant-ID"), r.URL.Query().Get("tenant_id")} {
+			if tenant != "" && tenant != string(verified.TenantID) {
+				support.writeError(w, r, http.StatusForbidden, "auth.tenant_mismatch")
+				return
+			}
+		}
+		session, err := binding.Credentials().ChangePassword(r.Context(), identitysdk.ChangePasswordRequest{
+			AccessToken: input.AccessToken, CurrentPassword: input.CurrentPassword, NewPassword: input.NewPassword,
+			IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
+		})
+		if err != nil {
+			support.writeServiceError(w, r, err)
+			return
+		}
+		support.writeJSON(w, http.StatusOK, session)
+	})
 	registrar.HandleFunc("POST /identity/browser/session/tenant", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var request struct {

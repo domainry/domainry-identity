@@ -17,6 +17,9 @@ func (s *IdentityDomainService) listRequestableRoles(ctx context.Context) ([]ide
 	}
 	out := []identitymodel.IdentityRole{}
 	for _, role := range roles {
+		if role.Status != identitymodel.IdentityStatusActive {
+			continue
+		}
 		definition, published := s.publishedRoleDefinition(role)
 		if !published || definition.AssignmentMode == identitymodel.IdentityRoleAssignmentSystemManaged ||
 			(s.identityPrivilegedAutoAssignableRole(role) && definition.AssignmentMode != identitymodel.IdentityRoleAssignmentRequestOnly) {
@@ -119,7 +122,7 @@ func (s *IdentityDomainService) ApproveRoleRequest(ctx context.Context, requestI
 		if err != nil {
 			return identitymodel.IdentityRoleRequest{}, err
 		}
-		if !found {
+		if !found || role.Status != identitymodel.IdentityStatusActive {
 			return identitymodel.IdentityRoleRequest{}, badRequest("backend.identity.role_not_found", "role", roleID)
 		}
 		definition, published := s.publishedRoleDefinition(role)

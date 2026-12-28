@@ -23,7 +23,12 @@ func (s *IdentityApplicationService) RoleGovernanceDetail(ctx context.Context, r
 	if !found {
 		return identitymodel.IdentityRoleGovernanceDetail{}, apperror.New(apperror.KindNotFound, "backend.identity.role_not_found", nil, map[string]string{"role": roleID})
 	}
-	definition, _ := scoped.PublishedRoleDefinition(ctx, role.Key)
+	// Match the stored schema used for permission and field assignments.
+	// Disabled tenant roles are absent from the active catalog.
+	definition := role.Definition
+	if strings.TrimSpace(definition.Key) == "" {
+		definition, _ = scoped.PublishedRoleDefinition(ctx, role.Key)
+	}
 	permissions, err := scoped.ListRolePermissionAssignments(ctx, role.RoleID)
 	if err != nil {
 		return identitymodel.IdentityRoleGovernanceDetail{}, err

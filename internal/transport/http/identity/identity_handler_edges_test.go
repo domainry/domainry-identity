@@ -111,7 +111,7 @@ func TestEffectiveMenusRejectsUnknownPrincipalAndPropagatesServiceError(t *testi
 }
 
 func TestIdentityOrganizationUnitHandlers(t *testing.T) {
-	repository := &identityHTTPRepository{organizationUnits: []identitymodel.IdentityOrganizationUnit{{ID: 1, OrganizationUnitID: "organizationUnit-1", Code: "SALES", Name: "Sales"}}}
+	repository := &identityHTTPRepository{storeOrganizationUnitOnUpsert: true, organizationUnits: []identitymodel.IdentityOrganizationUnit{{ID: 1, OrganizationUnitID: "organizationUnit-1", Code: "SALES", Name: "Sales"}}}
 	handler, response := newIdentityHTTPHandler(repository)
 	w, request := identityRoleRequest(http.MethodGet, "/identity/organization-units?page_size=1&search=sales&sort=name:desc", "", nil)
 	handler.listIdentityOrganizationUnits(w, request)
@@ -130,7 +130,7 @@ func TestIdentityOrganizationUnitHandlers(t *testing.T) {
 	}{
 		{name: "create", call: handler.createIdentityOrganizationUnit, body: `{"organization_unit_id":"organizationUnit-2","code":"FINANCE","name":"Finance","node_type":"department"}`, wantStatus: http.StatusCreated, wantID: "organizationUnit-2"},
 		{name: "update path id", call: handler.updateIdentityOrganizationUnit, body: `{"organization_unit_id":"body-id","code":"OPS","name":"Operations","node_type":"department"}`, pathValues: map[string]string{"organizationUnitID": " organizationUnit-3 "}, wantStatus: http.StatusOK, wantID: "organizationUnit-3"},
-		{name: "update body id", call: handler.updateIdentityOrganizationUnit, body: `{"organization_unit_id":"body-id","code":"OPS","name":"Operations","node_type":"department"}`, pathValues: map[string]string{"organizationUnitID": " "}, wantStatus: http.StatusOK, wantID: "body-id"},
+		{name: "update body id", call: handler.updateIdentityOrganizationUnit, body: `{"organization_unit_id":"body-id","code":"ENG","name":"Engineering","node_type":"department"}`, pathValues: map[string]string{"organizationUnitID": " "}, wantStatus: http.StatusOK, wantID: "body-id"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

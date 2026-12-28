@@ -168,3 +168,13 @@ func TestRoleGovernanceDetailFiltersIgnoreBlankAndUnknownKeys(t *testing.T) {
 		t.Fatalf("guardrails = %#v", got)
 	}
 }
+
+func TestRoleGovernanceDetailRetainsDisabledTenantDefinition(t *testing.T) {
+	definition := identitymodel.RoleSchema{Key: "tenant_sales", Name: "Sales", Permissions: identityTestScopedRolePermissions(identitymodel.IdentityDataScopeOrg, "order.read")}
+	repo := &identityScopedRepository{roles: []identitymodel.IdentityRole{{RoleID: "role-1", Key: definition.Key, Label: definition.Name, Definition: definition, ScopeType: identitymodel.IdentityRoleScopeTenant, Status: identitymodel.IdentityStatusDisabled}}}
+	service := NewIdentityApplicationService(repo, nil)
+	detail, err := service.RoleGovernanceDetail(requestcontext.WithTenantID(context.Background(), "tenant-1"), "role-1")
+	if err != nil || detail.Definition.Key != definition.Key || len(detail.Permissions) != 1 || len(detail.Definition.Permissions) != 1 || detail.Role.Status != identitymodel.IdentityStatusDisabled {
+		t.Fatalf("detail key=%q permissions=%d status=%v error=%v", detail.Definition.Key, len(detail.Permissions), detail.Role.Status, err)
+	}
+}

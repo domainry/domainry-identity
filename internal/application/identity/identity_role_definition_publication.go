@@ -281,6 +281,10 @@ func (service *IdentityRoleDefinitionPublicationService) Delete(ctx context.Cont
 		return err
 	}
 	for _, assignment := range assignments {
+		// Revocations are retained for audit and no longer grant the role.
+		if assignment.Status == "revoked" {
+			continue
+		}
 		if strings.TrimSpace(assignment.RoleID) == role.RoleID || strings.TrimSpace(assignment.RoleID) == role.Key {
 			return &apperror.AppError{Kind: apperror.KindConflict, Code: "backend.identity.role_has_assignments", Params: map[string]string{"role": role.Key}}
 		}

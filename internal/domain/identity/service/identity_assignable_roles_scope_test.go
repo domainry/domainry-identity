@@ -36,3 +36,49 @@ func TestIdentityListAssignableRolesUsesExactScopedTargetReads(t *testing.T) {
 		t.Fatalf("out-of-scope target reached assignment lookup: scoped=%d", repository.listScopedAssignmentsCalls)
 	}
 }
+
+func TestRoleDisabledAfterPublicationCannotBeGranted(t *testing.T) {
+	repo, svc := identityRolesFixture()
+	ctx := t.Context()
+	target := "user-1"
+	role := &repo.roles[0]
+	role.Definition = identitymodel.RoleSchema{Key: role.Key, Audience: identitymodel.IdentityRoleAudienceUser, AssignmentMode: identitymodel.IdentityRoleAssignmentManual}
+	req := identitymodel.IdentityRoleRequest{UserID: target, RoleIDs: []string{role.RoleID}}
+	pending, err := svc.CreateRoleRequest(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := identitymodel.Principal{Known: true, UserID: target, Role: identitymodel.RoleSchema{Permissions: identityTestScopedRolePermissions(identitymodel.IdentityDataScopeOwner, identitycontract.IdentityUserRoleAssignmentsAssignableRolesPermission)}}
+	listed := func() bool {
+		t.Helper()
+		roles, err := svc.ListAssignableRoles(ctx, target, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range roles {
+			if r.RoleID == role.RoleID {
+				return true
+			}
+		}
+		return false
+	}
+	if !listed() {
+		t.Fatal("active role missing")
+	}
+	role.Status = identitymodel.IdentityStatusDisabled
+	if listed() {
+		t.Fatal("disabled role still assignable")
+	}
+	if err := svc.AssignUserRole(ctx, identitymodel.IdentityUserRoleAssignment{UserID: target, RoleID: role.RoleID}); err == nil {
+		t.Fatal("disabled manual grant accepted")
+	}
+	if _, err := svc.CreateRoleRequest(ctx, req); err == nil {
+		t.Fatal("disabled role still requestable")
+	}
+	if _, err := svc.ApproveRoleRequest(ctx, pending.RoleRequestID, "reviewer", "approve"); err == nil {
+		t.Fatal("stale approval accepted")
+	}
+	if len(repo.assignments) != 0 {
+		t.Fatal("unexpected role written")
+	}
+}

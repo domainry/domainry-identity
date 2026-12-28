@@ -831,7 +831,13 @@ func newIdentityHTTPHandler(repo *identityHTTPRepository, inspectors ...identity
 		SecurityPrincipal: func(*http.Request, identitymodel.Principal, string, string, map[string]any) {
 		},
 		Authoring: identityauthoring.NewService(identityauthoring.NewMemoryRepository(), func(ctx context.Context, operation func(context.Context) error) error {
-			return operation(ctx)
+			// Model the transaction rollback for user creation and credential issuance.
+			before := append([]identitymodel.IdentityUser(nil), repo.users...)
+			err := operation(ctx)
+			if err != nil {
+				repo.users = before
+			}
+			return err
 		}, nil, nil),
 		PermissionCatalog: permissionCatalog,
 	}), response

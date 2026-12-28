@@ -114,7 +114,7 @@ func (s *IdentityDomainService) prepareManualRoleAssignment(ctx context.Context,
 	if err != nil {
 		return identitymodel.IdentityUserRoleAssignment{}, identitymodel.RoleSchema{}, err
 	}
-	if !found {
+	if !found || role.Status != identitymodel.IdentityStatusActive {
 		return identitymodel.IdentityUserRoleAssignment{}, identitymodel.RoleSchema{}, badRequest("backend.identity.role_not_found", "role", assignment.RoleID)
 	}
 	definition, published := s.publishedRoleDefinition(role)
@@ -241,7 +241,7 @@ func (s *IdentityDomainService) assignSystemManagedRole(ctx context.Context, ass
 	if err != nil {
 		return err
 	}
-	if !found {
+	if !found || role.Status != identitymodel.IdentityStatusActive {
 		return badRequest("backend.identity.role_not_found", "role", assignment.RoleID)
 	}
 	definition, published := s.publishedRoleDefinition(role)
@@ -404,6 +404,9 @@ func (s *IdentityDomainService) ListAssignableRoles(ctx context.Context, targetU
 	}
 	out := []identitymodel.IdentityRole{}
 	for _, role := range roles {
+		if role.Status != identitymodel.IdentityStatusActive {
+			continue
+		}
 		definition, published := s.publishedRoleDefinition(role)
 		if !published || s.identityPrivilegedAutoAssignableRole(role) ||
 			definition.AssignmentMode == identitymodel.IdentityRoleAssignmentSystemManaged ||

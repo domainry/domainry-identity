@@ -93,6 +93,10 @@ func IdentityBuildGovernanceReports(now time.Time, permissions []identitymodel.I
 		}
 	}
 	for _, assignment := range assignments {
+		// Revoked assignments are retained for audit, not outstanding access.
+		if assignment.Status == "revoked" {
+			continue
+		}
 		role, roleExists := roleByID[assignment.RoleID]
 		if !roleExists {
 			report.AuthorizationDrift = append(report.AuthorizationDrift, "assignment:"+assignment.UserID+":"+assignment.RoleID+":unknown_role")

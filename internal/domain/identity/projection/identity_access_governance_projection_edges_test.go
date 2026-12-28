@@ -155,3 +155,15 @@ func TestIdentityAccessGovernanceValueHelperEdges(t *testing.T) {
 		t.Fatalf("difference=%+v", difference)
 	}
 }
+
+func TestGovernanceExcludesRevokedHistoryFromOpenFindings(t *testing.T) {
+	now := time.Now().UTC()
+	expired := now.Add(-time.Hour).Format(time.RFC3339)
+	report := IdentityBuildGovernanceReports(now, nil, nil, nil, []identitymodel.IdentityUserRoleAssignment{
+		{UserID: "former", RoleID: "removed", Status: "revoked", BindingKey: "old", ValidUntil: expired},
+		{UserID: "current", RoleID: "missing", Status: "active", ValidUntil: expired},
+	})
+	if !reflect.DeepEqual(report.AuthorizationDrift, []string{"assignment:current:missing:unknown_role"}) || len(report.ExpiredEntitlements) != 1 || report.ExpiredEntitlements[0].UserID != "current" || len(report.UnboundAssignments) != 0 {
+		t.Fatalf("unexpected findings: %+v", report)
+	}
+}
