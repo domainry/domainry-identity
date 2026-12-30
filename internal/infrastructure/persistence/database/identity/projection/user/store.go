@@ -345,6 +345,9 @@ func (s *Store) UpdateManyWithinDataScope(ctx context.Context, tenantID string, 
 			return false, fmt.Errorf("user id is required")
 		}
 	}
+	if executor := identitytransaction.ExecutorFromContext(ctx); executor != nil {
+		return s.UpdateManyWithExecutorWithinDataScope(ctx, executor, tenantID, items, scope)
+	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -360,7 +363,7 @@ func (s *Store) UpdateManyWithinDataScope(ctx context.Context, tenantID string, 
 	return true, nil
 }
 
-func (s *Store) UpdateManyWithExecutorWithinDataScope(ctx context.Context, tx *sql.Tx, tenantID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
+func (s *Store) UpdateManyWithExecutorWithinDataScope(ctx context.Context, tx mutationExecer, tenantID string, items []identitymodel.IdentityUser, scope identitymodel.IdentityDataScopeFilter) (bool, error) {
 	tenantID, err := tenant(tenantID)
 	if err != nil {
 		return false, err

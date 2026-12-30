@@ -9,6 +9,7 @@ import (
 
 	identitymodel "github.com/domainry/domainry-identity/internal/domain/identity/model"
 	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/timevalue"
+	"github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/transaction"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 	"github.com/domainry/domainry-orm/query"
 )
@@ -32,21 +33,38 @@ func New(backend Backend, now func() string) *Store {
 	return &Store{backend: backend, now: now}
 }
 
-func (s *Store) RemoveIdentityMenusAtomically(ctx context.Context, tenantID string, menus []identitymodel.IdentityMenu) error {
+// Authoring writes, readback and the idempotency receipt share the host transaction.
+func (s *Store) executor(ctx context.Context) transaction.Executor {
+	if tx := transaction.ExecutorFromContext(ctx); tx != nil {
+		return tx
+	}
+	return s.backend.DB()
+}
+
+func (s *Store) write(ctx context.Context, fn func(execer) error) error {
+	if tx := transaction.ExecutorFromContext(ctx); tx != nil {
+		return fn(tx)
+	}
 	tx, err := s.backend.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, menu := range menus {
-		if err := s.removeStatements(ctx, tx, menu, true); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
+	if err := fn(tx); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
+}
+
+func (s *Store) RemoveIdentityMenusAtomically(ctx context.Context, tenantID string, menus []identitymodel.IdentityMenu) error {
+	return s.write(ctx, func(tx execer) error {
+		for _, menu := range menus {
+			if err := s.removeStatements(ctx, tx, menu, true); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Store) ListIdentityMenus(ctx context.Context, tenantID string) ([]identitymodel.IdentityMenu, error) {
@@ -73,7 +91,7 @@ func (s *Store) UpsertIdentityMenu(ctx context.Context, tenantID string, menu id
 	if err != nil {
 		return fmt.Errorf("build identity menu status query: %w", err)
 	}
-	err = s.backend.DB().QueryRowContext(ctx, statement, arguments...).Scan(&persistedStatus)
+	err = s.executor(ctx).QueryRowContext(ctx, statement, arguments...).Scan(&persistedStatus)
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
@@ -89,7 +107,7 @@ func (s *Store) UpsertIdentityMenu(ctx context.Context, tenantID string, menu id
 	if err != nil {
 		return fmt.Errorf("build identity menu upsert: %w", err)
 	}
-	if _, err := s.backend.DB().ExecContext(ctx, statement, arguments...); err != nil {
+	if _, err := s.executor(ctx).ExecContext(ctx, statement, arguments...); err != nil {
 		return err
 	}
 	return nil
@@ -112,18 +130,9 @@ func (s *Store) RemoveIdentityMenu(ctx context.Context, tenantID, menuID string)
 	if !found {
 		return fmt.Errorf("menu not found: %s", menuID)
 	}
-	tx, err := s.backend.DB().BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := s.removeStatements(ctx, tx, menu, false); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	return nil
+	return s.write(ctx, func(tx execer) error {
+		return s.removeStatements(ctx, tx, menu, false)
+	})
 }
 
 func (s *Store) removeStatements(ctx context.Context, execer execer, menu identitymodel.IdentityMenu, requireAffected bool) error {
@@ -157,29 +166,31 @@ func (s *Store) removeStatements(ctx context.Context, execer execer, menu identi
 }
 
 func (s *Store) SetIdentityRoleMenus(ctx context.Context, tenantID, roleID string, menuIDs []string) error {
-	_ = tenantID
-	statement, arguments, err := query.NewDeleteBuilder(s.backend.SQLRenderer(), "_identity_role_menu_assignments").Where(query.Equal("role_id", roleID)).Build()
-	if err != nil {
-		return fmt.Errorf("build identity role-menu reset: %w", err)
-	}
-	if _, err := s.backend.DB().ExecContext(ctx, statement, arguments...); err != nil {
+	return s.write(ctx, func(tx execer) error {
+		_ = tenantID
+		statement, arguments, err := query.NewDeleteBuilder(s.backend.SQLRenderer(), "_identity_role_menu_assignments").Where(query.Equal("role_id", roleID)).Build()
+		if err != nil {
+			return fmt.Errorf("build identity role-menu reset: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, statement, arguments...); err != nil {
+			return err
+		}
+		now := timevalue.Millis(s.now())
+		menuIDs = uniqueSortedStrings(menuIDs)
+		if len(menuIDs) == 0 {
+			return nil
+		}
+		insert := query.NewInsertBuilder(s.backend.SQLRenderer(), "_identity_role_menu_assignments").Columns("role_id", "menu_id", "created_at", "updated_at")
+		for _, menuID := range menuIDs {
+			insert.Values(roleID, menuID, now, now)
+		}
+		statement, arguments, err = insert.Build()
+		if err != nil {
+			return fmt.Errorf("build identity role-menu insert: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, statement, arguments...)
 		return err
-	}
-	now := timevalue.Millis(s.now())
-	menuIDs = uniqueSortedStrings(menuIDs)
-	if len(menuIDs) == 0 {
-		return nil
-	}
-	insert := query.NewInsertBuilder(s.backend.SQLRenderer(), "_identity_role_menu_assignments").Columns("role_id", "menu_id", "created_at", "updated_at")
-	for _, menuID := range menuIDs {
-		insert.Values(roleID, menuID, now, now)
-	}
-	statement, arguments, err = insert.Build()
-	if err != nil {
-		return fmt.Errorf("build identity role-menu insert: %w", err)
-	}
-	_, err = s.backend.DB().ExecContext(ctx, statement, arguments...)
-	return err
+	})
 }
 
 func (s *Store) ListIdentityRoleMenuAssignments(ctx context.Context, tenantID, roleID string) ([]identitymodel.IdentityRoleMenuAssignment, error) {
@@ -194,7 +205,7 @@ func (s *Store) LoadMenus(ctx context.Context, tenantID string) ([]identitymodel
 	if err != nil {
 		return nil, fmt.Errorf("build identity menus query: %w", err)
 	}
-	rows, err := s.backend.DB().QueryContext(ctx, statement, arguments...)
+	rows, err := s.executor(ctx).QueryContext(ctx, statement, arguments...)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +235,7 @@ func (s *Store) LoadRoleMenuAssignments(ctx context.Context, tenantID, roleID st
 	if err != nil {
 		return nil, fmt.Errorf("build identity role-menu assignments query: %w", err)
 	}
-	rows, err := s.backend.DB().QueryContext(ctx, statement, arguments...)
+	rows, err := s.executor(ctx).QueryContext(ctx, statement, arguments...)
 	if err != nil {
 		return nil, err
 	}
