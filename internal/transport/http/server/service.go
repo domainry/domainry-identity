@@ -478,6 +478,7 @@ func newHTTPServer(ctx context.Context, cfg config.Config, core *identitycomposi
 	// deployment-specific browser surface; registered applications use the
 	// stable /auth protocol routes and must reach the same handlers.
 	browserRoutes.HandleFunc("GET /auth/authorize", browserGateway.AuthorizeBrowserApplication)
+	browserRoutes.HandleFunc("POST /auth/providers/discover", browserGateway.DiscoverEnterpriseProviders)
 	browserRoutes.HandleFunc("POST /auth/code/exchange", browserGateway.ExchangeAuthorizationCode)
 	standaloneBrowserRoutes := browserRoutes.patterns
 	embeddedBrowserRoutes, err := browsergateway.RoutePatterns("")

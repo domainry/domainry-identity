@@ -66,11 +66,20 @@ func TestStandalonePermissionAPIReturnsOnlyRoleAuthoringChoicesWithRoleEnforceme
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM _identity_permissions`).Scan(&persistedPermissionCount); err != nil {
 		t.Fatal(err)
 	}
-	if len(expectedPermissions) != 110 || persistedPermissionCount != 115 {
+	// The tenant provider management list has its own permission, separate from anonymous discovery.
+	if len(expectedPermissions) != 111 || persistedPermissionCount != len(expectedPermissions)+5 {
 		t.Fatalf("persisted permission count=%d Identity owner registry count=%d", persistedPermissionCount, len(expectedPermissions))
 	}
-	if len(permissions) != 0 {
-		t.Fatalf("standalone management catalog exposed non-direct permissions: %#v", permissions)
+	// Only the five scoped directory operations are delegable. In particular
+	// auth.providers.manage_list belongs to the internal catalog.
+	var actual []string
+	for _, permission := range permissions {
+		actual = append(actual, permission.Key)
+	}
+	slices.Sort(actual)
+	expected := []string{"identity.organization_units.create", "identity.organization_units.get", "identity.organization_units.list", "identity.organization_units.update", "identity.users.search"}
+	if !slices.Equal(actual, expected) {
+		t.Fatalf("delegable permissions=%v, want %v", actual, expected)
 	}
 	for _, permission := range permissions {
 		if permission.GrantMode != string(actioncontract.PermissionGrantDirect) || permission.DefinitionStatus != identitymodel.IdentityPermissionDefinitionActive || !permission.Enabled || permission.ActionUsageStatus != identitymodel.IdentityActionUsageAvailable || len(permission.ActionUsages) == 0 {

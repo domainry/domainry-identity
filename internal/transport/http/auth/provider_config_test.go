@@ -269,3 +269,29 @@ func TestAuthProviderConfigValueHelpers(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicProviderDiscoveryRequiresUnambiguousTenant(t *testing.T) {
+	for _, tc := range []struct {
+		name, query, tenant, domainry string
+		want                          int
+	}{
+		{"missing", "", "", "", 400},
+		{"sdk", "", "tenant-a", "tenant-a", 200},
+		{"consistent", "?tenant_id=tenant-a", "tenant-a", "tenant-a", 200},
+		{"query conflict", "?tenant_id=tenant-b", "tenant-a", "tenant-a", 403},
+		{"header conflict", "", "tenant-a", "tenant-b", 403},
+		{"repeated query", "?tenant_id=tenant-a&tenant_id=tenant-b", "", "", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, capture := newAuthProviderHandler(t, &authProviderWriterStub{})
+			r := httptest.NewRequest(http.MethodGet, "/auth/providers"+tc.query, nil)
+			r.Header.Set("X-Tenant-ID", tc.tenant)
+			r.Header.Set("X-Domainry-Tenant-ID", tc.domainry)
+			response := httptest.NewRecorder()
+			handler.authProviders(response, r)
+			if response.Code != tc.want || (tc.want == 403 && capture.errorCode != "auth.tenant_mismatch") {
+				t.Fatalf("status=%d code=%s", response.Code, capture.errorCode)
+			}
+		})
+	}
+}

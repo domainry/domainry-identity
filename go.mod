@@ -6,12 +6,12 @@ require (
 	github.com/beevik/etree v1.6.0
 	github.com/coreos/go-oidc/v3 v3.20.0
 	github.com/crewjam/saml v0.5.1
-	github.com/domainry/domainry-audit v0.1.54
+	github.com/domainry/domainry-audit v0.1.56
 	github.com/domainry/domainry-audit-sdk v0.1.27
 	github.com/domainry/domainry-data-exchange-sdk v0.3.26
 	github.com/domainry/domainry-foundation v0.2.42
 	github.com/domainry/domainry-identity-sdk v0.1.67
-	github.com/domainry/domainry-metadata v0.1.47
+	github.com/domainry/domainry-metadata v0.1.48
 	github.com/domainry/domainry-metadata-sdk v0.1.24
 	github.com/domainry/domainry-monitoring-sdk v0.2.12
 	github.com/go-jose/go-jose/v4 v4.1.4

@@ -17,8 +17,8 @@ github.com/crewjam/saml v0.5.1/go.mod h1:r0fDkmFe5URDgPrmtH0IYokva6fac3AUdstiPhy
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/domainry/domainry-audit v0.1.54 h1:ZDGdjjSYQ3G3Yl63jOinFhlXRxW+3q+sPR3xyyob8R0=
-github.com/domainry/domainry-audit v0.1.54/go.mod h1:nrPeNi/KX+wcqvO8a9mUEqOqDzKraPjKrn74+oxAqes=
+github.com/domainry/domainry-audit v0.1.56 h1:ud7056VDiv/9I/9F9oNt9f/alAgYAJjdF40buxWsZM4=
+github.com/domainry/domainry-audit v0.1.56/go.mod h1:nrPeNi/KX+wcqvO8a9mUEqOqDzKraPjKrn74+oxAqes=
 github.com/domainry/domainry-audit-sdk v0.1.27 h1:kavB/kkvgxXP2jjU7H6YYy1E0Z6QGb0dTmBb8USGmxw=
 github.com/domainry/domainry-audit-sdk v0.1.27/go.mod h1:1ArhEoA2GnHhoe8L22yQN5y8YN7qqlgr7IckvljdC2c=
 github.com/domainry/domainry-data-exchange-sdk v0.3.26 h1:uC+ryLdm6WVWP06Zt7nKkAN4fmhPfvKu+yop79V1fk8=
@@ -27,8 +27,8 @@ github.com/domainry/domainry-foundation v0.2.42 h1:hT41Im3UE1r8fAdDIcXjTeqNv+OE9
 github.com/domainry/domainry-foundation v0.2.42/go.mod h1:bCbrdbJXdUajFikHBusyXbAFmyw6o1da23iZYyqUilo=
 github.com/domainry/domainry-identity-sdk v0.1.67 h1:EN3a4p3pnVYKrOlt8h7UiXb5Aw39hkRNXElpmU7qFpA=
 github.com/domainry/domainry-identity-sdk v0.1.67/go.mod h1:OTR+hxmEv4hkDPbNz1NBRpk5Ylx0Dpz3VstuLkmT/dU=
-github.com/domainry/domainry-metadata v0.1.47 h1:6vTsXERjiNjuF6ZwP2fBtmM6R+JUuET4AxulCFfUMnE=
-github.com/domainry/domainry-metadata v0.1.47/go.mod h1:gBQBdbTltT/4Yz/jAEYgEKVrR2bEDDtkg+Uqwq/OgOc=
+github.com/domainry/domainry-metadata v0.1.48 h1:k/YIdu+/biHnTKDGIZtUMXM/2+/okCTAi2ulUuKFaoo=
+github.com/domainry/domainry-metadata v0.1.48/go.mod h1:gBQBdbTltT/4Yz/jAEYgEKVrR2bEDDtkg+Uqwq/OgOc=
 github.com/domainry/domainry-metadata-sdk v0.1.24 h1:byT64UCYl8a921JRs3ndV6fLqgn5QT1b6gVCo8GmKYA=
 github.com/domainry/domainry-metadata-sdk v0.1.24/go.mod h1:u7ZEBViMEtpJ57PvdFIj5eyx/eTwI9drIFTsFmlBUsI=
 github.com/domainry/domainry-monitoring-sdk v0.2.12 h1:oH+PoyvVmo4XG3b9x7AeAsWjTVMgU7smarHv6fIBPcg=

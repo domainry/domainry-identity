@@ -25,7 +25,22 @@ var (
 )
 
 func (h *AuthHandler) authProviders(w http.ResponseWriter, r *http.Request) {
-	tenantID, ok := h.requireTenant(w, r, r.URL.Query().Get("tenant_id"))
+	// Browser discovery supplies a query parameter. The tenant-bound SDK
+	// supplies both tenant headers. Never fall back to the host's default.
+	var requested string
+	for _, values := range [][]string{r.URL.Query()["tenant_id"], r.Header.Values("X-Tenant-ID"), r.Header.Values("X-Domainry-Tenant-ID")} {
+		for _, value := range values {
+			value = strings.TrimSpace(value)
+			if requested != "" && value != "" && value != requested {
+				h.writeError(w, r, http.StatusForbidden, "auth.tenant_mismatch")
+				return
+			}
+			if value != "" {
+				requested = value
+			}
+		}
+	}
+	tenantID, ok := h.requireTenant(w, r, requested)
 	if !ok {
 		return
 	}

@@ -60,10 +60,22 @@ func TestStandaloneRouteInventoryBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = server.CloseContext(t.Context()) })
+	// The root Action and the browser gateway share the same discovery
+	// guard. Neither accepts a tenant-selected enterprise lookup.
+	for _, path := range []string{"/auth/providers/discover", "/browser/auth/providers/discover"} {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"enterprise_domain":"example.com"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Tenant-ID", cfg.IdentityTenantID)
+		response := httptest.NewRecorder()
+		server.Routes().ServeHTTP(response, r)
+		if response.Code != http.StatusBadRequest || response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("discovery %s: status=%d body=%s", path, response.Code, response.Body.String())
+		}
+	}
 	routes := server.RouteInventory()
 	sum := sha256.Sum256([]byte(strings.Join(routes, "\n")))
-	const wantCount = 203
-	const wantSHA256 = "0d67c552be567c3769968c74cc4c2a0670b557e4d6ce5ade4a35dd905add46f5"
+	const wantCount = 214
+	const wantSHA256 = "758c6736012221c0586a8cf233aa89149e53881572f8d1faede72c93a9e49b5d"
 	if len(routes) != wantCount || hex.EncodeToString(sum[:]) != wantSHA256 {
 		t.Fatalf("standalone route inventory count=%d sha256=%s routes=%#v", len(routes), hex.EncodeToString(sum[:]), routes)
 	}
@@ -213,6 +225,7 @@ func TestEmbeddedAuthRouteInventoryOwnsEveryNonBrowserRoute(t *testing.T) {
 		"POST /auth/password/recovery/start",
 		"POST /auth/password/recovery/complete",
 		"POST /auth/guest",
+		"GET /identity/auth-providers",
 		"POST /auth/providers/feishu/events",
 		"GET /auth/providers/{provider}/setup-check",
 		"PUT /auth/providers/{provider}/setup",
