@@ -9,10 +9,6 @@ import (
 
 var actionPreconditionFieldPattern = regexp.MustCompile(`^[a-z][a-z0-9_.-]*$`)
 
-var actionPreconditionRuntimeConstants = map[string]bool{
-	"current stage is terminal": true,
-}
-
 // ActionPreconditionExpression is the normalized executable grammar shared by
 // Action validation and conservative consumers of formally declared
 // preconditions. Operands preserve Runtime comparison semantics: membership
@@ -31,9 +27,6 @@ func ActionParsePreconditionExpression(value string) (ActionPreconditionExpressi
 	text := strings.TrimSpace(strings.ToLower(value))
 	if text == "" {
 		return ActionPreconditionExpression{}, fmt.Errorf("precondition is empty")
-	}
-	if actionPreconditionRuntimeConstants[text] {
-		return ActionPreconditionExpression{Operator: "constant", Operands: []string{text}}, nil
 	}
 	if strings.HasSuffix(text, " is present") {
 		field := strings.TrimSpace(strings.TrimSuffix(text, " is present"))

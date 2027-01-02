@@ -2,6 +2,7 @@ package identity_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	authpersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/auth"
 	identitypersistence "github.com/domainry/domainry-identity/internal/infrastructure/persistence/database/identity"
 	"github.com/domainry/domainry-identity/internal/platform/config"
+	ormdriver "github.com/domainry/domainry-orm/driver"
+	ormsqlite "github.com/domainry/domainry-orm/sqlite"
 )
 
 func TestIdentityAuthoringRepositoryUsesSharedLeasedOperations(t *testing.T) {
@@ -246,6 +249,72 @@ func TestManagedMemberProvisioningRollsBackCredentialAndNeverPersistsPlaintext(t
 	}
 	if encoded, marshalErr := json.Marshal(replayed.Value); marshalErr != nil || strings.Contains(string(encoded), plaintextSentinel) {
 		t.Fatalf("plaintext entered replay: value=%s err=%v", encoded, marshalErr)
+	}
+}
+
+func TestIdentityWriteReservesSQLiteBeforeRoleScopeRead(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "roles.db")
+	host, err := persistence.OpenContext(ctx, config.Config{DatabaseDriver: "sqlite", DBPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	if err := host.EnsureSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A second connection with no busy timeout makes the interleaving deterministic.
+	other, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	newStore := func(db *sql.DB) *identitypersistence.SQLIdentityStore {
+		store, err := identitypersistence.NewSQLIdentityStore(ctx, db, host.PersistenceEngine())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store
+	}
+	store, worker := newStore(host.DB()), newStore(other)
+	const tenant = "tenant-primary"
+	user := identitymodel.IdentityUser{UserID: "member", Name: "Member", Email: "member@example.test"}
+	if err := store.CreateIdentityUser(ctx, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	assignment := identitymodel.IdentityUserRoleAssignment{UserID: user.UserID, RoleID: "role-reviewer", Source: "manual", Status: "active"}
+	if err := store.AssignIdentityUserRole(ctx, tenant, assignment); err != nil {
+		t.Fatal(err)
+	}
+	scope := identitymodel.IdentityDataScopeFilter{Unrestricted: true}
+	background := identitymodel.IdentityUser{UserID: "other", Name: "Other", Email: "other@example.test"}
+	var concurrent error
+	calls := 0
+	err = store.WithinIdentityTransaction(ctx, func(tx context.Context) error {
+		calls++
+		items, err := store.ListIdentityUserRoleAssignmentsWithinDataScope(tx, tenant, user.UserID, scope)
+		if err != nil || len(items) != 1 || items[0].Status != "active" {
+			t.Fatalf("assignments=%v err=%v", items, err)
+		}
+		concurrent = worker.CreateIdentityUser(ctx, tenant, background)
+		assignment.Status = "revoked"
+		return store.WithinIdentityTransaction(tx, func(nested context.Context) error {
+			allowed, err := store.AssignIdentityUserRoleWithinDataScope(nested, tenant, assignment, scope)
+			if err == nil && !allowed {
+				t.Fatal("permitted revoke was denied")
+			}
+			return err
+		})
+	})
+	if err != nil || calls != 1 || ormsqlite.NewProfile().ClassifyError(concurrent) != ormdriver.ErrorUnavailable {
+		t.Fatalf("revoke=%v calls=%d concurrent=%v", err, calls, concurrent)
+	}
+	if err := worker.CreateIdentityUser(ctx, tenant, background); err != nil {
+		t.Fatalf("write reservation was not released: %v", err)
+	}
+	items, err := worker.ListIdentityUserRoleAssignmentsWithinDataScope(ctx, tenant, user.UserID, scope)
+	if err != nil || len(items) != 1 || items[0].Status != "revoked" {
+		t.Fatalf("assignments=%v err=%v", items, err)
 	}
 }
 

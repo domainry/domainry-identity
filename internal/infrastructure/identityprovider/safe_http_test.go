@@ -2,10 +2,39 @@ package identityprovider
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/netip"
 	"testing"
 )
+
+func TestLocalProviderIsBoundToRequestAndReservedOrigin(t *testing.T) {
+	network, local := errors.New("network"), errors.New("local")
+	transport := providerSafeTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, network
+	})}
+	ctx := WithLocalProvider(t.Context(), roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, local
+	}))
+	for _, check := range []struct {
+		ctx  context.Context
+		url  string
+		want error
+	}{
+		{ctx, "https://provider.test/token", local},
+		{t.Context(), "https://provider.test/token", network},
+		{ctx, "https://provider.test.example/token", network},
+		{ctx, "https://provider.test:8443/token", network},
+	} {
+		request, err := http.NewRequestWithContext(check.ctx, http.MethodGet, check.url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := transport.RoundTrip(request); !errors.Is(err, check.want) {
+			t.Fatalf("%s routed to %v, want %v", check.url, err, check.want)
+		}
+	}
+}
 
 func TestProviderHTTPClientRejectsRestrictedEndpoints(t *testing.T) {
 	for _, value := range []string{"127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.169.254", "192.0.2.1", "::1", "fc00::1", "fe80::1"} {

@@ -48,7 +48,9 @@ func TestEmbeddedHostTenantLoginAfterAtomicBootstrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolver := testTenantResolver{"public-a": "tenant-primary", "tenant-primary": "tenant-primary", "public-b": "tenant-b", "tenant-b": "tenant-b"}
-	binding, err := testIdentityFactory(identitymodule.Options{IdentityVersion: "test", DatabaseDriver: "sqlite"}).OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"}, identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", Migrations: &testEmbeddedMigrationRegistrar{}, TenantResolver: resolver})
+	factory := testIdentityFactory(identitymodule.Options{IdentityVersion: "test", DatabaseDriver: "sqlite"})
+	handle := identitysdk.DatabaseHandle{Pool: db, Driver: "sqlite", Migrations: &testEmbeddedMigrationRegistrar{}, TenantResolver: resolver}
+	binding, err := factory.OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{TenantID: "tenant-primary", ApplicationKey: "runtime"}, handle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,12 +122,16 @@ func TestEmbeddedHostTenantLoginAfterAtomicBootstrap(t *testing.T) {
 	}
 	// Management requests derive scope from the verified bearer, even without
 	// an explicit tenant header; conflicting client scope cannot override it.
-	mounted := http.NewServeMux()
-	for _, adapter := range binding.(identityhttpapi.Provider).HTTPAdapters() {
-		for _, route := range adapter.Routes() {
-			mounted.Handle(route.Pattern(), adapter.Handler())
+	mount := func(app identitysdk.Binding) http.Handler {
+		mux := http.NewServeMux()
+		for _, adapter := range app.(identityhttpapi.Provider).HTTPAdapters() {
+			for _, route := range adapter.Routes() {
+				mux.Handle(route.Pattern(), adapter.Handler())
+			}
 		}
+		return mux
 	}
+	mounted := mount(binding)
 	primarySession, err := binding.Authentication().LoginWithPassword(t.Context(), identitysdk.PasswordLoginRequest{TenantID: identitysdk.TenantID(a.TenantID), Login: primaryCredential.LoginID, Password: primaryCredential.InitialPassword})
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +140,14 @@ func TestEmbeddedHostTenantLoginAfterAtomicBootstrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertFederatedLoginResolvesLinkedTenant(t, mounted, primarySession.AccessToken, session.AccessToken)
+	// A provider challenge belongs to the application that started it.
+	// Mount B against the same host pool without opening a network listener.
+	linked, err := factory.OpenWithDatabase(t.Context(), identitysdk.ApplicationRef{TenantID: "tenant-b", ApplicationKey: "runtime"}, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = linked.Close(context.Background()) })
+	assertFederatedLoginResolvesLinkedTenant(t, mounted, mount(linked), primarySession.AccessToken, session.AccessToken)
 	unscopedLogin := httptest.NewRecorder()
 	unscopedRequest := httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(`{"login":"`+b.InitialAdminLoginID+`","password":"Tenant-B-Test-Password!29"}`))
 	mounted.ServeHTTP(unscopedLogin, unscopedRequest)
@@ -178,9 +191,9 @@ func TestEmbeddedHostTenantLoginAfterAtomicBootstrap(t *testing.T) {
 	}
 }
 
-func assertFederatedLoginResolvesLinkedTenant(t *testing.T, mounted http.Handler, primaryAccessToken, linkedAccessToken string) {
+func assertFederatedLoginResolvesLinkedTenant(t *testing.T, mounted, linked http.Handler, primaryAccessToken, linkedAccessToken string) {
 	t.Helper()
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	provider := localProvider{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/token":
 			var payload struct {
@@ -200,12 +213,12 @@ func assertFederatedLoginResolvesLinkedTenant(t *testing.T, mounted http.Handler
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	defer provider.Close()
+	})}
 
-	setupBody := `{"type":"oidc","client_id":"feishu-app","client_secret":"feishu-secret","redirect_url":"http://localhost/auth/providers/feishu/callback","token_url":"` + provider.URL + `/token","userinfo_url":"` + provider.URL + `/userinfo","scope":"openid","auto_create_users":false}`
+	setupBody := `{"type":"oidc","client_id":"feishu-app","client_secret":"feishu-secret","redirect_url":"http://localhost/auth/providers/feishu/callback","token_url":"https://provider.test/token","userinfo_url":"https://provider.test/userinfo","scope":"openid","auto_create_users":false}`
 	setupRequest := httptest.NewRequest(http.MethodPut, "/auth/providers/feishu/setup", strings.NewReader(setupBody))
 	setupRequest.Header.Set("Content-Type", "application/json")
+	setupRequest.Header.Set("Idempotency-Key", "setup-feishu")
 	setupRequest.Header.Set("Authorization", "Bearer "+primaryAccessToken)
 	setupResponse := httptest.NewRecorder()
 	mounted.ServeHTTP(setupResponse, setupRequest)
@@ -214,12 +227,28 @@ func assertFederatedLoginResolvesLinkedTenant(t *testing.T, mounted http.Handler
 	}
 
 	const returnURL = "http://localhost:3100/auth/callback"
-	linkRequest := httptest.NewRequest(http.MethodPost, "/auth/external-accounts/feishu/link/start", strings.NewReader(`{"return_url":"`+returnURL+`"}`))
-	linkRequest.Header.Set("Content-Type", "application/json")
-	linkRequest.Header.Set("Authorization", "Bearer "+linkedAccessToken)
-	linkRequest.Header.Set("X-Tenant-ID", "tenant-b")
-	linkResponse := httptest.NewRecorder()
-	mounted.ServeHTTP(linkResponse, linkRequest)
+	startLink := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/auth/external-accounts/feishu/link/start", strings.NewReader(`{"return_url":"`+returnURL+`"}`))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Authorization", "Bearer "+linkedAccessToken)
+		request.Header.Set("X-Tenant-ID", "tenant-b")
+		response := httptest.NewRecorder()
+		mounted.ServeHTTP(response, request)
+		return response
+	}
+	if denied := startLink(); denied.Code != http.StatusForbidden || !strings.Contains(denied.Body.String(), "auth.provider_not_configured") {
+		t.Fatalf("Tenant B used Tenant A provider settings: status=%d", denied.Code)
+	}
+	linkedSetup := httptest.NewRequest(http.MethodPut, "/auth/providers/feishu/setup", strings.NewReader(setupBody))
+	linkedSetup.Header.Set("Content-Type", "application/json")
+	linkedSetup.Header.Set("Idempotency-Key", "setup-feishu")
+	linkedSetup.Header.Set("Authorization", "Bearer "+linkedAccessToken)
+	linkedResponse := httptest.NewRecorder()
+	mounted.ServeHTTP(linkedResponse, linkedSetup)
+	if linkedResponse.Code != http.StatusOK {
+		t.Fatalf("configure Tenant B provider status=%d body=%s", linkedResponse.Code, linkedResponse.Body.String())
+	}
+	linkResponse := startLink()
 	var linkStarted struct {
 		State string `json:"state"`
 	}
@@ -227,24 +256,31 @@ func assertFederatedLoginResolvesLinkedTenant(t *testing.T, mounted http.Handler
 		t.Fatalf("link Tenant B Feishu account status=%d body=%s err=%v", linkResponse.Code, linkResponse.Body.String(), err)
 	}
 	linkCallback := httptest.NewRecorder()
-	mounted.ServeHTTP(linkCallback, httptest.NewRequest(http.MethodGet, "/auth/providers/feishu/callback?code=provider-code&state="+url.QueryEscape(linkStarted.State), nil))
+	mounted.ServeHTTP(linkCallback, provider.bind(httptest.NewRequest(http.MethodGet, "/auth/providers/feishu/callback?code=provider-code&state="+url.QueryEscape(linkStarted.State), nil)))
 	if linkCallback.Code != http.StatusSeeOther {
 		t.Fatalf("link callback status=%d body=%s", linkCallback.Code, linkCallback.Body.String())
 	}
 
-	startRequest := httptest.NewRequest(http.MethodPost, "/auth/providers/feishu/start", strings.NewReader(`{"return_url":"`+returnURL+`"}`))
-	startRequest.Header.Set("Content-Type", "application/json")
-	startResponse := httptest.NewRecorder()
-	mounted.ServeHTTP(startResponse, startRequest)
-	var started struct {
-		State string `json:"state"`
+	login := func(app http.Handler) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, "/auth/providers/feishu/start", strings.NewReader(`{"return_url":"`+returnURL+`"}`))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, request)
+		var started struct {
+			State string `json:"state"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &started); err != nil || response.Code != http.StatusOK || started.State == "" {
+			t.Fatalf("Feishu start status=%d body=%s err=%v", response.Code, response.Body.String(), err)
+		}
+		callback := httptest.NewRecorder()
+		mounted.ServeHTTP(callback, provider.bind(httptest.NewRequest(http.MethodGet, "/auth/providers/feishu/callback?code=provider-code&state="+url.QueryEscape(started.State), nil)))
+		return callback
 	}
-	if err := json.Unmarshal(startResponse.Body.Bytes(), &started); err != nil || startResponse.Code != http.StatusOK || started.State == "" {
-		t.Fatalf("unscoped Feishu start status=%d body=%s err=%v", startResponse.Code, startResponse.Body.String(), err)
+	if denied := login(mounted); denied.Code != http.StatusForbidden || !strings.Contains(denied.Body.String(), "auth.external_account_unlinked") {
+		t.Fatalf("default Tenant A used Tenant B account: status=%d", denied.Code)
 	}
-
-	callbackResponse := httptest.NewRecorder()
-	mounted.ServeHTTP(callbackResponse, httptest.NewRequest(http.MethodGet, "/auth/providers/feishu/callback?code=provider-code&state="+url.QueryEscape(started.State), nil))
+	callbackResponse := login(linked)
 	if callbackResponse.Code != http.StatusSeeOther {
 		t.Fatalf("Feishu callback status=%d body=%s", callbackResponse.Code, callbackResponse.Body.String())
 	}

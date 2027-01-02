@@ -43,6 +43,7 @@ func TestSharedPasswordLoginBoundaryAuditsSuccessAndFailureWithoutCredentials(t 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.CloseContext(t.Context()) })
+	installAndBindTestSharedOperations(t, core, store)
 	application := identitysdk.ApplicationRef{TenantID: identitysdk.TenantID(cfg.IdentityTenantID), ApplicationKey: identitysdk.ApplicationKey(cfg.AuthAudience)}
 	if _, err := core.Binding.Applications().Register(t.Context(), identitysdk.ApplicationRegistration{Application: application}); err != nil {
 		t.Fatal(err)

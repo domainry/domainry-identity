@@ -609,15 +609,15 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 			t.Fatalf("retired Identity metadata route %s status=%d body=%s", resourceType, response.Code, response.Body.String())
 		}
 	}
-	wechat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	wechat := localProvider{http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"openid":"wechat-subject"}`))
-	}))
-	t.Cleanup(wechat.Close)
+	})}
 	adminSetup := httptest.NewRecorder()
-	adminSetupBody := fmt.Sprintf(`{"type":"code_exchange","adapter":"wechat_mini_program","client_id":"app-id","client_secret":"app-secret","token_url":%q}`, wechat.URL)
+	adminSetupBody := `{"type":"code_exchange","adapter":"wechat_mini_program","client_id":"app-id","client_secret":"app-secret","token_url":"https://provider.test/wechat"}`
 	adminSetupRequest := httptest.NewRequest(http.MethodPut, "/auth/providers/wechat_mini_program/setup", strings.NewReader(adminSetupBody))
 	adminSetupRequest.Header.Set("Content-Type", "application/json")
+	adminSetupRequest.Header.Set("Idempotency-Key", "setup-wechat-mini-program")
 	adminSetupRequest.Header.Set("Authorization", "Bearer "+adminSession.AccessToken)
 	mounted.ServeHTTP(adminSetup, adminSetupRequest)
 	if adminSetup.Code != http.StatusOK {
@@ -659,7 +659,7 @@ func TestFactoryOpensDirectSDKBinding(t *testing.T) {
 	publicExchange := httptest.NewRecorder()
 	publicExchangeRequest := httptest.NewRequest(http.MethodPost, "/auth/providers/wechat_mini_program/exchange", strings.NewReader(`{"tenant_id":"tenant-primary","application_key":"orders-runtime","code":"wx-code"}`))
 	publicExchangeRequest.Header.Set("Content-Type", "application/json")
-	mounted.ServeHTTP(publicExchange, publicExchangeRequest)
+	mounted.ServeHTTP(publicExchange, wechat.bind(publicExchangeRequest))
 	if publicExchange.Code != http.StatusForbidden || !strings.Contains(publicExchange.Body.String(), "auth.external_account_unlinked") {
 		t.Fatalf("unlinked public provider exchange status=%d body=%s", publicExchange.Code, publicExchange.Body.String())
 	}

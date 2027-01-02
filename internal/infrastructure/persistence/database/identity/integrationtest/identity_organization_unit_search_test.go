@@ -38,7 +38,8 @@ func TestOrganizationUnitSearchIsPagedTenantScopedAndDataScoped(t *testing.T) {
 		}
 	}
 	page, err := store.SearchIdentityOrganizationUnitsWithinDataScope(t.Context(), "tenant-primary", identitymodel.IdentityListQuery{
-		Search: "sales", PageSize: 1, Sort: []identitymodel.IdentitySortRule{{Field: "name", Direction: "asc"}, {Field: "id", Direction: "asc"}},
+		Search: "sales", SearchFields: []string{"name", "code", "organization_unit_id", "path"},
+		PageSize: 1, Sort: []identitymodel.IdentitySortRule{{Field: "name", Direction: "asc"}, {Field: "id", Direction: "asc"}},
 	}, identitymodel.IdentityDataScopeFilter{Unrestricted: true})
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].OrganizationUnitID != "org-sales" || page.HasNext {
 		t.Fatalf("search page=%+v err=%v", page, err)

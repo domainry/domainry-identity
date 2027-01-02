@@ -1,0 +1,24 @@
+{
+  "schema_version": "2",
+  "template_id": "im_projection",
+  "version": "0.1.0",
+  "name": "IM member projection",
+  "objects": [],
+  "roles": [
+    {
+      "key": "conversation_reader",
+      "name": "Conversation reader",
+      "permissions": [
+        {"permission_key": "im.threads.list", "data_scope": "all"},
+        {"permission_key": "im.messages.list", "data_scope": "all"},
+        {"permission_key": "im.messages.search", "data_scope": "all"},
+        {"permission_key": "im.receipts.list", "data_scope": "all"}
+      ]
+    }
+  ],
+  "users": [
+    {"id": "buyer", "name": "Buyer", "email": "buyer@example.com", "role_keys": ["conversation_reader"]},
+    {"id": "repair", "name": "Technician", "email": "repair@example.com", "role_keys": ["conversation_reader"]},
+    {"id": "handover", "name": "Successor", "email": "handover@example.com", "role_keys": ["conversation_reader"]}
+  ]
+}

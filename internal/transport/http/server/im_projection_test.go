@@ -25,7 +25,7 @@ func TestIMProjectionIdentityFixture(t *testing.T) {
 	cfg.Environment = "development"
 	cfg.DatabaseDriver = "sqlite"
 	cfg.DBPath = filepath.Join(t.TempDir(), "identity.db")
-	cfg.ManifestPath = filepath.Join("..", "..", "..", "..", "domainry.template.json")
+	cfg.ManifestPath = filepath.Join("testdata", "im_projection.json")
 	cfg.AuthDefaultPassword = "Domainry!123"
 	cfg.AuthInitialCredentialRotationRequired = false
 	cfg.AuthIssuer = "http://" + server.Listener.Addr().String()

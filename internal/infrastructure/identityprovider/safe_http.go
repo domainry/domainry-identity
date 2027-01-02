@@ -73,11 +73,25 @@ type providerSafeTransport struct {
 	next http.RoundTripper
 }
 
+type localProviderKey struct{}
+
+// WithLocalProvider binds an in-process transport to one request and one
+// reserved .test origin. Provider configuration alone cannot install it.
+func WithLocalProvider(ctx context.Context, transport http.RoundTripper) context.Context {
+	return context.WithValue(ctx, localProviderKey{}, transport)
+}
+
 func (t providerSafeTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request == nil || request.URL == nil || request.URL.Scheme != "https" || request.URL.Host == "" || request.URL.User != nil {
 		return nil, errors.New("provider endpoint must be an HTTPS URL without user information")
 	}
-	response, err := t.next.RoundTrip(request)
+	next := t.next
+	if request.URL.Host == "provider.test" {
+		if local, ok := request.Context().Value(localProviderKey{}).(http.RoundTripper); ok {
+			next = local
+		}
+	}
+	response, err := next.RoundTrip(request)
 	if err != nil {
 		return nil, err
 	}
